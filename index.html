@@ -2254,6 +2254,93 @@
         }
         return { sent: true, id: 'MOCK_PUSH_1', recipients: 1, message: 'Simulasi Preview Lokal: Tes Push Notification OK!' };
       }
+      case 'getDbCapacityStats': {
+        const u = needAuth();
+        if (u.role !== 'superadmin') throw new Error('Fitur ini khusus Superadmin.');
+        const saldoAwal = Number(db.settings.saldo_awal_kas || 0);
+        const yearSet = {};
+        db.tagihan.forEach(function (r) { const y = String(r.periode || '').substring(0, 4); if (/^\d{4}$/.test(y)) yearSet[y] = true; });
+        db.kas.forEach(function (r) { const y = String(r.tanggal || '').substring(0, 4); if (/^\d{4}$/.test(y)) yearSet[y] = true; });
+        const yearSummaries = Object.keys(yearSet).sort().map(function (yr) {
+          const iplL = db.tagihan.filter(function (r) { return String(r.periode || '').substring(0, 7) <= yr + '-12' && String(r.status || '').toLowerCase() === 'lunas'; }).length;
+          const iplU = db.tagihan.filter(function (r) { return String(r.periode || '').substring(0, 7) <= yr + '-12' && String(r.status || '').toLowerCase() !== 'lunas'; }).length;
+          let kasC = 0, kasNet = 0;
+          db.kas.forEach(function (k) {
+            if (String(k.tanggal || '').substring(0, 10) <= yr + '-12-31') {
+              kasC++;
+              kasNet += (k.tipe === 'Masuk' ? Number(k.nominal || 0) : -Number(k.nominal || 0));
+            }
+          });
+          return { year: yr, cutoffYm: yr + '-12', cutoffDate: yr + '-12-31', iplLunasCount: iplL, iplUnpaidKeptCount: iplU, kasCount: kasC, waLogCount: 0, totalArchivableRows: iplL + kasC, kasNetDelta: kasNet, projectedNewSaldoAwal: saldoAwal + kasNet };
+        });
+        let hist = [];
+        try { hist = JSON.parse(db.settings.archive_history_json || '[]'); } catch (e) {}
+        return {
+          spreadsheetName: 'SIWARGA_RT_GKA_DB (Preview Lokal)',
+          spreadsheetUrl: '#',
+          maxCellsLimit: 10000000,
+          totalDataRows: db.keluarga.length + db.warga.length + db.tagihan.length + db.kas.length + db.users.length,
+          totalAllocatedCells: 48500,
+          totalEmptyTrailingRows: 120,
+          percentUsed: 0.49,
+          healthStatus: 'Aman',
+          currentSaldoAwal: saldoAwal,
+          sheets: [
+            { name: 'TagihanIPL', dataRows: db.tagihan.length, maxRows: 100, maxCols: 22, allocatedCells: 2200, emptyTrailingRows: 40 },
+            { name: 'KasTransaksi', dataRows: db.kas.length, maxRows: 100, maxCols: 12, allocatedCells: 1200, emptyTrailingRows: 40 },
+            { name: 'Keluarga', dataRows: db.keluarga.length, maxRows: 100, maxCols: 12, allocatedCells: 1200, emptyTrailingRows: 40 }
+          ],
+          yearSummaries: yearSummaries,
+          archiveHistory: hist
+        };
+      }
+      case 'trimEmptySheetRows': {
+        const u = needAuth();
+        if (u.role !== 'superadmin') throw new Error('Fitur ini khusus Superadmin.');
+        return { trimmedRows: 120, reclaimedCells: 1840, message: 'Simulasi: 120 baris kosong berlebih dibersihkan.' };
+      }
+      case 'archiveYearData': {
+        const u = needAuth();
+        if (u.role !== 'superadmin') throw new Error('Fitur ini khusus Superadmin.');
+        const mode = (payload && payload.mode === 'close_book') ? 'close_book' : 'backup_only';
+        let hist = [];
+        try { hist = JSON.parse(db.settings.archive_history_json || '[]'); } catch (e) {}
+        if (mode === 'backup_only') {
+          const fname = 'ARSIP_SIWARGA_GKA_Backup_Simulasi';
+          hist.unshift({ id: mockId('ARC'), tanggal: now, mode: 'backup_only', cutoff_year: '-', file_name: fname, file_url: '#', archived_ipl: 0, archived_kas: 0, archived_walog: 0, old_saldo_awal: Number(db.settings.saldo_awal_kas || 0), new_saldo_awal: Number(db.settings.saldo_awal_kas || 0), oleh: u.nama });
+          db.settings.archive_history_json = JSON.stringify(hist);
+          saveMockDb(db);
+          return { mode: 'backup_only', backup: { fileName: fname, fileUrl: '#' }, message: 'Simulasi backup penuh berhasil disimpan.' };
+        }
+        const yr = String((payload && payload.cutoffYear) || '').trim();
+        if (String((payload && payload.confirmText) || '').trim().toUpperCase() !== ('ARSIP ' + yr)) {
+          throw new Error('Ketik persis "ARSIP ' + yr + '" untuk konfirmasi.');
+        }
+        const oldSaldo = Number(db.settings.saldo_awal_kas || 0);
+        let kasNet = 0, arcKas = 0, arcIpl = 0;
+        db.kas = db.kas.filter(function (k) {
+          if (String(k.tanggal || '').substring(0, 10) <= yr + '-12-31') {
+            arcKas++;
+            kasNet += (k.tipe === 'Masuk' ? Number(k.nominal || 0) : -Number(k.nominal || 0));
+            return false;
+          }
+          return true;
+        });
+        db.tagihan = db.tagihan.filter(function (t) {
+          if (String(t.periode || '').substring(0, 7) <= yr + '-12' && String(t.status || '').toLowerCase() === 'lunas') {
+            arcIpl++;
+            return false;
+          }
+          return true;
+        });
+        const newSaldo = oldSaldo + kasNet;
+        db.settings.saldo_awal_kas = String(newSaldo);
+        const fname = 'ARSIP_SIWARGA_GKA_TutupBuku_sd_' + yr;
+        hist.unshift({ id: mockId('ARC'), tanggal: now, mode: 'close_book', cutoff_year: yr, file_name: fname, file_url: '#', archived_ipl: arcIpl, archived_kas: arcKas, archived_walog: 0, old_saldo_awal: oldSaldo, new_saldo_awal: newSaldo, oleh: u.nama });
+        db.settings.archive_history_json = JSON.stringify(hist);
+        saveMockDb(db);
+        return { mode: 'close_book', cutoffYear: yr, backup: { fileName: fname, fileUrl: '#' }, oldSaldoAwal: oldSaldo, newSaldoAwal: newSaldo, settings: Object.assign({}, db.settings), message: 'Simulasi Tutup Buku s/d ' + yr + ' berhasil!' };
+      }
       case 'saveReportSignatures': {
         const u = needAuth();
         const cfgMenu = parseMenuConfig(db.settings);
@@ -8637,6 +8724,7 @@ window.CompSettings = {
           <q-tab name="push" icon="notifications_active" label="Push Notif HP" />
           <q-tab name="whatsapp" icon="chat" label="WhatsApp API" />
           <q-tab name="users" icon="manage_accounts" :label="'Akun Pengguna (' + users.length + ')'" />
+          <q-tab v-if="isSuperadmin" name="archive" icon="inventory_2" label="Arsip &amp; Kapasitas DB" />
         </q-tabs>
         <q-separator />
 
@@ -9233,8 +9321,267 @@ window.CompSettings = {
               </template>
             </q-table>
           </q-tab-panel>
+
+          <!-- TAB ARSIP & KAPASITAS DATABASE (KHUSUS SUPERADMIN) -->
+          <q-tab-panel v-if="isSuperadmin" name="archive" class="q-pa-md">
+            <q-banner rounded class="bg-indigo-1 text-indigo-10 q-mb-md" style="border: 1px solid #c7d2fe;">
+              <template #avatar><q-icon name="inventory_2" color="indigo-8" /></template>
+              <div class="text-weight-bold">Monitor Kapasitas Google Sheets, Backup Drive &amp; Tutup Buku Tahunan (Khusus Superadmin)</div>
+              <div class="text-caption">
+                Pantau pemakaian kuota 10 juta sel Google Sheets, bersihkan baris kosong berlebih, buat salinan backup penuh ke Google Drive, atau lakukan <strong>Arsip &amp; Tutup Buku Tahunan</strong> agar aplikasi tetap cepat bertahun-tahun.
+              </div>
+            </q-banner>
+
+            <div class="row items-center justify-between q-mb-md q-gutter-sm">
+              <div class="text-subtitle2 text-weight-bold text-grey-9">
+                Kapasitas Database: <span class="text-teal-9">{{ dbStats.spreadsheetName || 'Google Sheets SIWARGA GKA' }}</span>
+              </div>
+              <div class="row q-gutter-xs">
+                <q-btn
+                  v-if="dbStats.spreadsheetUrl && dbStats.spreadsheetUrl !== '#'"
+                  outline dense no-caps color="teal-8" icon="open_in_new" label="Buka Sheet"
+                  type="a" :href="dbStats.spreadsheetUrl" target="_blank"
+                />
+                <q-btn
+                  outline dense no-caps color="indigo-8" icon="cleaning_services"
+                  label="Bersihkan Baris Kosong"
+                  :loading="trimmingRows"
+                  :disable="loadingDbStats || !(dbStats.totalEmptyTrailingRows > 0)"
+                  @click="runTrimEmptyRows"
+                />
+                <q-btn
+                  unelevated dense no-caps color="teal-8" icon="refresh"
+                  label="Cek Kapasitas"
+                  :loading="loadingDbStats"
+                  @click="loadDbStats"
+                />
+              </div>
+            </div>
+
+            <!-- 4 Kartu Statistik Kapasitas -->
+            <div class="row q-col-gutter-sm q-mb-md">
+              <div class="col-6 col-md-3">
+                <div class="q-pa-sm rounded-borders bg-grey-1" style="border: 1px solid #e2e8f0;">
+                  <div class="text-caption text-grey-6">Status Database</div>
+                  <div class="row items-center q-gutter-xs q-mt-xs">
+                    <q-badge :color="dbStats.healthStatus === 'Kritis' ? 'negative' : (dbStats.healthStatus === 'Perhatian' ? 'amber-9' : 'positive')" class="text-subtitle2 q-px-sm q-py-xs">
+                      {{ dbStats.healthStatus || 'Aman' }}
+                    </q-badge>
+                    <span class="text-caption text-grey-7 mono-num">{{ dbStats.percentUsed || 0 }}%</span>
+                  </div>
+                </div>
+              </div>
+              <div class="col-6 col-md-3">
+                <div class="q-pa-sm rounded-borders bg-grey-1" style="border: 1px solid #e2e8f0;">
+                  <div class="text-caption text-grey-6">Total Baris Data Aktif</div>
+                  <div class="text-subtitle1 text-weight-bolder text-grey-9 mono-num q-mt-xs">
+                    {{ Number(dbStats.totalDataRows || 0).toLocaleString('id-ID') }} baris
+                  </div>
+                </div>
+              </div>
+              <div class="col-6 col-md-3">
+                <div class="q-pa-sm rounded-borders bg-grey-1" style="border: 1px solid #e2e8f0;">
+                  <div class="text-caption text-grey-6">Sel Teralokasi / Kuota</div>
+                  <div class="text-body2 text-weight-bold text-teal-9 mono-num q-mt-xs">
+                    {{ Number(dbStats.totalAllocatedCells || 0).toLocaleString('id-ID') }} / 10.000.000
+                  </div>
+                </div>
+              </div>
+              <div class="col-6 col-md-3">
+                <div class="q-pa-sm rounded-borders bg-grey-1" style="border: 1px solid #e2e8f0;">
+                  <div class="text-caption text-grey-6">Baris Kosong Berlebih</div>
+                  <div class="text-subtitle1 text-weight-bolder mono-num q-mt-xs" :class="dbStats.totalEmptyTrailingRows > 500 ? 'text-amber-9' : 'text-grey-8'">
+                    {{ Number(dbStats.totalEmptyTrailingRows || 0).toLocaleString('id-ID') }} baris
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <q-linear-progress
+              :value="Math.min(1, Number(dbStats.percentUsed || 0) / 100)"
+              :color="dbStats.healthStatus === 'Kritis' ? 'negative' : (dbStats.healthStatus === 'Perhatian' ? 'amber-9' : 'teal-8')"
+              rounded size="10px" class="q-mb-md"
+            />
+
+            <!-- Panel Aksi: Backup Saja vs Arsip & Tutup Buku Tahunan -->
+            <div class="row q-col-gutter-md q-mb-md">
+              <div class="col-12 col-md-5">
+                <div class="q-pa-md rounded-borders bg-teal-1 full-height column justify-between" style="border: 1px solid #99f6e4;">
+                  <div>
+                    <div class="text-subtitle2 text-weight-bold text-teal-10 q-mb-xs">
+                      <q-icon name="cloud_done" class="q-mr-xs" />1. Backup Penuh ke Google Drive (Aman)
+                    </div>
+                    <div class="text-caption text-teal-9 q-mb-md" style="line-height: 1.55;">
+                      Membuat salinan utuh seluruh file Google Sheets ke folder <code>SIWARGA_RT_GKA_FILES / Arsip_Database</code> di Google Drive RT 009 <strong>tanpa menghapus 1 baris pun</strong> dari database aktif. Cocok dilakukan rutin setiap akhir bulan/tahun.
+                    </div>
+                  </div>
+                  <div>
+                    <q-btn
+                      unelevated no-caps color="teal-8" icon="backup"
+                      label="Buat Backup Penuh Sekarang"
+                      :loading="backingUpDb"
+                      @click="runBackupOnly"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              <div class="col-12 col-md-7">
+                <div class="q-pa-md rounded-borders bg-amber-1 full-height" style="border: 1px solid #fcd34d;">
+                  <div class="text-subtitle2 text-weight-bold text-amber-10 q-mb-xs">
+                    <q-icon name="archive" class="q-mr-xs" />2. Arsip &amp; Tutup Buku Tahunan
+                  </div>
+                  <div class="text-caption text-grey-9 q-mb-sm" style="line-height: 1.5;">
+                    Otomatis membuat <strong>backup penuh di Google Drive terlebih dahulu</strong>, lalu memindahkan Saldo Akhir Kas s/d akhir tahun terpilih menjadi <strong>Saldo Awal Kas baru</strong>, dan mengarsipkan transaksi lama (<em>Tagihan IPL Lunas</em>, <em>KasTransaksi</em>, &amp; <em>WaLog</em>). Data master (KK, Warga, Akun) serta <strong>tunggakan IPL belum lunas 100% tetap aman dipertahankan</strong>.
+                  </div>
+
+                  <div class="row q-col-gutter-sm items-center q-mt-xs">
+                    <div class="col-12 col-sm-5">
+                      <q-select
+                        v-model="selectedArchiveYear"
+                        :options="archiveYearOptions"
+                        option-value="value"
+                        option-label="label"
+                        emit-value map-options
+                        outlined dense bg-color="white"
+                        label="Tutup Buku s/d Tahun"
+                        :disable="!archiveYearOptions.length"
+                      />
+                    </div>
+                    <div class="col-12 col-sm-7">
+                      <q-btn
+                        unelevated no-caps color="deep-orange-8" icon="inventory_2"
+                        :label="selectedArchiveYear ? ('Arsip & Tutup Buku s/d ' + selectedArchiveYear) : 'Pilih Tahun Terlebih Dahulu'"
+                        :disable="!selectedYearSummary || !selectedYearSummary.totalArchivableRows"
+                        :loading="archivingYear"
+                        @click="openArchiveConfirmDialog"
+                      />
+                    </div>
+                  </div>
+
+                  <div v-if="selectedYearSummary" class="q-mt-sm q-pa-sm rounded-borders bg-white text-caption" style="border: 1px solid #fde68a; line-height: 1.55;">
+                    <div><strong>Estimasi Tutup Buku s/d 31-12-{{ selectedYearSummary.year }}:</strong></div>
+                    <div>
+                      • Akan diarsipkan &amp; diringankan: <strong>{{ selectedYearSummary.iplLunasCount }}</strong> IPL Lunas,
+                      <strong>{{ selectedYearSummary.kasCount }}</strong> transaksi Kas,
+                      <strong>{{ selectedYearSummary.waLogCount }}</strong> Log WA
+                      (total <strong>{{ selectedYearSummary.totalArchivableRows }}</strong> baris).
+                    </div>
+                    <div v-if="selectedYearSummary.iplUnpaidKeptCount > 0" class="text-teal-9">
+                      • <strong>{{ selectedYearSummary.iplUnpaidKeptCount }} tagihan belum lunas</strong> (tunggakan) pada tahun tsb <strong>tetap dipertahankan</strong>.
+                    </div>
+                    <div>
+                      • Saldo Awal Kas: <span class="mono-num">{{ formatRupiah(dbStats.currentSaldoAwal) }}</span>
+                      → <strong class="mono-num text-teal-9">{{ formatRupiah(selectedYearSummary.projectedNewSaldoAwal) }}</strong>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Rincian Kapasitas per Sheet -->
+            <div class="text-subtitle2 text-weight-bold text-grey-9 q-mb-xs">Rincian Kapasitas per Sheet</div>
+            <q-table
+              flat bordered dense
+              :rows="dbStats.sheets || []"
+              :columns="dbSheetColumns"
+              row-key="name"
+              :loading="loadingDbStats"
+              :rows-per-page-options="[0]"
+              hide-pagination
+              class="q-mb-md"
+            >
+              <template #body-cell-dataRows="props">
+                <q-td :props="props" class="mono-num text-weight-bold">{{ Number(props.row.dataRows || 0).toLocaleString('id-ID') }}</q-td>
+              </template>
+              <template #body-cell-allocatedCells="props">
+                <q-td :props="props" class="mono-num">{{ Number(props.row.allocatedCells || 0).toLocaleString('id-ID') }}</q-td>
+              </template>
+              <template #body-cell-emptyTrailingRows="props">
+                <q-td :props="props" class="mono-num">
+                  <q-badge v-if="props.row.emptyTrailingRows > 0" color="amber-8" outline>{{ props.row.emptyTrailingRows }}</q-badge>
+                  <span v-else class="text-grey-5">0</span>
+                </q-td>
+              </template>
+            </q-table>
+
+            <!-- Riwayat Arsip & Backup Google Drive -->
+            <div class="text-subtitle2 text-weight-bold text-grey-9 q-mb-xs">Riwayat Backup &amp; Arsip Google Drive</div>
+            <div v-if="!(dbStats.archiveHistory && dbStats.archiveHistory.length)" class="q-pa-md text-center text-caption text-grey-6 rounded-borders bg-grey-1" style="border: 1px dashed #cbd5e1;">
+              Belum ada riwayat backup atau tutup buku tercatat.
+            </div>
+            <q-list v-else bordered separator class="rounded-borders bg-white">
+              <q-item v-for="h in dbStats.archiveHistory" :key="h.id">
+                <q-item-section avatar>
+                  <q-avatar :color="h.mode === 'close_book' ? 'deep-orange-1' : 'teal-1'" :text-color="h.mode === 'close_book' ? 'deep-orange-8' : 'teal-8'" :icon="h.mode === 'close_book' ? 'inventory_2' : 'cloud_done'" size="38px" />
+                </q-item-section>
+                <q-item-section>
+                  <q-item-label class="text-weight-bold text-grey-9">
+                    {{ h.file_name }}
+                    <q-badge :color="h.mode === 'close_book' ? 'deep-orange-8' : 'teal-8'" class="q-ml-xs">
+                      {{ h.mode === 'close_book' ? ('Tutup Buku s/d ' + h.cutoff_year) : 'Backup Penuh' }}
+                    </q-badge>
+                  </q-item-label>
+                  <q-item-label caption>
+                    {{ formatDateTimeID(h.tanggal) }} · Oleh: {{ h.oleh || 'Superadmin' }}
+                    <template v-if="h.mode === 'close_book'">
+                      · Diarsipkan: {{ h.archived_ipl || 0 }} IPL, {{ h.archived_kas || 0 }} Kas, {{ h.archived_walog || 0 }} WA
+                      · Saldo Awal: {{ formatRupiah(h.old_saldo_awal) }} → <strong>{{ formatRupiah(h.new_saldo_awal) }}</strong>
+                    </template>
+                  </q-item-label>
+                </q-item-section>
+                <q-item-section side v-if="h.file_url && h.file_url !== '#'">
+                  <q-btn outline dense no-caps size="sm" color="indigo-8" icon="open_in_new" label="Buka Drive" type="a" :href="h.file_url" target="_blank" />
+                </q-item-section>
+              </q-item>
+            </q-list>
+          </q-tab-panel>
         </q-tab-panels>
       </q-card>
+
+      <!-- Dialog Konfirmasi Arsip & Tutup Buku Tahunan -->
+      <q-dialog v-model="archiveConfirmDialog" persistent>
+        <q-card style="width: 520px; max-width: 96vw;">
+          <q-card-section class="bg-deep-orange-8 text-white row items-center justify-between">
+            <div class="row items-center q-gutter-sm">
+              <q-icon name="inventory_2" size="24px" />
+              <div>
+                <div class="text-subtitle1 text-weight-bold">Konfirmasi Arsip &amp; Tutup Buku s/d {{ selectedArchiveYear }}</div>
+                <div class="text-caption text-orange-1">Backup Google Drive dibuat otomatis terlebih dahulu sebelum pembersihan</div>
+              </div>
+            </div>
+            <q-btn flat round dense icon="close" v-close-popup :disable="archivingYear" />
+          </q-card-section>
+          <q-card-section class="q-gutter-sm" v-if="selectedYearSummary">
+            <div class="q-pa-sm rounded-borders bg-grey-1 text-caption" style="border: 1px solid #cbd5e1; line-height: 1.6;">
+              <div><strong>1. Backup Penuh:</strong> Salinan utuh Google Sheets disimpan ke folder <code>Arsip_Database</code> di Google Drive.</div>
+              <div><strong>2. Pemindahan Saldo:</strong> Saldo Awal Kas diperbarui dari <strong class="mono-num">{{ formatRupiah(dbStats.currentSaldoAwal) }}</strong> menjadi <strong class="mono-num text-teal-9">{{ formatRupiah(selectedYearSummary.projectedNewSaldoAwal) }}</strong>.</div>
+              <div><strong>3. Pembersihan Transaksi Lama (≤ 31-12-{{ selectedYearSummary.year }}):</strong> {{ selectedYearSummary.iplLunasCount }} IPL Lunas, {{ selectedYearSummary.kasCount }} Kas, dan {{ selectedYearSummary.waLogCount }} Log WA dihapus dari sheet aktif (tetap tersimpan di file backup Drive).</div>
+              <div class="text-teal-9"><strong>4. Data Aman:</strong> Data KK, Warga, Akun, Pengaturan, serta {{ selectedYearSummary.iplUnpaidKeptCount }} tagihan belum lunas <strong>tidak dihapus</strong>.</div>
+            </div>
+
+            <div class="text-body2 text-grey-9 q-mt-sm">
+              Ketik <code class="text-weight-bold text-negative">ARSIP {{ selectedYearSummary.year }}</code> di bawah untuk melanjutkan:
+            </div>
+            <q-input
+              v-model="archiveConfirmInput"
+              outlined dense autofocus
+              :placeholder="'Ketik: ARSIP ' + selectedYearSummary.year"
+            />
+          </q-card-section>
+          <q-separator />
+          <q-card-actions align="right" class="q-pa-md">
+            <q-btn flat label="Batal" v-close-popup :disable="archivingYear" />
+            <q-btn
+              unelevated color="deep-orange-8" icon="inventory_2"
+              label="Jalankan Arsip & Tutup Buku"
+              :disable="!selectedYearSummary || String(archiveConfirmInput || '').trim().toUpperCase() !== ('ARSIP ' + selectedYearSummary.year)"
+              :loading="archivingYear"
+              @click="confirmArchiveCloseBook"
+            />
+          </q-card-actions>
+        </q-card>
+      </q-dialog>
 
       <!-- Dialog User -->
       <q-dialog v-model="userDialog" persistent>
@@ -9400,7 +9747,7 @@ window.CompSettings = {
     </div>
   `,
   setup(props, { emit }) {
-    const { ref, reactive, computed, onMounted } = Vue;
+    const { ref, reactive, computed, watch, onMounted } = Vue;
     const $q = Quasar.useQuasar();
     const isSuperadmin = computed(() => props.user && props.user.role === 'superadmin');
     const customRoles = ref(SiwargaAPI.parseCustomRoles(props.settings));
@@ -10060,6 +10407,132 @@ window.CompSettings = {
       });
     }
 
+    const loadingDbStats = ref(false);
+    const trimmingRows = ref(false);
+    const backingUpDb = ref(false);
+    const archivingYear = ref(false);
+    const dbStats = reactive({
+      spreadsheetName: '',
+      spreadsheetUrl: '',
+      maxCellsLimit: 10000000,
+      totalDataRows: 0,
+      totalAllocatedCells: 0,
+      totalEmptyTrailingRows: 0,
+      percentUsed: 0,
+      healthStatus: 'Aman',
+      currentSaldoAwal: 0,
+      sheets: [],
+      yearSummaries: [],
+      archiveHistory: []
+    });
+    const selectedArchiveYear = ref('');
+    const archiveConfirmDialog = ref(false);
+    const archiveConfirmInput = ref('');
+
+    const dbSheetColumns = [
+      { name: 'name', label: 'Nama Sheet', field: 'name', align: 'left' },
+      { name: 'dataRows', label: 'Baris Data', field: 'dataRows', align: 'right' },
+      { name: 'maxCols', label: 'Kolom', field: 'maxCols', align: 'center' },
+      { name: 'allocatedCells', label: 'Sel Teralokasi', field: 'allocatedCells', align: 'right' },
+      { name: 'emptyTrailingRows', label: 'Baris Kosong Berlebih', field: 'emptyTrailingRows', align: 'right' }
+    ];
+
+    const archiveYearOptions = computed(() =>
+      (dbStats.yearSummaries || []).map(y => ({
+        value: y.year,
+        label: 'Tahun ' + y.year + ' ke bawah (' + y.totalArchivableRows + ' baris)'
+      }))
+    );
+
+    const selectedYearSummary = computed(() =>
+      (dbStats.yearSummaries || []).find(y => String(y.year) === String(selectedArchiveYear.value)) || null
+    );
+
+    async function loadDbStats() {
+      if (!isSuperadmin.value) return;
+      loadingDbStats.value = true;
+      try {
+        const res = await SiwargaAPI.call('getDbCapacityStats');
+        Object.assign(dbStats, {
+          spreadsheetName: '', spreadsheetUrl: '', maxCellsLimit: 10000000,
+          totalDataRows: 0, totalAllocatedCells: 0, totalEmptyTrailingRows: 0,
+          percentUsed: 0, healthStatus: 'Aman', currentSaldoAwal: 0,
+          sheets: [], yearSummaries: [], archiveHistory: []
+        }, res || {});
+        if (dbStats.yearSummaries.length && !dbStats.yearSummaries.some(y => y.year === selectedArchiveYear.value)) {
+          const curY = String(new Date().getFullYear());
+          const prevY = dbStats.yearSummaries.find(y => y.year < curY);
+          selectedArchiveYear.value = prevY ? prevY.year : dbStats.yearSummaries[0].year;
+        }
+      } catch (err) {
+        $q.notify({ type: 'negative', message: err.message });
+      } finally {
+        loadingDbStats.value = false;
+      }
+    }
+
+    async function runTrimEmptyRows() {
+      trimmingRows.value = true;
+      try {
+        const res = await SiwargaAPI.call('trimEmptySheetRows');
+        $q.notify({ type: 'positive', message: (res && res.message) || 'Baris kosong berhasil dibersihkan.' });
+        loadDbStats();
+      } catch (err) {
+        $q.notify({ type: 'negative', message: err.message });
+      } finally {
+        trimmingRows.value = false;
+      }
+    }
+
+    async function runBackupOnly() {
+      backingUpDb.value = true;
+      try {
+        const res = await SiwargaAPI.call('archiveYearData', { mode: 'backup_only' });
+        $q.notify({ type: 'positive', timeout: 6000, message: (res && res.message) || 'Backup penuh berhasil dibuat di Google Drive!' });
+        loadDbStats();
+      } catch (err) {
+        $q.notify({ type: 'negative', message: err.message });
+      } finally {
+        backingUpDb.value = false;
+      }
+    }
+
+    function openArchiveConfirmDialog() {
+      if (!selectedYearSummary.value) return;
+      archiveConfirmInput.value = '';
+      archiveConfirmDialog.value = true;
+    }
+
+    async function confirmArchiveCloseBook() {
+      if (!selectedYearSummary.value) return;
+      archivingYear.value = true;
+      try {
+        const res = await SiwargaAPI.call('archiveYearData', {
+          mode: 'close_book',
+          cutoffYear: selectedYearSummary.value.year,
+          confirmText: archiveConfirmInput.value
+        });
+        if (res && res.settings) {
+          Object.assign(form, res.settings);
+          emit('settings-updated', res.settings);
+        }
+        archiveConfirmDialog.value = false;
+        archiveConfirmInput.value = '';
+        $q.notify({ type: 'positive', timeout: 8000, message: (res && res.message) || 'Arsip & Tutup Buku berhasil!' });
+        loadDbStats();
+      } catch (err) {
+        $q.notify({ type: 'negative', message: err.message });
+      } finally {
+        archivingYear.value = false;
+      }
+    }
+
+    watch(tab, (val) => {
+      if (val === 'archive' && isSuperadmin.value && !dbStats.sheets.length) {
+        loadDbStats();
+      }
+    });
+
     onMounted(loadUsers);
 
     return {
@@ -10073,7 +10546,9 @@ window.CompSettings = {
       searchUser, filterUserRole, filterUserLogin, loadingUsers, userLoginStats, filteredUsers,
       waProviderOptions, waVars, waAutoReminderBool, pushNotifEnabledBool,
       users, userColumns, userPagination, kkOptions, userDialog, userForm,
-      isLoginToday, formatLoginTime, formatDateTimeID: SiwargaAPI.formatDateTimeID, formatRibuan: SiwargaAPI.formatRibuan, parseRibuan: SiwargaAPI.parseRibuan, syncRibuanDom: SiwargaAPI.syncRibuanDom, loadUsers,
+      loadingDbStats, trimmingRows, backingUpDb, archivingYear, dbStats, dbSheetColumns, selectedArchiveYear, archiveYearOptions, selectedYearSummary, archiveConfirmDialog, archiveConfirmInput,
+      loadDbStats, runTrimEmptyRows, runBackupOnly, openArchiveConfirmDialog, confirmArchiveCloseBook,
+      isLoginToday, formatLoginTime, formatRupiah: SiwargaAPI.formatRupiah, formatDateTimeID: SiwargaAPI.formatDateTimeID, formatRibuan: SiwargaAPI.formatRibuan, parseRibuan: SiwargaAPI.parseRibuan, syncRibuanDom: SiwargaAPI.syncRibuanDom, loadUsers,
       addBankAccount, removeBankAccount, resetMenuDefaults, saveMenuConfig,
       fillDefaultWargaPwd, confirmUpgradeWargaPasswords, canLoginAs, confirmLoginAs,
       onPickLogo, resetLogo, onChangeWaProvider, appendWaVar, runTestWa, runTestPush,
