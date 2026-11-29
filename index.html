@@ -805,6 +805,7 @@
   const DEFAULT_MENU_CONFIG = {
     _groups: { portal: 'MENU UTAMA', finance: 'SIWARGA FINANCE' },
     _permissions: {
+      finance_manage_roles: ['superadmin', 'admin', 'bendahara', 'ketua_rt'],
       verif_revisi_roles: ['superadmin', 'admin', 'bendahara'],
       report_ttd_roles: ['superadmin', 'admin', 'bendahara', 'ketua_rt', 'sekretaris']
     },
@@ -832,6 +833,9 @@
         finance: (parsed._groups && String(parsed._groups.finance || '').trim()) || DEFAULT_MENU_CONFIG._groups.finance
       },
       _permissions: {
+        finance_manage_roles: (parsed._permissions && Array.isArray(parsed._permissions.finance_manage_roles))
+          ? parsed._permissions.finance_manage_roles.slice()
+          : DEFAULT_MENU_CONFIG._permissions.finance_manage_roles.slice(),
         verif_revisi_roles: (parsed._permissions && Array.isArray(parsed._permissions.verif_revisi_roles))
           ? parsed._permissions.verif_revisi_roles.slice()
           : DEFAULT_MENU_CONFIG._permissions.verif_revisi_roles.slice(),
@@ -928,6 +932,17 @@
     return eff === 'superadmin' || eff === 'admin' || eff === 'bendahara';
   }
 
+  function canManageFinance(user, settingsObj) {
+    if (!user) return false;
+    const roleCode = String(user.role || '').trim().toLowerCase();
+    if (roleCode === 'superadmin') return true;
+    const cfg = parseMenuConfig(settingsObj);
+    const allowed = (cfg._permissions && Array.isArray(cfg._permissions.finance_manage_roles))
+      ? cfg._permissions.finance_manage_roles
+      : DEFAULT_MENU_CONFIG._permissions.finance_manage_roles;
+    return allowed.indexOf(roleCode) !== -1;
+  }
+
   function isWargaRole(user, settingsObj) {
     return getEffectiveRole(user, settingsObj) === 'warga';
   }
@@ -939,6 +954,7 @@
     if (!item.enabled) return false;
     if (!user) return false;
     if (user.role === 'superadmin') return true;
+    if (menuKey === 'finance_verif' && !canManageFinance(user, settingsObj)) return false;
     if (Array.isArray(item.roles) && item.roles.indexOf(user.role) !== -1) return true;
     if (Array.isArray(item.denied_roles) && item.denied_roles.indexOf(user.role) !== -1) return false;
     const eff = getEffectiveRole(user, settingsObj);
@@ -1296,6 +1312,13 @@
       }
       return user;
     };
+    const needFinanceManage = function () {
+      const u = needAuth();
+      if (!canManageFinance(u, db.settings)) {
+        throw new Error('Akses ditolak. Pengelolaan Keuangan & IPL hanya untuk peran yang diberi izin oleh Superadmin.');
+      }
+      return u;
+    };
 
     switch (action) {
       case 'getPublicConfig': {
@@ -1375,6 +1398,10 @@
         const incoming = (payload && payload.menu_config) ? payload.menu_config : (payload || {});
         const inGroups = incoming._groups || {};
         const inPerms = incoming._permissions || {};
+        const finRoles = Array.isArray(inPerms.finance_manage_roles)
+          ? inPerms.finance_manage_roles.slice()
+          : DEFAULT_MENU_CONFIG._permissions.finance_manage_roles.slice();
+        if (finRoles.indexOf('superadmin') === -1) finRoles.unshift('superadmin');
         const revRoles = Array.isArray(inPerms.verif_revisi_roles)
           ? inPerms.verif_revisi_roles.slice()
           : DEFAULT_MENU_CONFIG._permissions.verif_revisi_roles.slice();
@@ -1389,6 +1416,7 @@
             finance: String(inGroups.finance || '').trim() || DEFAULT_MENU_CONFIG._groups.finance
           },
           _permissions: {
+            finance_manage_roles: finRoles,
             verif_revisi_roles: revRoles,
             report_ttd_roles: ttdRoles
           }
@@ -1873,7 +1901,7 @@
             no_hp: kk.no_hp || ''
           });
         });
-        if (isWargaRole(u, db.settings)) rows = rows.filter(function (t) { return String(t.kk_id) === String(u.kk_id); });
+        if (!canManageFinance(u, db.settings)) rows = rows.filter(function (t) { return String(t.kk_id) === String(u.kk_id); });
         if (payload && payload.periode && payload.periode !== 'ALL') {
           const targetP = String(payload.periode).trim().substring(0, 7);
           rows = rows.filter(function (t) { return String(t.periode || '').trim().substring(0, 7) === targetP; });
@@ -1881,7 +1909,7 @@
         return rows;
       }
       case 'generateTagihanBulanan': {
-        needAuth(['admin', 'bendahara']);
+        needFinanceManage();
         const per = String((payload && payload.periode) || currentPeriodeClient()).trim().substring(0, 7);
         const defNom = Number((payload && payload.nominal_default) || db.settings.nominal_ipl_default || 150000);
         let created = 0;
@@ -1904,7 +1932,7 @@
         const u = needAuth();
         const t = db.tagihan.find(function (x) { return x.id === payload.tagihan_id; });
         if (!t) throw new Error('Tagihan tidak ditemukan.');
-        if (isWargaRole(u, db.settings) && String(t.kk_id) !== String(u.kk_id)) throw new Error('Bukan tagihan rumah tangga Anda.');
+        if (!canManageFinance(u, db.settings) && String(t.kk_id) !== String(u.kk_id)) throw new Error('Bukan tagihan rumah tangga Anda.');
         t.status = 'Menunggu Verifikasi';
         t.metode_bayar = payload.metode_bayar || 'Transfer Bank';
         t.rekening_tujuan = t.metode_bayar === 'Transfer Bank' ? String(payload.rekening_tujuan || '').trim() : '';
@@ -1917,7 +1945,7 @@
       }
       case 'submitRapelIpl': {
         const u = needAuth();
-        const isStaff = isFinanceStaff(u, db.settings);
+        const isStaff = canManageFinance(u, db.settings);
         const targetKkId = isStaff ? String(payload.kk_id || '') : String(u.kk_id || '');
         const kk = db.keluarga.find(function (k) { return String(k.id) === targetKkId; });
         if (!kk) throw new Error('Data Kartu Keluarga tidak ditemukan.');
@@ -2000,7 +2028,7 @@
         };
       }
       case 'verifyIplPayment': {
-        const u = needAuth(['admin', 'bendahara']);
+        const u = needFinanceManage();
         const batchId = String(payload.batch_id || '').trim();
         const t = payload.tagihan_id
           ? db.tagihan.find(function (x) { return x.id === payload.tagihan_id; })
@@ -2115,7 +2143,7 @@
           return String(a.tipe).localeCompare(String(b.tipe)) || String(a.nama).localeCompare(String(b.nama));
         });
       case 'saveKategoriKas': {
-        needAuth(['admin', 'bendahara']);
+        needFinanceManage();
         const tipe = payload.tipe === 'Masuk' ? 'Masuk' : 'Keluar';
         const nama = String(payload.nama || '').trim();
         const keterangan = String(payload.keterangan || '').trim();
@@ -2139,7 +2167,7 @@
         return obj;
       }
       case 'toggleKategoriKas': {
-        needAuth(['admin', 'bendahara']);
+        needFinanceManage();
         const item = (db.kategoriKas || []).find(function (k) { return k.id === payload.id; });
         if (!item) throw new Error('Kategori tidak ditemukan.');
         item.status = payload.status
@@ -2149,7 +2177,7 @@
         return item;
       }
       case 'saveKasTransaction': {
-        const u = needAuth(['admin', 'bendahara']);
+        const u = needFinanceManage();
         const buktiUrl = payload.filePayload ? payload.filePayload.base64Data : (payload.bukti_url || '');
         if (payload.id) {
           const i = db.kas.findIndex(function (k) { return k.id === payload.id; });
@@ -2165,7 +2193,7 @@
         return obj;
       }
       case 'deleteKasTransaction': {
-        needAuth(['admin', 'bendahara']);
+        needFinanceManage();
         const target = db.kas.find(function (k) { return k.id === payload.id; });
         if (target && target.referensi_id && target.referensi_id.indexOf('IPL-') === 0) {
           throw new Error('Transaksi berasal dari verifikasi IPL otomatis dan tidak dapat dihapus langsung.');
@@ -2178,7 +2206,7 @@
         needAuth();
         return mockComputeBukuKas(db, payload);
       case 'getWaLogList':
-        needAuth(['admin', 'bendahara']);
+        needFinanceManage();
         return (db.waLogs || []).slice();
       case 'testWhatsapp': {
         const u = needAuth(['admin']);
@@ -2196,7 +2224,7 @@
         return { sent: true, target: norm, response: 'Simulasi Preview Lokal OK' };
       }
       case 'sendIplReminderSingle': {
-        const u = needAuth(['admin', 'bendahara']);
+        const u = needFinanceManage();
         const t = db.tagihan.find(function (x) { return x.id === payload.tagihan_id; });
         if (!t) throw new Error('Tagihan tidak ditemukan.');
         const kk = db.keluarga.find(function (k) { return k.id === t.kk_id; }) || {};
@@ -2214,7 +2242,7 @@
         return { sent: true, no_rumah: t.no_rumah, nama: t.kepala_keluarga, target: norm };
       }
       case 'sendIplReminderBulk': {
-        const u = needAuth(['admin', 'bendahara']);
+        const u = needFinanceManage();
         const ids = Array.isArray(payload && payload.tagihan_ids) && payload.tagihan_ids.length ? payload.tagihan_ids : null;
         const per = (payload && payload.periode) || currentPeriodeClient();
         const targets = db.tagihan.filter(function (t) {
@@ -2405,6 +2433,7 @@
     getEffectiveRole: getEffectiveRole,
     isAdminRole: isAdminRole,
     isFinanceStaff: isFinanceStaff,
+    canManageFinance: canManageFinance,
     isWargaRole: isWargaRole,
     canAccessMenu: canAccessMenu,
     canManageReportSignatures: function (user, settingsObj) {
@@ -5235,7 +5264,7 @@ window.CompFinanceIpl = {
   setup(props, { emit }) {
     const { ref, reactive, computed, watch, onMounted } = Vue;
     const $q = Quasar.useQuasar();
-    const canManage = computed(() => SiwargaAPI.isFinanceStaff(props.user, props.settings));
+    const canManage = computed(() => SiwargaAPI.canManageFinance(props.user, props.settings));
     const isSuperadmin = computed(() => Boolean(props.user && props.user.role === 'superadmin'));
     const loading = ref(false);
     const saving = ref(false);
@@ -5244,8 +5273,8 @@ window.CompFinanceIpl = {
     const deleteDialog = ref(false);
     const deleteTargets = ref([]);
     const deletingBills = ref(false);
-    // Untuk warga tampilkan semua periode agar tunggakan/tagihan bulan apa pun langsung terlihat
-    const filterPeriode = ref(SiwargaAPI.isWargaRole(props.user, props.settings) ? '' : SiwargaAPI.currentPeriode());
+    // Untuk warga & peran non-pengelola keuangan (mis. Sekretaris) tampilkan semua periode rumah sendiri agar tunggakan langsung terlihat
+    const filterPeriode = ref(SiwargaAPI.canManageFinance(props.user, props.settings) ? SiwargaAPI.currentPeriode() : '');
     const filterStatus = ref('Semua');
     const search = ref('');
     const mobileLimit = ref(20);
@@ -5866,7 +5895,7 @@ window.CompFinanceIpl = {
     }
 
     watch(() => (props.user ? (props.user.id + ':' + props.user.role) : ''), () => {
-      filterPeriode.value = SiwargaAPI.isWargaRole(props.user, props.settings) ? '' : SiwargaAPI.currentPeriode();
+      filterPeriode.value = SiwargaAPI.canManageFinance(props.user, props.settings) ? SiwargaAPI.currentPeriode() : '';
       filterStatus.value = 'Semua';
       selectedDeleteIds.value = [];
       loadData();
@@ -6963,7 +6992,7 @@ window.CompFinanceKas = {
   setup(props) {
     const { ref, reactive, computed, onMounted } = Vue;
     const $q = Quasar.useQuasar();
-    const canManage = computed(() => SiwargaAPI.isFinanceStaff(props.user));
+    const canManage = computed(() => SiwargaAPI.canManageFinance(props.user, props.settings));
     const loading = ref(false);
     const saving = ref(false);
     const list = ref([]);
@@ -8811,6 +8840,36 @@ window.CompSettings = {
               </q-list>
             </div>
 
+            <!-- Hak Akses Khusus Pengelolaan Keuangan & IPL (Pemisahan Tugas Sekretaris vs Bendahara) -->
+            <div class="q-pa-md rounded-borders bg-teal-1 q-mb-md" style="border: 1px solid #99f6e4;">
+              <div class="text-subtitle2 text-weight-bold text-teal-10 q-mb-xs">Hak Akses Pengelolaan Keuangan &amp; IPL</div>
+              <div class="text-caption text-grey-8 q-mb-sm">
+                Tentukan peran yang boleh <strong>melihat seluruh tagihan IPL warga, Generate Tagihan, kirim pengingat WA, Verifikasi Bayar IPL, serta mencatat/edit/hapus Kas &amp; Pos Anggaran</strong>. Peran yang tidak dipilih (misal <em>Sekretaris</em>) tetap dapat mengelola Data Warga, Surat, Informasi &amp; Kegiatan, namun di menu IPL hanya melihat tagihan rumahnya sendiri dan Arus Kas bersifat lihat saja (Superadmin selalu diizinkan):
+              </div>
+              <div class="row wrap items-center q-gutter-md">
+                <q-checkbox dense size="sm" :model-value="true" disable label="Superadmin (Selalu Aktif)" color="deep-purple-8" />
+                <q-checkbox dense size="sm" v-model="menuState._permissions.finance_manage_roles" val="admin" label="Admin RT" color="teal-8" />
+                <q-checkbox dense size="sm" v-model="menuState._permissions.finance_manage_roles" val="bendahara" label="Bendahara RT" color="indigo-8" />
+              </div>
+              <div v-if="customRoles.length" class="row wrap items-center q-gutter-xs q-mt-sm">
+                <span class="text-caption text-grey-7 q-mr-xs">Peran kustom:</span>
+                <q-chip
+                  v-for="cr in customRoles"
+                  :key="'fin-' + cr.code"
+                  dense
+                  clickable
+                  size="sm"
+                  :outline="!isFinanceManageRoleAllowed(cr.code)"
+                  :color="isFinanceManageRoleAllowed(cr.code) ? (cr.color || 'teal-8') : 'grey-5'"
+                  :text-color="isFinanceManageRoleAllowed(cr.code) ? 'white' : 'grey-7'"
+                  :icon="isFinanceManageRoleAllowed(cr.code) ? 'check' : 'block'"
+                  @click="toggleFinanceManageRole(cr.code)"
+                >
+                  {{ cr.label }}
+                </q-chip>
+              </div>
+            </div>
+
             <!-- Hak Akses Khusus Revisi Verifikasi IPL -->
             <div class="q-pa-md rounded-borders bg-amber-1 q-mb-md" style="border: 1px solid #fcd34d;">
               <div class="text-subtitle2 text-weight-bold text-amber-10 q-mb-xs">Hak Akses Revisi / Verifikasi Ulang IPL</div>
@@ -10192,6 +10251,24 @@ window.CompSettings = {
       $q.notify({ type: 'info', message: 'Seluruh menu diatur ke default aktif. Klik Simpan untuk menerapkan.' });
     }
 
+    function isFinanceManageRoleAllowed(roleCode) {
+      const list = (menuState._permissions && Array.isArray(menuState._permissions.finance_manage_roles))
+        ? menuState._permissions.finance_manage_roles
+        : [];
+      return list.indexOf(roleCode) !== -1;
+    }
+
+    function toggleFinanceManageRole(roleCode) {
+      if (!menuState._permissions) menuState._permissions = {};
+      if (!Array.isArray(menuState._permissions.finance_manage_roles)) {
+        menuState._permissions.finance_manage_roles = ['superadmin', 'admin', 'bendahara', 'ketua_rt'];
+      }
+      const list = menuState._permissions.finance_manage_roles;
+      const idx = list.indexOf(roleCode);
+      if (idx === -1) list.push(roleCode);
+      else list.splice(idx, 1);
+    }
+
     function isReportTtdRoleAllowed(roleCode) {
       const list = (menuState._permissions && Array.isArray(menuState._permissions.report_ttd_roles))
         ? menuState._permissions.report_ttd_roles
@@ -10219,6 +10296,9 @@ window.CompSettings = {
             finance: String((menuState._groups && menuState._groups.finance) || '').trim()
           },
           _permissions: {
+            finance_manage_roles: (menuState._permissions && Array.isArray(menuState._permissions.finance_manage_roles))
+              ? menuState._permissions.finance_manage_roles.slice()
+              : ['superadmin', 'admin', 'bendahara', 'ketua_rt'],
             verif_revisi_roles: (menuState._permissions && Array.isArray(menuState._permissions.verif_revisi_roles))
               ? menuState._permissions.verif_revisi_roles.slice()
               : ['superadmin', 'admin', 'bendahara'],
@@ -10539,7 +10619,7 @@ window.CompSettings = {
       isSuperadmin, roleOptions, filterRoleOptions, customRoles, roleManagerDialog, savingRoles,
       editingRoleCode, roleDraft, baseRoleOptions, roleColorOptions,
       getRoleBadgeColor, getRoleBadgeLabel, isWargaBaseRole, baseRoleShortLabel,
-      isCustomRoleAllowed, toggleCustomRoleMenu, isReportTtdRoleAllowed, toggleReportTtdRole, openRoleManager, resetRoleDraft,
+      isCustomRoleAllowed, toggleCustomRoleMenu, isFinanceManageRoleAllowed, toggleFinanceManageRole, isReportTtdRoleAllowed, toggleReportTtdRole, openRoleManager, resetRoleDraft,
       startEditRole, addOrUpdateRoleDraft, removeCustomRole, restoreDefaultCustomRoles, saveCustomRoles,
       tab, saving, savingMenus, form, bankAccounts, menuState, menuGroups,
       logoFile, logoPreview, showWaToken, testWaPhone, testingWa, showPushKey, testPushTitle, testPushMessage, testingPush, upgradingPwds, impersonatingId,
@@ -12055,7 +12135,7 @@ window.CompProfile = {
         const isSuperadmin = computed(() => currentUser.value && currentUser.value.role === 'superadmin');
 
         const canManageFinance = computed(() =>
-          SiwargaAPI.isFinanceStaff(currentUser.value, settings)
+          SiwargaAPI.canManageFinance(currentUser.value, settings)
         );
 
         const canAccessSettings = computed(() =>
