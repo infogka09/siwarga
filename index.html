@@ -5222,23 +5222,18 @@ window.CompInfo = {
           </q-card-section>
 
           <q-separator />
-          <q-card-actions class="q-px-md q-py-sm justify-between bg-grey-1">
-            <q-btn flat dense round color="teal-9" icon="content_copy" aria-label="Salin Teks Berita" @click="copyInfoText(readItem)">
-              <q-tooltip>Salin Teks Berita</q-tooltip>
-            </q-btn>
-            <div class="row items-center q-gutter-xs">
-              <q-btn
-                v-if="canManage && !isManuallyArchived(readItem)"
-                outline dense no-caps size="sm" color="blue-grey-8" icon="archive" label="Arsipkan"
-                @click="toggleArchiveItem(readItem, true); readDialog = false;"
-              />
-              <q-btn
-                v-if="canManage && isManuallyArchived(readItem)"
-                outline dense no-caps size="sm" color="teal-8" icon="unarchive" label="Pulihkan"
-                @click="toggleArchiveItem(readItem, false); readDialog = false;"
-              />
-              <q-btn unelevated no-caps color="teal-8" label="Tutup" v-close-popup />
-            </div>
+          <q-card-actions align="right" class="q-px-md q-py-sm bg-grey-1 q-gutter-xs">
+            <q-btn
+              v-if="canManage && !isManuallyArchived(readItem)"
+              outline dense no-caps size="sm" color="blue-grey-8" icon="archive" label="Arsipkan"
+              @click="toggleArchiveItem(readItem, true); readDialog = false;"
+            />
+            <q-btn
+              v-if="canManage && isManuallyArchived(readItem)"
+              outline dense no-caps size="sm" color="teal-8" icon="unarchive" label="Pulihkan"
+              @click="toggleArchiveItem(readItem, false); readDialog = false;"
+            />
+            <q-btn unelevated no-caps color="teal-8" label="Tutup" v-close-popup />
           </q-card-actions>
         </q-card>
       </q-dialog>
@@ -5477,18 +5472,6 @@ window.CompInfo = {
       readDialog.value = true;
     }
 
-    function copyInfoText(item) {
-      if (!item) return;
-      const txt = '*' + (item.judul || '') + '*\n' +
-        '(' + (item.kategori || 'Umum') + ' · ' + formatDateLongID(item.tanggal_publish) + ')\n\n' +
-        (item.isi || '') +
-        (item.lampiran_url ? ('\n\nLampiran: ' + item.lampiran_url) : '');
-      if (navigator.clipboard) {
-        navigator.clipboard.writeText(txt);
-        $q.notify({ type: 'positive', message: 'Teks pengumuman disalin! Siap ditempel ke WhatsApp.' });
-      }
-    }
-
     function openForm(item) {
       uploadFile.value = null;
       Object.assign(form, item ? Object.assign({}, item, {
@@ -5560,7 +5543,7 @@ window.CompInfo = {
       dialog, readDialog, readItem, form, uploadFile,
       priorityColor, isPinned, isRecentInfo, isManuallyArchived, isArchivedItem, isUnreadNews, isReadByMe, isNewBadgeVisible,
       cardAccentStyle, readerHeaderClass, isImageLampiran, getLampiranPreviewUrl,
-      formatDateLongID, formatRelativeAge, openReadDialog, copyInfoText, markAllAsRead, toggleArchiveItem,
+      formatDateLongID, formatRelativeAge, openReadDialog, markAllAsRead, toggleArchiveItem,
       openForm, submitForm, deleteItem,
       formatDateID: SiwargaAPI.formatDateID
     };
