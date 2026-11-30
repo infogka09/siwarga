@@ -574,6 +574,11 @@
     .surface-card {
       border-radius: 12px;
     }
+    .surat-paper {
+      padding: 18px 14px !important;
+      font-size: 12px !important;
+      line-height: 1.45 !important;
+    }
   }
 
   @media print {
@@ -3036,27 +3041,29 @@ window.CompWarga = {
   props: ['user', 'settings'],
   template: `
     <div>
-      <div class="row items-center justify-between q-mb-md q-gutter-sm">
-        <div>
-          <div class="text-h6 text-weight-bold text-grey-9">Data Warga &amp; Keluarga</div>
+      <div class="row items-center justify-between q-mb-md q-col-gutter-sm">
+        <div class="col-12 col-sm">
+          <div class="text-subtitle1 text-sm-h6 text-weight-bold text-grey-9">Data Warga &amp; Keluarga</div>
           <div class="text-caption text-grey-6">Database Kartu Keluarga (KK) dan data kependudukan warga RT</div>
         </div>
-        <div class="row q-gutter-sm">
-          <q-btn v-if="isAdmin" unelevated color="teal-8" icon="add_home" label="Tambah KK" @click="openKkDialog()" />
-          <q-btn v-if="isAdmin || isWarga" outline color="teal-8" icon="person_add" label="Tambah Warga" @click="openWargaDialog()" />
+        <div class="col-12 col-sm-auto">
+          <div class="row q-gutter-xs q-gutter-sm-sm">
+            <q-btn v-if="isAdmin" unelevated no-caps color="teal-8" icon="add_home" label="Tambah KK" :class="$q.screen.lt.sm ? 'col' : ''" @click="openKkDialog()" />
+            <q-btn v-if="isAdmin || isWarga" outline no-caps color="teal-8" icon="person_add" label="Tambah Warga" :class="$q.screen.lt.sm ? 'col' : ''" @click="openWargaDialog()" />
+          </div>
         </div>
       </div>
 
       <q-card flat class="surface-card">
-        <q-tabs v-model="tab" dense align="left" active-color="teal-8" indicator-color="teal-8" class="text-grey-7 q-px-md q-pt-sm">
-          <q-tab name="kk" icon="family_restroom" :label="'Kartu Keluarga (' + keluargaList.length + ')'" />
-          <q-tab name="warga" icon="badge" :label="'Data Individu Warga (' + wargaList.length + ')'" />
+        <q-tabs v-model="tab" dense align="left" active-color="teal-8" indicator-color="teal-8" class="text-grey-7 q-px-sm q-px-sm-md q-pt-sm">
+          <q-tab name="kk" icon="family_restroom" no-caps :label="'Kartu Keluarga (' + keluargaList.length + ')'" />
+          <q-tab name="warga" icon="badge" no-caps :label="'Data Warga (' + wargaList.length + ')'" />
         </q-tabs>
         <q-separator />
 
         <q-tab-panels v-model="tab" animated>
           <!-- TAB KARTU KELUARGA -->
-          <q-tab-panel name="kk" class="q-pa-md">
+          <q-tab-panel name="kk" class="q-pa-sm q-pa-sm-md">
             <div class="row q-col-gutter-sm q-mb-md">
               <div class="col-12 col-sm-6 col-md-4">
                 <q-input v-model="searchKk" outlined dense clearable placeholder="Cari No. Rumah, Kepala Keluarga, No. KK...">
@@ -3068,7 +3075,55 @@ window.CompWarga = {
               </div>
             </div>
 
+            <!-- Tampilan Kartu Mobile untuk Daftar KK -->
+            <div v-if="$q.screen.lt.md">
+              <div v-if="loading" class="text-center q-pa-lg">
+                <q-spinner color="teal-8" size="32px" />
+                <div class="text-caption text-grey-6 q-mt-sm">Memuat data Kartu Keluarga...</div>
+              </div>
+              <div v-else-if="!filteredKk.length" class="text-center q-pa-lg text-grey-6">
+                <q-icon name="family_restroom" size="40px" color="grey-4" />
+                <div class="text-body2 q-mt-xs">Belum ada data KK pada filter ini.</div>
+              </div>
+              <div v-else class="q-gutter-sm">
+                <div
+                  v-for="row in filteredKk.slice(0, mobileKkLimit)"
+                  :key="row.id"
+                  class="ipl-mobile-card"
+                  style="border-left: 4px solid #0f766e;"
+                >
+                  <div class="row items-center justify-between no-wrap q-gutter-xs q-mb-xs">
+                    <div class="row items-center q-gutter-xs ellipsis">
+                      <q-badge color="teal-8" class="text-weight-bold q-px-xs">{{ row.no_rumah }}</q-badge>
+                      <span class="text-subtitle2 text-weight-bold text-grey-9 ellipsis">{{ row.kepala_keluarga }}</span>
+                    </div>
+                    <q-chip dense size="xs" :color="row.status_hunian === 'Tetap' ? 'teal-1' : (row.status_hunian === 'Kontrak' ? 'amber-1' : 'grey-3')" :text-color="row.status_hunian === 'Tetap' ? 'teal-9' : 'grey-9'" class="q-ma-none">
+                      {{ row.status_hunian }}
+                    </q-chip>
+                  </div>
+                  <div class="text-caption text-grey-7">
+                    No. KK: <span class="mono-num text-grey-9">{{ row.no_kk || '-' }}</span> · Anggota: <strong>{{ row.jumlah_anggota || 0 }} org</strong>
+                  </div>
+                  <div class="row items-center justify-between q-mt-xs text-caption">
+                    <span class="text-grey-7">HP: <strong class="text-grey-9">{{ row.no_hp || '-' }}</strong></span>
+                    <span class="text-teal-9 text-weight-bold mono-num">IPL: {{ formatRupiah(row.nominal_ipl) }}</span>
+                  </div>
+                  <div class="row items-center justify-between q-mt-sm q-pt-xs" style="border-top: 1px dashed #e2e8f0;">
+                    <q-btn outline dense no-caps size="sm" color="teal-8" icon="groups" label="Lihat Anggota" class="q-px-sm" @click="viewKkDetail(row)" />
+                    <div v-if="isAdmin" class="row items-center q-gutter-xs">
+                      <q-btn outline dense no-caps size="sm" color="indigo-7" icon="edit" label="Edit" class="q-px-sm" @click="openKkDialog(row)" />
+                      <q-btn flat dense round size="sm" icon="delete" color="negative" @click="confirmDeleteKk(row)" />
+                    </div>
+                  </div>
+                </div>
+                <div v-if="filteredKk.length > mobileKkLimit" class="text-center q-pt-sm">
+                  <q-btn outline no-caps color="teal-8" size="sm" :label="'Tampilkan lebih banyak (' + (filteredKk.length - mobileKkLimit) + ' KK lagi)'" @click="mobileKkLimit += 20" />
+                </div>
+              </div>
+            </div>
+
             <q-table
+              v-else
               flat
               bordered
               :rows="filteredKk"
@@ -3103,7 +3158,7 @@ window.CompWarga = {
           </q-tab-panel>
 
           <!-- TAB INDIVIDU WARGA -->
-          <q-tab-panel name="warga" class="q-pa-md">
+          <q-tab-panel name="warga" class="q-pa-sm q-pa-sm-md">
             <div class="row q-col-gutter-sm q-mb-md">
               <div class="col-12 col-sm-6 col-md-4">
                 <q-input v-model="searchWarga" outlined dense clearable placeholder="Cari Nama, NIK, No. Rumah, Pekerjaan...">
@@ -3115,7 +3170,52 @@ window.CompWarga = {
               </div>
             </div>
 
+            <!-- Tampilan Kartu Mobile untuk Daftar Individu Warga -->
+            <div v-if="$q.screen.lt.md">
+              <div v-if="loading" class="text-center q-pa-lg">
+                <q-spinner color="teal-8" size="32px" />
+                <div class="text-caption text-grey-6 q-mt-sm">Memuat data warga...</div>
+              </div>
+              <div v-else-if="!filteredWarga.length" class="text-center q-pa-lg text-grey-6">
+                <q-icon name="badge" size="40px" color="grey-4" />
+                <div class="text-body2 q-mt-xs">Belum ada data warga pada filter ini.</div>
+              </div>
+              <div v-else class="q-gutter-sm">
+                <div
+                  v-for="row in filteredWarga.slice(0, mobileWargaLimit)"
+                  :key="row.id"
+                  class="ipl-mobile-card"
+                  style="border-left: 4px solid #334155;"
+                >
+                  <div class="row items-center justify-between no-wrap q-gutter-xs q-mb-xs">
+                    <div class="row items-center q-gutter-xs ellipsis">
+                      <q-badge color="blue-grey-8">{{ row.no_rumah }}</q-badge>
+                      <span class="text-subtitle2 text-weight-bold text-grey-9 ellipsis">{{ row.nama_lengkap }}</span>
+                    </div>
+                    <q-badge :color="row.status_warga === 'Aktif' ? 'positive' : 'grey-6'">{{ row.status_warga }}</q-badge>
+                  </div>
+                  <div class="text-caption text-grey-7">
+                    <q-badge outline color="teal-8" class="q-mr-xs" style="font-size: 10px;">{{ row.hubungan_keluarga || 'Anggota' }}</q-badge>
+                    <span>{{ row.jenis_kelamin === 'P' ? 'Perempuan' : 'Laki-laki' }}</span>
+                    <span v-if="row.pekerjaan"> · {{ row.pekerjaan }}</span>
+                  </div>
+                  <div class="text-caption text-grey-7 q-mt-xs">
+                    NIK: <span class="mono-num text-grey-9">{{ row.nik || '-' }}</span>
+                    <span v-if="row.no_hp"> · HP: {{ row.no_hp }}</span>
+                  </div>
+                  <div v-if="isAdmin || isWarga" class="row items-center justify-end q-mt-sm q-pt-xs q-gutter-xs" style="border-top: 1px dashed #e2e8f0;">
+                    <q-btn outline dense no-caps size="sm" color="indigo-7" icon="edit" label="Edit Biodata" class="q-px-sm" @click="openWargaDialog(row)" />
+                    <q-btn v-if="isAdmin" flat dense round size="sm" icon="delete" color="negative" @click="confirmDeleteWarga(row)" />
+                  </div>
+                </div>
+                <div v-if="filteredWarga.length > mobileWargaLimit" class="text-center q-pt-sm">
+                  <q-btn outline no-caps color="teal-8" size="sm" :label="'Tampilkan lebih banyak (' + (filteredWarga.length - mobileWargaLimit) + ' warga lagi)'" @click="mobileWargaLimit += 20" />
+                </div>
+              </div>
+            </div>
+
             <q-table
+              v-else
               flat
               bordered
               :rows="filteredWarga"
@@ -3282,6 +3382,8 @@ window.CompWarga = {
     const filterHunian = ref('Semua');
     const searchWarga = ref('');
     const filterStatusWarga = ref('Semua');
+    const mobileKkLimit = ref(20);
+    const mobileWargaLimit = ref(20);
 
     const detailDialog = ref(false);
     const selectedKk = ref({});
@@ -3428,7 +3530,7 @@ window.CompWarga = {
 
     return {
       isAdmin, isWarga, tab, loading, saving, keluargaList, wargaList,
-      searchKk, filterHunian, searchWarga, filterStatusWarga,
+      searchKk, filterHunian, searchWarga, filterStatusWarga, mobileKkLimit, mobileWargaLimit,
       kkColumns, wargaColumns, filteredKk, filteredWarga, kkSelectOptions,
       detailDialog, selectedKk, selectedKkMembers, kkDialog, kkForm, wargaDialog, wargaForm,
       viewKkDetail, openKkDialog, submitKk, confirmDeleteKk, openWargaDialog, submitWarga, confirmDeleteWarga,
@@ -3443,27 +3545,118 @@ window.CompSurat = {
   props: ['user', 'settings'],
   template: `
     <div>
-      <div class="row items-center justify-between q-mb-md q-gutter-sm no-print">
-        <div>
-          <div class="text-h6 text-weight-bold text-grey-9">Administrasi Surat Pengantar RT</div>
-          <div class="text-caption text-grey-6">Pengajuan Surat Keterangan Domisili, Surat Pengantar, dan surat keterangan RT lainnya lengkap dengan format resmi, TTD &amp; Stempel RT, serta arsip PDF Google Drive</div>
+      <div class="row items-center justify-between q-mb-md q-col-gutter-sm no-print">
+        <div class="col-12 col-sm">
+          <div class="text-subtitle1 text-sm-h6 text-weight-bold text-grey-9">Administrasi Surat Pengantar RT</div>
+          <div class="text-caption text-grey-6">Pengajuan Surat Keterangan Domisili, Surat Pengantar, dan surat keterangan RT lainnya lengkap dengan format resmi &amp; PDF Drive</div>
         </div>
-        <q-btn unelevated color="teal-8" icon="post_add" label="Ajukan Surat Baru" @click="openCreateDialog" />
+        <div class="col-12 col-sm-auto">
+          <q-btn unelevated no-caps color="teal-8" icon="post_add" label="Ajukan Surat Baru" :class="$q.screen.lt.sm ? 'full-width' : ''" @click="openCreateDialog" />
+        </div>
       </div>
 
-      <q-card flat class="surface-card q-pa-md no-print">
-        <div class="row q-col-gutter-sm q-mb-md">
-          <div class="col-12 col-sm-5">
+      <q-card flat class="surface-card q-pa-sm q-pa-sm-md no-print">
+        <div class="row q-col-gutter-sm q-mb-sm">
+          <div class="col-12 col-sm-6">
             <q-input v-model="search" outlined dense clearable placeholder="Cari pemohon, jenis surat, nomor surat...">
               <template #prepend><q-icon name="search" /></template>
             </q-input>
           </div>
-          <div class="col-12 col-sm-3">
+          <div class="col-12 col-sm-4 gt-xs">
             <q-select v-model="filterStatus" :options="['Semua', 'Diajukan', 'Diproses', 'Disetujui', 'Ditolak']" outlined dense label="Status Surat" />
           </div>
         </div>
 
-        <q-table flat bordered wrap-cells :rows="filteredSurat" :columns="columns" row-key="id" :loading="loading" :pagination="{ rowsPerPage: 10 }">
+        <!-- Filter Cepat Status (Khusus HP — 1 Sentuhan) -->
+        <div v-if="$q.screen.lt.sm" class="row q-gutter-xs q-mb-md">
+          <q-chip
+            v-for="st in ['Semua', 'Diajukan', 'Diproses', 'Disetujui', 'Ditolak']"
+            :key="'st-' + st"
+            clickable dense size="sm"
+            :outline="filterStatus !== st"
+            :color="filterStatus === st ? (st === 'Semua' ? 'teal-8' : statusColor(st)) : 'grey-5'"
+            :text-color="filterStatus === st ? 'white' : 'grey-8'"
+            @click="filterStatus = st"
+          >
+            {{ st }}
+          </q-chip>
+        </div>
+
+        <!-- Tampilan Kartu Rapi untuk HP & Tablet (Tanpa Geser Kanan-Kiri) -->
+        <div v-if="$q.screen.lt.md">
+          <div v-if="loading" class="text-center q-pa-lg">
+            <q-spinner color="teal-8" size="32px" />
+            <div class="text-caption text-grey-6 q-mt-sm">Memuat daftar pengajuan surat...</div>
+          </div>
+          <div v-else-if="!filteredSurat.length" class="text-center q-pa-lg text-grey-6">
+            <q-icon name="description" size="42px" color="grey-4" />
+            <div class="text-body2 q-mt-xs">Belum ada pengajuan surat pada filter ini.</div>
+          </div>
+          <div v-else class="q-gutter-sm">
+            <div
+              v-for="row in filteredSurat.slice(0, mobileLimit)"
+              :key="row.id"
+              class="ipl-mobile-card"
+              :style="'border-left: 4px solid ' + statusBorderHex(row.status) + ';'"
+            >
+              <!-- Baris Atas: Rumah + Pemohon + Status -->
+              <div class="row items-center justify-between no-wrap q-gutter-xs q-mb-xs">
+                <div class="row items-center q-gutter-xs ellipsis">
+                  <q-badge color="teal-8" class="text-weight-bold">{{ row.no_rumah || '-' }}</q-badge>
+                  <span class="text-subtitle2 text-weight-bold text-grey-9 ellipsis">{{ row.nama_pemohon }}</span>
+                </div>
+                <q-badge :color="statusColor(row.status)" class="q-px-sm q-py-xs">{{ row.status }}</q-badge>
+              </div>
+
+              <!-- Jenis Surat & Format Resmi -->
+              <div class="row items-center q-gutter-xs q-mt-xs">
+                <span class="text-body2 text-weight-bold text-teal-10">{{ row.jenis_surat }}</span>
+                <q-badge
+                  v-if="getTemplateType(row.jenis_surat) !== 'default'"
+                  :color="getTemplateType(row.jenis_surat) === 'domisili' ? 'teal-1' : 'indigo-1'"
+                  :text-color="getTemplateType(row.jenis_surat) === 'domisili' ? 'teal-10' : 'indigo-10'"
+                  style="font-size: 10px;"
+                >
+                  {{ getTemplateType(row.jenis_surat) === 'domisili' ? 'Format Resmi Domisili' : 'Format Resmi Pengantar' }}
+                </q-badge>
+              </div>
+
+              <!-- Nomor Surat & Tanggal -->
+              <div class="text-caption text-grey-7 q-mt-xs">
+                No: <strong class="mono-num text-grey-9">{{ row.nomor_surat || 'Menunggu nomor' }}</strong>
+                <span v-if="row.created_at"> · {{ formatDateID(row.created_at) }}</span>
+              </div>
+
+              <!-- Keperluan & Catatan -->
+              <div class="q-pa-xs q-px-sm rounded-borders bg-grey-1 q-mt-xs text-caption text-grey-9" style="border: 1px solid #eef2f6; word-break: break-word;">
+                <span class="text-grey-6">Keperluan:</span> <strong>{{ row.keperluan }}</strong>
+                <div v-if="row.keterangan" class="text-grey-7 q-mt-xs">Ket: {{ row.keterangan }}</div>
+                <div v-if="row.catatan_admin" class="text-indigo-9 q-mt-xs">
+                  <q-icon name="comment" size="13px" class="q-mr-xs" />Pengurus: {{ row.catatan_admin }}
+                </div>
+              </div>
+
+              <!-- Tombol Aksi Jelas & Mudah Disentuh -->
+              <div class="row items-center justify-between q-mt-sm q-pt-xs q-gutter-xs" style="border-top: 1px dashed #e2e8f0;">
+                <div class="row items-center q-gutter-xs">
+                  <q-btn unelevated dense no-caps size="sm" color="teal-8" icon="visibility" label="Pratinjau / PDF" class="q-px-sm" @click="openPreview(row)" />
+                  <q-btn v-if="row.file_pdf_url" outline dense no-caps size="sm" color="red-7" icon="picture_as_pdf" label="PDF Drive" class="q-px-sm" type="a" :href="row.file_pdf_url" target="_blank" />
+                </div>
+                <div v-if="isAdmin" class="row items-center q-gutter-xs">
+                  <q-btn outline dense no-caps size="sm" color="indigo-8" icon="rule" label="Proses" class="q-px-sm" @click="openProcessDialog(row)" />
+                  <q-btn flat dense round size="sm" icon="delete" color="negative" @click="deleteSurat(row)" />
+                </div>
+              </div>
+            </div>
+
+            <div v-if="filteredSurat.length > mobileLimit" class="text-center q-pt-sm">
+              <q-btn outline no-caps color="teal-8" size="sm" :label="'Tampilkan lebih banyak (' + (filteredSurat.length - mobileLimit) + ' lagi)'" @click="mobileLimit += 20" />
+            </div>
+          </div>
+        </div>
+
+        <!-- Tampilan Tabel Lengkap untuk Laptop / Desktop -->
+        <q-table v-else flat bordered wrap-cells :rows="filteredSurat" :columns="columns" row-key="id" :loading="loading" :pagination="{ rowsPerPage: 10 }">
           <template #body-cell-nomor_surat="props">
             <q-td :props="props" class="text-weight-medium">
               {{ props.row.nomor_surat || 'Menunggu nomor' }}
@@ -3599,16 +3792,30 @@ window.CompSurat = {
       <q-dialog v-model="previewDialog" maximized transition-show="slide-up" transition-hide="slide-down">
         <q-card class="bg-grey-2">
           <q-bar class="bg-teal-9 text-white no-print" style="min-height: 46px;">
-            <div class="text-weight-bold ellipsis">Pratinjau — {{ previewItem.jenis_surat }} ({{ previewItem.nomor_surat || 'DRAFT' }})</div>
+            <div class="text-weight-bold ellipsis">Pratinjau — {{ previewItem.jenis_surat }}</div>
             <q-space />
-            <q-checkbox v-model="previewIncludeTtd" dark dense color="teal-3" label="TTD &amp; Stempel" class="q-mr-sm" />
-            <q-btn dense unelevated no-caps color="indigo-7" icon="picture_as_pdf" label="Download PDF" :loading="exportingPdf" @click="downloadSuratPdf" class="q-mr-xs q-px-sm" />
-            <q-btn v-if="previewItem.file_pdf_url" dense flat no-caps icon="open_in_new" label="PDF Drive" type="a" :href="previewItem.file_pdf_url" target="_blank" class="q-mr-xs gt-xs" />
-            <q-btn dense flat no-caps icon="print" label="Cetak" @click="printSurat" class="q-mr-xs" />
+            <div class="row items-center q-gutter-xs gt-xs">
+              <q-checkbox v-model="previewIncludeTtd" dark dense color="teal-3" label="TTD &amp; Stempel" class="q-mr-xs" />
+              <q-btn dense unelevated no-caps color="indigo-7" icon="picture_as_pdf" label="Download PDF" :loading="exportingPdf" @click="downloadSuratPdf" class="q-px-sm" />
+              <q-btn v-if="previewItem.file_pdf_url" dense flat no-caps icon="open_in_new" label="PDF Drive" type="a" :href="previewItem.file_pdf_url" target="_blank" />
+              <q-btn dense flat no-caps icon="print" label="Cetak" @click="printSurat" />
+            </div>
             <q-btn dense flat icon="close" v-close-popup />
           </q-bar>
 
-          <q-card-section class="row justify-center q-pa-md">
+          <!-- Toolbar Aksi Khusus HP (Rapi Tanpa Terpotong) -->
+          <div v-if="$q.screen.lt.sm" class="bg-white q-px-sm q-py-xs no-print" style="border-bottom: 1px solid #e2e8f0;">
+            <div class="row items-center justify-between q-gutter-xs">
+              <q-checkbox v-model="previewIncludeTtd" dense size="sm" color="teal-8" label="TTD &amp; Stempel" />
+              <div class="row items-center q-gutter-xs">
+                <q-btn dense unelevated no-caps size="sm" color="indigo-8" icon="picture_as_pdf" label="PDF" :loading="exportingPdf" class="q-px-sm" @click="downloadSuratPdf" />
+                <q-btn v-if="previewItem.file_pdf_url" dense outline no-caps size="sm" color="red-7" icon="open_in_new" label="Drive" class="q-px-xs" type="a" :href="previewItem.file_pdf_url" target="_blank" />
+                <q-btn dense outline no-caps size="sm" color="teal-8" icon="print" label="Cetak" class="q-px-sm" @click="printSurat" />
+              </div>
+            </div>
+          </div>
+
+          <q-card-section class="row justify-center q-pa-sm q-pa-sm-md">
             <!-- ==================== FORMAT 1: SURAT KETERANGAN DOMISILI (SRT KET DOMISILI.docx) ==================== -->
             <div
               v-if="previewTemplateType === 'domisili'"
@@ -3856,6 +4063,7 @@ window.CompSurat = {
     const wargaSearchFilter = ref('');
     const search = ref('');
     const filterStatus = ref('Semua');
+    const mobileLimit = ref(20);
 
     const createDialog = ref(false);
     const form = reactive({ warga_id: '', jenis_surat: 'Surat Pengantar', keperluan: '', keterangan: '' });
@@ -4498,6 +4706,13 @@ window.CompSurat = {
       return 'amber-9';
     }
 
+    function statusBorderHex(st) {
+      if (st === 'Disetujui') return '#16a34a';
+      if (st === 'Ditolak') return '#dc2626';
+      if (st === 'Diproses') return '#0284c7';
+      return '#d97706';
+    }
+
     async function loadData() {
       loading.value = true;
       try {
@@ -4619,13 +4834,13 @@ window.CompSurat = {
     });
 
     return {
-      isAdmin, loading, saving, exportingPdf, search, filterStatus, columns, filteredSurat,
+      isAdmin, loading, saving, exportingPdf, search, filterStatus, mobileLimit, columns, filteredSurat,
       jenisSuratOptions, wargaOptions, filteredWargaOptions, filterWargaSelect,
       createDialog, form, processDialog, procForm,
       previewDialog, previewItem, previewIncludeTtd, previewTemplateType, previewRtRw, previewKop, previewBio,
       logoTangsel: SiwargaAPI.LOGO_TANGSEL_DATA_URL, logoRtSrc, stempelSrc, ttdKetuaSrc, ttdSek1Src, ttdSek2Src,
       sekretarisDisplayName, previewSigImgStyle, getTemplateType,
-      statusColor, openCreateDialog, submitCreate,
+      statusColor, statusBorderHex, openCreateDialog, submitCreate,
       openProcessDialog, submitProcess, openPreview, downloadSuratPdf, printSurat, deleteSurat,
       formatDateID: SiwargaAPI.formatDateID
     };
@@ -7044,7 +7259,51 @@ window.CompFinanceVerif = {
             <div v-if="searchHistory || filterHistoryPeriode || filterHistoryStatus !== 'Semua'" class="text-caption text-grey-7 q-mb-sm">
               Menampilkan <strong>{{ filteredHistoryList.length }}</strong> dari {{ historyList.length }} riwayat verifikasi
             </div>
-            <q-table flat bordered wrap-cells :rows="filteredHistoryList" :columns="histColumns" :row-key="row => row._row_num || row.id" :pagination="{ rowsPerPage: 15 }">
+            <!-- Tampilan Kartu Mobile untuk Riwayat Verifikasi (Tanpa Geser Kanan-Kiri) -->
+            <div v-if="$q.screen.lt.md">
+              <div v-if="!filteredHistoryList.length" class="text-center q-pa-lg text-grey-6">
+                <q-icon name="history" size="40px" color="grey-4" />
+                <div class="text-body2 q-mt-xs">Belum ada riwayat verifikasi pada filter ini.</div>
+              </div>
+              <div v-else class="q-gutter-sm">
+                <div
+                  v-for="row in filteredHistoryList.slice(0, mobileHistLimit)"
+                  :key="row._row_num || row.id"
+                  class="ipl-mobile-card"
+                  :style="'border-left: 4px solid ' + (row.status === 'Lunas' ? '#16a34a' : '#dc2626') + ';'"
+                >
+                  <div class="row items-center justify-between no-wrap q-gutter-xs q-mb-xs">
+                    <div class="row items-center q-gutter-xs ellipsis">
+                      <q-badge color="teal-8" class="text-weight-bold">{{ row.no_rumah }}</q-badge>
+                      <span class="text-subtitle2 text-weight-bold text-grey-9 ellipsis">{{ row.kepala_keluarga }}</span>
+                    </div>
+                    <q-badge :color="row.status === 'Lunas' ? 'positive' : 'negative'">{{ row.status }}</q-badge>
+                  </div>
+                  <div class="row items-center justify-between q-mt-xs">
+                    <div class="text-caption text-grey-7">
+                      Periode: <strong class="text-grey-9">{{ formatPeriodeID(row.periode) }}</strong>
+                      <q-badge v-if="row.batch_id" color="deep-purple-7" class="q-ml-xs" style="font-size: 10px;">Rapel</q-badge>
+                    </div>
+                    <div class="text-subtitle2 text-weight-bolder text-teal-9 mono-num">{{ formatRupiah(row.total) }}</div>
+                  </div>
+                  <div class="text-caption text-grey-6 q-mt-xs">
+                    {{ row.rekening_tujuan || row.metode_bayar || '-' }} · Verif: {{ row.diverifikasi_oleh || '-' }} ({{ formatDateID(row.tanggal_verifikasi) }})
+                  </div>
+                  <div v-if="row.catatan_bendahara" class="text-caption text-grey-8 q-mt-xs" style="word-break: break-word;">
+                    Catatan: {{ row.catatan_bendahara }}
+                  </div>
+                  <div class="row items-center justify-end q-mt-sm q-pt-xs q-gutter-xs" style="border-top: 1px dashed #e2e8f0;">
+                    <q-btn v-if="row.bukti_url" outline dense no-caps size="sm" color="indigo-7" icon="image" label="Lihat Bukti" class="q-px-sm" @click="openProofPreview(row)" />
+                    <q-btn v-if="canRevert" outline dense no-caps size="sm" color="amber-9" icon="undo" label="Revisi" class="q-px-sm" @click="openActionDialog(row, 'revert')" />
+                  </div>
+                </div>
+                <div v-if="filteredHistoryList.length > mobileHistLimit" class="text-center q-pt-sm">
+                  <q-btn outline no-caps color="teal-8" size="sm" :label="'Tampilkan lebih banyak (' + (filteredHistoryList.length - mobileHistLimit) + ' lagi)'" @click="mobileHistLimit += 20" />
+                </div>
+              </div>
+            </div>
+
+            <q-table v-else flat bordered wrap-cells :rows="filteredHistoryList" :columns="histColumns" :row-key="row => row._row_num || row.id" :pagination="{ rowsPerPage: 15 }">
               <template #body-cell-periode="props">
                 <q-td :props="props" class="no-wrap-cell">
                   <span>{{ formatPeriodeID(props.row.periode) }}</span>
@@ -7259,6 +7518,7 @@ window.CompFinanceVerif = {
     const searchHistory = ref('');
     const filterHistoryStatus = ref('Semua');
     const filterHistoryPeriode = ref('');
+    const mobileHistLimit = ref(20);
     const actionDialog = ref(false);
     const actionType = ref('approve');
     const selectedItem = ref({});
@@ -7485,7 +7745,7 @@ window.CompFinanceVerif = {
     return {
       tab, loading, saving, canRevert, pendingList, pendingCards, filteredPendingCards,
       historyList, filteredHistoryList, historyPeriodeOptions, histColumns,
-      searchPending, searchHistory, filterHistoryStatus, filterHistoryPeriode,
+      searchPending, searchHistory, filterHistoryStatus, filterHistoryPeriode, mobileHistLimit,
       actionDialog, actionType, selectedItem, catatanBendahara, revertTargetStatus,
       proofDialog, proofItem, proofZoom, proofRotate,
       loadData, openActionDialog, submitVerify, openProofPreview, zoomProof, rotateProof, resetProofView, verifyFromPreview,
