@@ -14479,6 +14479,7 @@ window.CompProfile = {
                   v-model="pwdForm.current_password"
                   :type="showCur ? 'text' : 'password'"
                   outlined dense
+                  autocomplete="current-password"
                   label="Password Lama *"
                   :rules="[v=>!!v||'Masukkan password lama Anda']"
                 >
@@ -14492,6 +14493,7 @@ window.CompProfile = {
                   v-model="pwdForm.new_password"
                   :type="showNew ? 'text' : 'password'"
                   outlined dense
+                  autocomplete="new-password"
                   label="Password Baru (minimal 6 karakter) *"
                   :rules="[v=>!!v||'Wajib diisi', v=>(v && v.length >= 6)||'Minimal 6 karakter']"
                 >
@@ -14505,6 +14507,7 @@ window.CompProfile = {
                   v-model="pwdForm.confirm_password"
                   :type="showConf ? 'text' : 'password'"
                   outlined dense
+                  autocomplete="new-password"
                   label="Konfirmasi Password Baru *"
                   :rules="[v=>!!v||'Wajib diisi', v=>v===pwdForm.new_password||'Konfirmasi password tidak cocok']"
                 >
