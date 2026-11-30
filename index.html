@@ -841,18 +841,147 @@
     return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0');
   }
 
-  function readFileAsPayload(file) {
+  function formatFileSize(bytes) {
+    const b = Number(bytes) || 0;
+    if (b >= 1024 * 1024) return (b / (1024 * 1024)).toFixed(2).replace('.', ',') + ' MB';
+    return Math.max(1, Math.round(b / 1024)) + ' KB';
+  }
+
+  function estimateBase64Bytes(dataUrl) {
+    const s = String(dataUrl || '');
+    const idx = s.indexOf(',');
+    const b64 = idx >= 0 ? s.slice(idx + 1) : s;
+    return Math.floor(b64.length * 0.75);
+  }
+
+  function compressImageDataUrl(rawDataUrl, fileName, opts) {
+    const options = opts || {};
+    const maxBytes = Number(options.maxBytes) || (950 * 1024); // Target aman < 1 MB
+    const maxDim = Number(options.maxDim) || 1600;
+    const preserveTransparency = Boolean(options.preserveTransparency);
+    return new Promise(function (resolve) {
+      if (typeof Image === 'undefined' || typeof document === 'undefined') return resolve(null);
+      const img = new Image();
+      img.onload = function () {
+        try {
+          const origW = img.naturalWidth || img.width || 1;
+          const origH = img.naturalHeight || img.height || 1;
+          const mime = preserveTransparency ? 'image/png' : 'image/jpeg';
+          let outUrl = '';
+          let outBytes = Infinity;
+
+          const tryEncode = function (dimLimit, quality) {
+            let w = origW;
+            let h = origH;
+            if (Math.max(w, h) > dimLimit) {
+              const ratio = dimLimit / Math.max(w, h);
+              w = Math.max(1, Math.round(w * ratio));
+              h = Math.max(1, Math.round(h * ratio));
+            }
+            const canvas = document.createElement('canvas');
+            canvas.width = w;
+            canvas.height = h;
+            const ctx = canvas.getContext('2d');
+            if (!preserveTransparency) {
+              ctx.fillStyle = '#ffffff';
+              ctx.fillRect(0, 0, w, h);
+            }
+            ctx.drawImage(img, 0, 0, w, h);
+            return preserveTransparency ? canvas.toDataURL('image/png') : canvas.toDataURL('image/jpeg', quality);
+          };
+
+          if (preserveTransparency) {
+            const dims = [maxDim, 1024, 720, 512];
+            for (let i = 0; i < dims.length; i++) {
+              outUrl = tryEncode(dims[i], 0.9);
+              outBytes = estimateBase64Bytes(outUrl);
+              if (outBytes <= maxBytes) break;
+            }
+          } else {
+            const steps = [
+              { dim: maxDim, q: 0.82 },
+              { dim: maxDim, q: 0.72 },
+              { dim: 1400, q: 0.65 },
+              { dim: 1200, q: 0.58 },
+              { dim: 1024, q: 0.50 },
+              { dim: 900, q: 0.42 },
+              { dim: 760, q: 0.36 }
+            ];
+            for (let i = 0; i < steps.length; i++) {
+              outUrl = tryEncode(steps[i].dim, steps[i].q);
+              outBytes = estimateBase64Bytes(outUrl);
+              if (outBytes <= maxBytes) break;
+            }
+          }
+
+          const baseName = String(fileName || 'bukti_transfer').replace(/\.[^.]+$/, '');
+          resolve({
+            fileName: baseName + (preserveTransparency ? '.png' : '.jpg'),
+            mimeType: mime,
+            base64Data: outUrl,
+            compressedSize: outBytes
+          });
+        } catch (e) {
+          resolve(null);
+        }
+      };
+      img.onerror = function () { resolve(null); };
+      img.src = rawDataUrl;
+    });
+  }
+
+  function readFileAsPayload(file, opts) {
     return new Promise(function (resolve, reject) {
       if (!file) return resolve(null);
-      if (file.size > 5 * 1024 * 1024) {
-        return reject(new Error('Ukuran file maksimal 5 MB.'));
+      const options = opts || {};
+      const mime = String(file.type || '').toLowerCase();
+      const isCompressibleImage = mime === 'image/jpeg' || mime === 'image/jpg' || mime === 'image/png' || mime === 'image/webp' ||
+        (!mime && /\.(jpe?g|png|webp)$/i.test(String(file.name || '')));
+      const maxRawBytes = isCompressibleImage ? (25 * 1024 * 1024) : (5 * 1024 * 1024);
+      if (file.size > maxRawBytes) {
+        return reject(new Error(isCompressibleImage
+          ? 'Ukuran foto mentah maksimal 25 MB.'
+          : 'Ukuran file PDF/dokumen maksimal 5 MB.'));
       }
       const reader = new FileReader();
       reader.onload = function () {
-        resolve({
-          fileName: file.name,
-          mimeType: file.type || 'image/jpeg',
-          base64Data: reader.result
+        const rawDataUrl = reader.result;
+        const origSize = file.size || estimateBase64Bytes(rawDataUrl);
+        if (!isCompressibleImage || options.compress === false) {
+          return resolve({
+            fileName: file.name,
+            mimeType: file.type || 'application/octet-stream',
+            base64Data: rawDataUrl,
+            originalSize: origSize,
+            compressedSize: origSize,
+            wasCompressed: false
+          });
+        }
+        const targetMaxBytes = Number(options.maxBytes) || (950 * 1024);
+        compressImageDataUrl(rawDataUrl, file.name, {
+          maxBytes: targetMaxBytes,
+          maxDim: options.maxDim || 1600,
+          preserveTransparency: Boolean(options.preserveTransparency)
+        }).then(function (comp) {
+          if (comp && comp.base64Data && (comp.compressedSize < origSize || origSize > targetMaxBytes)) {
+            resolve({
+              fileName: comp.fileName,
+              mimeType: comp.mimeType,
+              base64Data: comp.base64Data,
+              originalSize: origSize,
+              compressedSize: comp.compressedSize,
+              wasCompressed: true
+            });
+          } else {
+            resolve({
+              fileName: file.name,
+              mimeType: file.type || 'image/jpeg',
+              base64Data: rawDataUrl,
+              originalSize: origSize,
+              compressedSize: origSize,
+              wasCompressed: false
+            });
+          }
         });
       };
       reader.onerror = function () {
@@ -2558,6 +2687,7 @@
     expandPeriodeRange: expandPeriodeRange,
     formatPeriodsSummary: formatPeriodsSummary,
     currentPeriode: currentPeriodeClient,
+    formatFileSize: formatFileSize,
     readFileAsPayload: readFileAsPayload,
     call: function (action, payload) {
       const token = localStorage.getItem(TOKEN_KEY) || '';
@@ -5460,13 +5590,13 @@ window.CompFinanceIpl = {
           <div class="text-caption text-grey-6">Pengelolaan Iuran Pemeliharaan Lingkungan (IPL) per rumah tangga dan konfirmasi transfer warga</div>
         </div>
         <div class="col-12 col-xl-auto">
-          <div class="row wrap items-center q-gutter-xs">
+          <div class="row wrap items-center q-gutter-xs" :class="$q.screen.xs && !canManage ? 'no-wrap' : ''">
             <q-btn
               unelevated
               dense
               no-caps
               class="q-px-sm"
-              :class="$q.screen.xs ? 'full-width' : ''"
+              :class="$q.screen.xs ? (canManage ? 'full-width' : 'col') : ''"
               color="deep-purple-7"
               icon="date_range"
               label="Bayar Rapel / Multi-Bulan"
@@ -6088,15 +6218,43 @@ window.CompFinanceIpl = {
                 </div>
               </template>
 
-              <q-file
-                v-model="rapelFile"
-                outlined dense
-                accept=".jpg,.jpeg,.png,.pdf"
-                label="Pilih 1 Foto / Screenshot Struk Transfer (JPG/PNG/PDF, maks 5MB)"
-                @update:model-value="onPickRapelFile"
-              >
-                <template #prepend><q-icon name="cloud_upload" color="deep-purple-7" /></template>
-              </q-file>
+              <div class="q-gutter-xs">
+                <div class="row q-col-gutter-xs">
+                  <div class="col-6">
+                    <q-btn
+                      unelevated no-caps color="deep-purple-7" icon="photo_camera"
+                      label="Foto Bukti (Kamera)"
+                      class="full-width"
+                      :loading="compressingRapel"
+                      @click="triggerRapelCamera"
+                    />
+                    <input ref="rapelCameraInput" type="file" accept="image/*" capture="environment" style="display:none;" @change="onRapelCameraPicked" />
+                  </div>
+                  <div class="col-6">
+                    <q-btn
+                      outline no-caps color="deep-purple-7" icon="photo_library"
+                      label="Galeri / File PDF"
+                      class="full-width"
+                      :loading="compressingRapel"
+                      @click="triggerRapelGallery"
+                    />
+                  </div>
+                </div>
+                <q-file
+                  ref="rapelFilePicker"
+                  v-model="rapelFile"
+                  outlined dense clearable
+                  accept=".jpg,.jpeg,.png,.webp,.pdf"
+                  label="File bukti terpilih (Foto otomatis dikompres < 1 MB)"
+                  @update:model-value="onPickRapelFile"
+                >
+                  <template #prepend><q-icon name="cloud_upload" color="deep-purple-7" /></template>
+                </q-file>
+                <div v-if="rapelSizeInfo" class="q-pa-xs q-px-sm rounded-borders bg-teal-1 text-teal-10 text-caption row items-center no-wrap q-gutter-xs">
+                  <q-icon name="compress" size="16px" color="teal-8" />
+                  <span>{{ rapelSizeInfo }}</span>
+                </div>
+              </div>
               <div v-if="rapelPreviewDataUrl" class="text-center q-my-xs">
                 <img :src="rapelPreviewDataUrl" class="proof-thumb" style="max-height: 180px;" alt="Pratinjau bukti rapel" />
               </div>
@@ -6197,15 +6355,43 @@ window.CompFinanceIpl = {
                 </div>
               </template>
 
-              <q-file
-                v-model="uploadFile"
-                outlined dense clearable
-                accept=".jpg,.jpeg,.png,.webp,.pdf"
-                label="Pilih Foto / Screenshot Struk Transfer (JPG/PNG/PDF, maks 5MB)"
-                @update:model-value="onPickFile"
-              >
-                <template #prepend><q-icon name="cloud_upload" color="teal-8" /></template>
-              </q-file>
+              <div class="q-gutter-xs">
+                <div class="row q-col-gutter-xs">
+                  <div class="col-6">
+                    <q-btn
+                      unelevated no-caps color="teal-8" icon="photo_camera"
+                      label="Foto Bukti (Kamera)"
+                      class="full-width"
+                      :loading="compressingUpload"
+                      @click="triggerUploadCamera"
+                    />
+                    <input ref="uploadCameraInput" type="file" accept="image/*" capture="environment" style="display:none;" @change="onUploadCameraPicked" />
+                  </div>
+                  <div class="col-6">
+                    <q-btn
+                      outline no-caps color="indigo-8" icon="photo_library"
+                      label="Galeri / File PDF"
+                      class="full-width"
+                      :loading="compressingUpload"
+                      @click="triggerUploadGallery"
+                    />
+                  </div>
+                </div>
+                <q-file
+                  ref="uploadFilePicker"
+                  v-model="uploadFile"
+                  outlined dense clearable
+                  accept=".jpg,.jpeg,.png,.webp,.pdf"
+                  label="File bukti terpilih (Foto otomatis dikompres < 1 MB)"
+                  @update:model-value="onPickFile"
+                >
+                  <template #prepend><q-icon name="cloud_upload" color="teal-8" /></template>
+                </q-file>
+                <div v-if="uploadSizeInfo" class="q-pa-xs q-px-sm rounded-borders bg-teal-1 text-teal-10 text-caption row items-center no-wrap q-gutter-xs">
+                  <q-icon name="compress" size="16px" color="teal-8" />
+                  <span>{{ uploadSizeInfo }}</span>
+                </div>
+              </div>
 
               <div v-if="uploadPreviewDataUrl" class="text-center q-my-sm">
                 <img :src="uploadPreviewDataUrl" class="proof-thumb" style="max-height: 220px;" alt="Preview bukti bayar" />
@@ -6467,6 +6653,11 @@ window.CompFinanceIpl = {
     const selectedBill = ref({});
     const uploadFile = ref(null);
     const uploadPreviewDataUrl = ref('');
+    const uploadPreparedPayload = ref(null);
+    const uploadSizeInfo = ref('');
+    const compressingUpload = ref(false);
+    const uploadCameraInput = ref(null);
+    const uploadFilePicker = ref(null);
     const uploadForm = reactive({ metode_bayar: 'Transfer Bank', rekening_tujuan: '', catatan_warga: '' });
 
     // State Bayar Rapel / Multi-Bulan
@@ -6479,6 +6670,11 @@ window.CompFinanceIpl = {
     const allHouseBills = ref([]);
     const rapelFile = ref(null);
     const rapelPreviewDataUrl = ref('');
+    const rapelPreparedPayload = ref(null);
+    const rapelSizeInfo = ref('');
+    const compressingRapel = ref(false);
+    const rapelCameraInput = ref(null);
+    const rapelFilePicker = ref(null);
     const rapelPeriodeFilter = ref('');
     const rapelForm = reactive({
       mode: 'range',
@@ -6710,18 +6906,64 @@ window.CompFinanceIpl = {
       selectedBill.value = bill;
       uploadFile.value = null;
       uploadPreviewDataUrl.value = '';
+      uploadPreparedPayload.value = null;
+      uploadSizeInfo.value = '';
       uploadForm.metode_bayar = bill.metode_bayar || 'Transfer Bank';
       uploadForm.rekening_tujuan = bill.rekening_tujuan || (bankSelectOptions.value[0] ? bankSelectOptions.value[0].value : '');
       uploadForm.catatan_warga = bill.catatan_warga || '';
       uploadDialog.value = true;
     }
 
-    function onPickFile(file) {
+    function formatCompressionLabel(p) {
+      if (!p) return '';
+      const orig = SiwargaAPI.formatFileSize(p.originalSize);
+      const comp = SiwargaAPI.formatFileSize(p.compressedSize);
+      if (p.wasCompressed && p.originalSize > p.compressedSize) {
+        const pct = Math.max(1, Math.round((1 - p.compressedSize / p.originalSize) * 100));
+        return 'Dikompres otomatis: ' + orig + ' → ' + comp + ' (Hemat ' + pct + '% ruang Drive · < 1 MB)';
+      }
+      return 'Ukuran file: ' + comp + ' (Siap simpan ke Google Drive)';
+    }
+
+    function triggerUploadCamera() {
+      if (uploadCameraInput.value) {
+        uploadCameraInput.value.value = '';
+        uploadCameraInput.value.click();
+      }
+    }
+
+    function triggerUploadGallery() {
+      if (uploadFilePicker.value && typeof uploadFilePicker.value.pickFiles === 'function') {
+        uploadFilePicker.value.pickFiles();
+      }
+    }
+
+    function onUploadCameraPicked(ev) {
+      const f = ev && ev.target && ev.target.files && ev.target.files[0];
+      if (f) {
+        uploadFile.value = f;
+        onPickFile(f);
+      }
+    }
+
+    async function onPickFile(file) {
       uploadPreviewDataUrl.value = '';
-      if (file && file.type && file.type.startsWith('image/')) {
-        const reader = new FileReader();
-        reader.onload = () => { uploadPreviewDataUrl.value = reader.result; };
-        reader.readAsDataURL(file);
+      uploadPreparedPayload.value = null;
+      uploadSizeInfo.value = '';
+      if (!file) return;
+      compressingUpload.value = true;
+      try {
+        const p = await SiwargaAPI.readFileAsPayload(file, { maxBytes: 950 * 1024, maxDim: 1600 });
+        uploadPreparedPayload.value = p;
+        uploadSizeInfo.value = formatCompressionLabel(p);
+        if (p && p.mimeType && p.mimeType.startsWith('image/')) {
+          uploadPreviewDataUrl.value = p.base64Data;
+        }
+      } catch (err) {
+        uploadFile.value = null;
+        $q.notify({ type: 'negative', message: err.message });
+      } finally {
+        compressingUpload.value = false;
       }
     }
 
@@ -6767,18 +7009,53 @@ window.CompFinanceIpl = {
       rapelForm.periode_selesai = currentYear + '-12';
     }
 
-    function onPickRapelFile(file) {
+    function triggerRapelCamera() {
+      if (rapelCameraInput.value) {
+        rapelCameraInput.value.value = '';
+        rapelCameraInput.value.click();
+      }
+    }
+
+    function triggerRapelGallery() {
+      if (rapelFilePicker.value && typeof rapelFilePicker.value.pickFiles === 'function') {
+        rapelFilePicker.value.pickFiles();
+      }
+    }
+
+    function onRapelCameraPicked(ev) {
+      const f = ev && ev.target && ev.target.files && ev.target.files[0];
+      if (f) {
+        rapelFile.value = f;
+        onPickRapelFile(f);
+      }
+    }
+
+    async function onPickRapelFile(file) {
       rapelPreviewDataUrl.value = '';
-      if (file && file.type && file.type.startsWith('image/')) {
-        const reader = new FileReader();
-        reader.onload = () => { rapelPreviewDataUrl.value = reader.result; };
-        reader.readAsDataURL(file);
+      rapelPreparedPayload.value = null;
+      rapelSizeInfo.value = '';
+      if (!file) return;
+      compressingRapel.value = true;
+      try {
+        const p = await SiwargaAPI.readFileAsPayload(file, { maxBytes: 950 * 1024, maxDim: 1600 });
+        rapelPreparedPayload.value = p;
+        rapelSizeInfo.value = formatCompressionLabel(p);
+        if (p && p.mimeType && p.mimeType.startsWith('image/')) {
+          rapelPreviewDataUrl.value = p.base64Data;
+        }
+      } catch (err) {
+        rapelFile.value = null;
+        $q.notify({ type: 'negative', message: err.message });
+      } finally {
+        compressingRapel.value = false;
       }
     }
 
     async function openRapelDialog() {
       rapelFile.value = null;
       rapelPreviewDataUrl.value = '';
+      rapelPreparedPayload.value = null;
+      rapelSizeInfo.value = '';
       rapelForm.mode = 'range';
       rapelForm.custom_periods = [];
       rapelForm.metode_bayar = 'Transfer Bank';
@@ -6832,8 +7109,10 @@ window.CompFinanceIpl = {
       saving.value = true;
       try {
         let filePayload = null;
-        if (rapelFile.value) {
-          filePayload = await SiwargaAPI.readFileAsPayload(rapelFile.value);
+        if (rapelPreparedPayload.value) {
+          filePayload = rapelPreparedPayload.value;
+        } else if (rapelFile.value) {
+          filePayload = await SiwargaAPI.readFileAsPayload(rapelFile.value, { maxBytes: 950 * 1024, maxDim: 1600 });
         } else if (rapelForm.metode_bayar !== 'Tunai' && !(canManage.value && rapelForm.langsung_lunas)) {
           throw new Error('Silakan lampirkan foto/PDF bukti transfer pembayaran rapel.');
         }
@@ -6867,8 +7146,10 @@ window.CompFinanceIpl = {
       saving.value = true;
       try {
         let filePayload = null;
-        if (uploadFile.value) {
-          filePayload = await SiwargaAPI.readFileAsPayload(uploadFile.value);
+        if (uploadPreparedPayload.value) {
+          filePayload = uploadPreparedPayload.value;
+        } else if (uploadFile.value) {
+          filePayload = await SiwargaAPI.readFileAsPayload(uploadFile.value, { maxBytes: 950 * 1024, maxDim: 1600 });
         } else if (uploadForm.metode_bayar !== 'Tunai') {
           throw new Error('Silakan unggah foto/PDF bukti pembayaran terlebih dahulu.');
         }
@@ -7087,12 +7368,12 @@ window.CompFinanceIpl = {
       selectedDeleteIds, deletableFilteredRows, selectedDeleteRows, selectedDeleteTotal, allDeletableSelected,
       deleteDialog, deleteTargets, deleteTargetsTotal, deletingBills, toggleSelectAllDelete, openDeleteDialog, confirmDeleteBills,
       activeBankAccounts, bankSelectOptions, selectedUploadBank, selectedRapelBank, summary, genDialog, genForm,
-      uploadDialog, selectedBill, uploadFile, uploadPreviewDataUrl, uploadForm,
-      currentYm, currentYear, rapelDialog, loadingKk, filteredKkOptions, rapelFile, rapelPreviewDataUrl, rapelForm, rapelPreview,
+      uploadDialog, selectedBill, uploadFile, uploadPreviewDataUrl, uploadSizeInfo, compressingUpload, uploadCameraInput, uploadFilePicker, uploadForm,
+      currentYm, currentYear, rapelDialog, loadingKk, filteredKkOptions, rapelFile, rapelPreviewDataUrl, rapelSizeInfo, compressingRapel, rapelCameraInput, rapelFilePicker, rapelForm, rapelPreview,
       proofDialog, proofItem, proofZoom, proofRotate, sendingSingleId, waBulkDialog, selectedWaIds, waBulkTemplate,
       sendingBulkWa, waBulkResult, waLogDialog, loadingLogs, waLogs, waLogColumns,
       statusColor, loadData, openGenerateDialog, submitGenerate,
-      openUploadDialog, onPickFile, submitUpload, openRapelDialog, filterKkSelect, filterRapelPeriodeSelect, addAllUnpaidToCustom, onSelectRapelKk, setRapelEndCurrent, setRapelEndYear, onPickRapelFile, submitRapel,
+      openUploadDialog, onPickFile, triggerUploadCamera, triggerUploadGallery, onUploadCameraPicked, submitUpload, openRapelDialog, filterKkSelect, filterRapelPeriodeSelect, addAllUnpaidToCustom, onSelectRapelKk, setRapelEndCurrent, setRapelEndYear, onPickRapelFile, triggerRapelCamera, triggerRapelGallery, onRapelCameraPicked, submitRapel,
       openProofPreview, zoomProof, toggleProofZoom, rotateProof, resetProofView, copyRekening,
       buildWaMeLink, sendSingleWa, openWaBulkDialog, selectAllWa, submitWaBulk, openWaLogDialog,
       formatRupiah: SiwargaAPI.formatRupiah, formatRibuan: SiwargaAPI.formatRibuan, parseRibuan: SiwargaAPI.parseRibuan, syncRibuanDom: SiwargaAPI.syncRibuanDom, formatDateID: SiwargaAPI.formatDateID, formatPeriodeID: SiwargaAPI.formatPeriodeID, formatPeriodsSummary: SiwargaAPI.formatPeriodsSummary
@@ -7987,15 +8268,43 @@ window.CompFinanceKas = {
                 :rules="[() => Number(form.nominal) > 0 || 'Nominal harus lebih dari Rp 0']"
               />
               <q-input v-model="form.deskripsi" type="textarea" rows="3" outlined dense label="Uraian / Keterangan Transaksi *" :rules="[v=>!!v||'Wajib']" />
-              <q-file
-                v-model="uploadFile"
-                outlined dense clearable
-                accept=".jpg,.jpeg,.png,.webp,.pdf"
-                label="Upload Foto Nota / Kwitansi ke Google Drive (Opsional)"
-                @update:model-value="onPickUploadFile"
-              >
-                <template #prepend><q-icon name="receipt_long" /></template>
-              </q-file>
+              <div class="q-gutter-xs">
+                <div class="row q-col-gutter-xs">
+                  <div class="col-6">
+                    <q-btn
+                      unelevated no-caps color="teal-8" icon="photo_camera"
+                      label="Foto Nota (Kamera)"
+                      class="full-width"
+                      :loading="compressingKasUpload"
+                      @click="triggerKasCamera"
+                    />
+                    <input ref="kasCameraInput" type="file" accept="image/*" capture="environment" style="display:none;" @change="onKasCameraPicked" />
+                  </div>
+                  <div class="col-6">
+                    <q-btn
+                      outline no-caps color="indigo-8" icon="photo_library"
+                      label="Galeri / File PDF"
+                      class="full-width"
+                      :loading="compressingKasUpload"
+                      @click="triggerKasGallery"
+                    />
+                  </div>
+                </div>
+                <q-file
+                  ref="kasFilePicker"
+                  v-model="uploadFile"
+                  outlined dense clearable
+                  accept=".jpg,.jpeg,.png,.webp,.pdf"
+                  label="Upload Foto Nota / Kwitansi (Foto otomatis dikompres < 1 MB)"
+                  @update:model-value="onPickUploadFile"
+                >
+                  <template #prepend><q-icon name="receipt_long" /></template>
+                </q-file>
+                <div v-if="uploadSizeInfo" class="q-pa-xs q-px-sm rounded-borders bg-teal-1 text-teal-10 text-caption row items-center no-wrap q-gutter-xs">
+                  <q-icon name="compress" size="16px" color="teal-8" />
+                  <span>{{ uploadSizeInfo }}</span>
+                </div>
+              </div>
 
               <!-- Pratinjau File Bukti Transfer / Kwitansi Sebelum Upload -->
               <div
@@ -8753,6 +9062,11 @@ window.CompFinanceKas = {
     const dialog = ref(false);
     const uploadFile = ref(null);
     const uploadPreviewUrl = ref('');
+    const uploadPreparedPayload = ref(null);
+    const uploadSizeInfo = ref('');
+    const compressingKasUpload = ref(false);
+    const kasCameraInput = ref(null);
+    const kasFilePicker = ref(null);
     const buktiDialog = ref(false);
     const buktiItem = ref({});
     const buktiZoom = ref(1);
@@ -8871,12 +9185,52 @@ window.CompFinanceKas = {
       }
     }
 
-    function onPickUploadFile(file) {
+    function triggerKasCamera() {
+      if (kasCameraInput.value) {
+        kasCameraInput.value.value = '';
+        kasCameraInput.value.click();
+      }
+    }
+
+    function triggerKasGallery() {
+      if (kasFilePicker.value && typeof kasFilePicker.value.pickFiles === 'function') {
+        kasFilePicker.value.pickFiles();
+      }
+    }
+
+    function onKasCameraPicked(ev) {
+      const f = ev && ev.target && ev.target.files && ev.target.files[0];
+      if (f) {
+        uploadFile.value = f;
+        onPickUploadFile(f);
+      }
+    }
+
+    async function onPickUploadFile(file) {
       uploadPreviewUrl.value = '';
-      if (file && file.type && file.type.startsWith('image/')) {
-        const reader = new FileReader();
-        reader.onload = () => { uploadPreviewUrl.value = reader.result; };
-        reader.readAsDataURL(file);
+      uploadPreparedPayload.value = null;
+      uploadSizeInfo.value = '';
+      if (!file) return;
+      compressingKasUpload.value = true;
+      try {
+        const p = await SiwargaAPI.readFileAsPayload(file, { maxBytes: 950 * 1024, maxDim: 1600 });
+        uploadPreparedPayload.value = p;
+        const orig = SiwargaAPI.formatFileSize(p.originalSize);
+        const comp = SiwargaAPI.formatFileSize(p.compressedSize);
+        if (p.wasCompressed && p.originalSize > p.compressedSize) {
+          const pct = Math.max(1, Math.round((1 - p.compressedSize / p.originalSize) * 100));
+          uploadSizeInfo.value = 'Dikompres otomatis: ' + orig + ' → ' + comp + ' (Hemat ' + pct + '% ruang Drive · < 1 MB)';
+        } else {
+          uploadSizeInfo.value = 'Ukuran file: ' + comp + ' (Siap simpan ke Google Drive)';
+        }
+        if (p && p.mimeType && p.mimeType.startsWith('image/')) {
+          uploadPreviewUrl.value = p.base64Data;
+        }
+      } catch (err) {
+        uploadFile.value = null;
+        $q.notify({ type: 'negative', message: err.message });
+      } finally {
+        compressingKasUpload.value = false;
       }
     }
 
@@ -8893,6 +9247,8 @@ window.CompFinanceKas = {
     function openForm(tipe, row) {
       uploadFile.value = null;
       uploadPreviewUrl.value = '';
+      uploadPreparedPayload.value = null;
+      uploadSizeInfo.value = '';
       const defaultRek = bankSelectOptions.value.length ? bankSelectOptions.value[0].value : '';
       if (row) {
         const cloned = Object.assign({}, row);
@@ -8976,8 +9332,10 @@ window.CompFinanceKas = {
         }
         payload.deskripsi = desc;
         delete payload.rekening_tujuan;
-        if (uploadFile.value) {
-          payload.filePayload = await SiwargaAPI.readFileAsPayload(uploadFile.value);
+        if (uploadPreparedPayload.value) {
+          payload.filePayload = uploadPreparedPayload.value;
+        } else if (uploadFile.value) {
+          payload.filePayload = await SiwargaAPI.readFileAsPayload(uploadFile.value, { maxBytes: 950 * 1024, maxDim: 1600 });
         }
         await SiwargaAPI.call('saveKasTransaction', payload);
         $q.notify({ type: 'positive', message: 'Transaksi kas berhasil disimpan.' });
@@ -9935,7 +10293,7 @@ window.CompFinanceKas = {
 
     return {
       canManage, loading, saving, filterTipe, filterBulan, periodeFilterOptions, search, mobileLimit,
-      columns, filteredRows, totals, dialog, form, uploadFile, uploadPreviewUrl, onPickUploadFile, previewCurrentUpload,
+      columns, filteredRows, totals, dialog, form, uploadFile, uploadPreviewUrl, uploadSizeInfo, compressingKasUpload, kasCameraInput, kasFilePicker, triggerKasCamera, triggerKasGallery, onKasCameraPicked, onPickUploadFile, previewCurrentUpload,
       kategoriMasuk, kategoriKeluar, activeKategoriOptions,
       kategoriList, filteredKategoriList, katDialog, katFilterTipe, savingKat, katForm,
       buktiDialog, buktiItem, buktiZoom, buktiRotate,
@@ -13077,7 +13435,7 @@ window.CompSettings = {
           bank_accounts_json: JSON.stringify(cleanedBanks)
         });
         if (logoFile.value) {
-          payload.logoFilePayload = await SiwargaAPI.readFileAsPayload(logoFile.value);
+          payload.logoFilePayload = await SiwargaAPI.readFileAsPayload(logoFile.value, { preserveTransparency: true, maxDim: 800, maxBytes: 800 * 1024 });
         }
         const updated = await SiwargaAPI.call('saveSettings', payload);
         Object.assign(form, updated || {});
