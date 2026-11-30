@@ -2969,14 +2969,25 @@ window.CompDashboard = {
               <q-btn v-if="canSee('info')" flat dense no-caps size="sm" color="teal-8" label="Lihat Semua" @click="$emit('navigate', 'info')" />
             </div>
             <q-list separator v-if="dashboard.latestPengumuman && dashboard.latestPengumuman.length">
-              <q-item v-for="item in dashboard.latestPengumuman" :key="item.id" class="q-px-none">
+              <q-item
+                v-for="item in dashboard.latestPengumuman"
+                :key="item.id"
+                clickable
+                v-ripple
+                class="q-px-xs rounded-borders"
+                @click="canSee('info') && $emit('navigate', 'info')"
+              >
                 <q-item-section>
-                  <q-item-label class="text-weight-bold text-grey-9">
-                    <q-badge v-if="item.prioritas !== 'Normal'" :color="item.prioritas === 'Mendesak' ? 'red' : 'amber-9'" class="q-mr-xs">{{ item.prioritas }}</q-badge>
-                    {{ item.judul }}
+                  <q-item-label class="text-weight-bold text-grey-9 row items-center q-gutter-xs">
+                    <q-badge v-if="isRecentPengumuman(item)" color="deep-orange-7" style="font-size: 10px;">BARU</q-badge>
+                    <q-badge v-if="item.prioritas !== 'Normal'" :color="item.prioritas === 'Mendesak' ? 'red' : 'amber-9'">{{ item.prioritas }}</q-badge>
+                    <span class="ellipsis">{{ item.judul }}</span>
                   </q-item-label>
                   <q-item-label caption lines="2">{{ item.isi }}</q-item-label>
                   <q-item-label caption class="text-teal-8 q-mt-xs">{{ item.kategori }} · {{ formatDateID(item.tanggal_publish) }}</q-item-label>
+                </q-item-section>
+                <q-item-section side>
+                  <q-icon name="chevron_right" color="grey-5" size="18px" />
                 </q-item-section>
               </q-item>
             </q-list>
@@ -3145,6 +3156,18 @@ window.CompDashboard = {
       return 'nights_stay';
     });
 
+    function isRecentPengumuman(item) {
+      if (!item || !item.tanggal_publish) return false;
+      const s = String(item.tanggal_publish).trim().substring(0, 10);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return false;
+      const p = s.split('-');
+      const d = new Date(parseInt(p[0], 10), parseInt(p[1], 10) - 1, parseInt(p[2], 10));
+      const now = new Date();
+      const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+      const days = Math.floor((todayStart.getTime() - d.getTime()) / (24 * 60 * 60 * 1000));
+      return days >= 0 && days <= 7;
+    }
+
     onMounted(() => {
       loadDashboard();
       greetTimer = setInterval(() => { nowHour.value = new Date().getHours(); }, 30000);
@@ -3156,7 +3179,7 @@ window.CompDashboard = {
 
     return {
       loading, unpaidDialog, dashboard, stats, activeBankAccounts, myUnpaidTotal, kasChartCanvas, canSee, menuLabel, goActionCard,
-      dashGreetingText, dashGreetingIcon,
+      dashGreetingText, dashGreetingIcon, isRecentPengumuman,
       copyRekening, goPayBill, goAllIpl,
       formatRupiah: SiwargaAPI.formatRupiah,
       formatDateID: SiwargaAPI.formatDateID,
@@ -4983,51 +5006,146 @@ window.CompInfo = {
   props: ['user'],
   template: `
     <div>
-      <div class="row items-center justify-between q-mb-md q-gutter-sm">
-        <div>
-          <div class="text-h6 text-weight-bold text-grey-9">Informasi &amp; Pengumuman RT</div>
-          <div class="text-caption text-grey-6">Papan pengumuman resmi pengurus, himbauan keamanan, dan informasi lingkungan</div>
+      <div class="row items-center justify-between q-mb-md q-col-gutter-sm">
+        <div class="col-12 col-sm">
+          <div class="text-subtitle1 text-sm-h6 text-weight-bold text-grey-9">Informasi &amp; Pengumuman RT</div>
+          <div class="text-caption text-grey-6">Klik pengumuman untuk membaca detail lengkap &amp; melihat lampiran foto/dokumen</div>
         </div>
-        <q-btn v-if="canManage" unelevated color="teal-8" icon="campaign" label="Buat Pengumuman" @click="openForm()" />
+        <div v-if="canManage" class="col-12 col-sm-auto">
+          <q-btn unelevated no-caps color="teal-8" icon="campaign" label="Buat Pengumuman" :class="$q.screen.lt.sm ? 'full-width' : ''" @click="openForm()" />
+        </div>
       </div>
 
-      <div class="row q-col-gutter-sm q-mb-md">
-        <div class="col-12 col-sm-6 col-md-4">
-          <q-input v-model="search" outlined dense clearable bg-color="white" placeholder="Cari judul atau isi pengumuman...">
-            <template #prepend><q-icon name="search" /></template>
-          </q-input>
+      <!-- Tab Berita Terbaru vs Arsip Berita Lama -->
+      <q-card flat class="surface-card q-mb-md">
+        <q-tabs
+          v-model="activeTab"
+          dense align="left"
+          active-color="teal-8" indicator-color="teal-8"
+          class="text-grey-7 q-px-sm q-pt-xs"
+        >
+          <q-tab name="aktif" icon="campaign" no-caps>
+            <div class="row items-center q-gutter-xs">
+              <span>Berita &amp; Info Terbaru ({{ activeNewsList.length }})</span>
+              <q-badge v-if="unreadNewCount > 0" color="deep-orange-7" rounded>{{ unreadNewCount }} Baru</q-badge>
+            </div>
+          </q-tab>
+          <q-tab name="arsip" icon="inventory_2" no-caps :label="'Arsip Berita Lama (' + archivedNewsList.length + ')'" />
+        </q-tabs>
+        <q-separator />
+
+        <div class="q-pa-sm q-pa-sm-md">
+          <div class="row q-col-gutter-sm items-center">
+            <div class="col-12 col-sm-6 col-md-5">
+              <q-input v-model="search" outlined dense clearable bg-color="white" placeholder="Cari judul atau isi pengumuman...">
+                <template #prepend><q-icon name="search" /></template>
+              </q-input>
+            </div>
+            <div class="col-12 col-sm-4 col-md-3">
+              <q-select v-model="filterKategori" :options="['Semua', 'Umum', 'Keamanan', 'Kebersihan', 'Keuangan', 'Darurat']" outlined dense bg-color="white" label="Kategori" />
+            </div>
+            <div v-if="activeTab === 'aktif' && unreadNewCount > 0" class="col-12 col-sm-auto">
+              <q-btn flat dense no-caps size="sm" color="teal-8" icon="done_all" label="Tandai Semua Dibaca" @click="markAllAsRead" />
+            </div>
+          </div>
+
+          <div v-if="activeTab === 'arsip'" class="q-mt-sm q-pa-xs q-px-sm rounded-borders bg-blue-grey-1 text-blue-grey-9 text-caption">
+            <q-icon name="info" size="15px" class="q-mr-xs" />
+            Menampilkan pengumuman yang <strong>diarsipkan oleh Pengurus RT</strong> atau berita lama yang berusia <strong>lebih dari 30 hari</strong> (kecuali yang disematkan).
+          </div>
         </div>
-        <div class="col-12 col-sm-4 col-md-3">
-          <q-select v-model="filterKategori" :options="['Semua', 'Umum', 'Keamanan', 'Kebersihan', 'Keuangan', 'Darurat']" outlined dense bg-color="white" label="Kategori" />
-        </div>
-      </div>
+      </q-card>
 
       <div v-if="loading" class="text-center q-pa-xl"><q-spinner color="teal-8" size="36px" /></div>
 
       <div v-else class="row q-col-gutter-md">
         <div v-for="item in filteredList" :key="item.id" class="col-12 col-md-6">
-          <q-card flat class="surface-card full-height column justify-between">
-            <q-card-section>
-              <div class="row items-center justify-between q-mb-sm">
-                <div class="row items-center q-gutter-xs">
-                  <q-badge v-if="item.pinned === true || String(item.pinned).toLowerCase() === 'true'" color="teal-8"><q-icon name="push_pin" size="12px" class="q-mr-xs" />Disematkan</q-badge>
+          <q-card
+            flat
+            v-ripple
+            class="surface-card full-height column justify-between cursor-pointer"
+            :style="cardAccentStyle(item)"
+            @click="openReadDialog(item)"
+          >
+            <q-card-section class="q-pb-sm">
+              <div class="row items-center justify-between no-wrap q-gutter-xs q-mb-sm">
+                <div class="row wrap items-center q-gutter-xs">
+                  <q-badge v-if="isNewBadgeVisible(item)" color="deep-orange-7" class="text-weight-bold">
+                    <q-icon name="fiber_new" size="14px" class="q-mr-xs" />BARU
+                  </q-badge>
+                  <q-badge v-if="isArchivedItem(item)" color="blue-grey-6">
+                    <q-icon name="inventory_2" size="12px" class="q-mr-xs" />{{ item.status === 'Arsip' ? 'Arsip' : 'Arsip Otomatis' }}
+                  </q-badge>
+                  <q-badge v-if="isPinned(item)" color="teal-8">
+                    <q-icon name="push_pin" size="12px" class="q-mr-xs" />Disematkan
+                  </q-badge>
                   <q-badge :color="priorityColor(item.prioritas)">{{ item.prioritas }}</q-badge>
-                  <q-chip dense size="sm" color="grey-2" text-color="grey-8">{{ item.kategori }}</q-chip>
+                  <q-chip dense size="sm" color="grey-2" text-color="grey-8" class="q-ma-none">{{ item.kategori }}</q-chip>
                 </div>
-                <div class="text-caption text-grey-6">{{ formatDateID(item.tanggal_publish) }}</div>
+                <div class="text-right" style="white-space: nowrap;">
+                  <div class="text-caption text-grey-7 text-weight-medium">{{ formatDateID(item.tanggal_publish) }}</div>
+                  <div class="text-caption" :class="isRecentInfo(item) ? 'text-deep-orange-8 text-weight-bold' : 'text-grey-5'" style="font-size: 10.5px;">
+                    {{ formatRelativeAge(item.tanggal_publish) }}
+                  </div>
+                </div>
               </div>
-              <div class="text-subtitle1 text-weight-bold text-grey-9 q-mb-xs">{{ item.judul }}</div>
-              <div class="text-body2 text-grey-8" style="white-space: pre-line;">{{ item.isi }}</div>
-              <div v-if="item.lampiran_url" class="q-mt-sm">
-                <q-btn flat dense no-caps color="teal-8" icon="attach_file" :label="item.lampiran_nama || 'Lihat Lampiran'" type="a" :href="item.lampiran_url" target="_blank" />
+
+              <div class="row items-start no-wrap q-gutter-sm">
+                <div class="col">
+                  <div class="text-subtitle1 text-weight-bold text-grey-9 q-mb-xs" style="line-height: 1.3;">
+                    <span v-if="isUnreadNews(item) && !isArchivedItem(item)" style="display:inline-block;width:8px;height:8px;border-radius:50%;background:#ea580c;margin-right:6px;vertical-align:middle;"></span>
+                    {{ item.judul }}
+                  </div>
+                  <div
+                    class="text-body2 text-grey-8"
+                    style="white-space: pre-line; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; line-height: 1.5;"
+                  >{{ item.isi }}</div>
+                </div>
+                <div v-if="isImageLampiran(item)" class="col-auto">
+                  <img
+                    :src="getLampiranPreviewUrl(item)"
+                    alt="Lampiran foto"
+                    style="width: 74px; height: 74px; object-fit: cover; border-radius: 8px; border: 1px solid #e2e8f0; background: #f8fafc;"
+                  />
+                </div>
+              </div>
+
+              <div v-if="item.lampiran_url" class="q-mt-sm row items-center q-gutter-xs text-caption text-teal-9">
+                <q-icon :name="isImageLampiran(item) ? 'image' : 'attach_file'" size="15px" />
+                <span class="ellipsis">{{ item.lampiran_nama || 'Lampiran tersedia (klik untuk lihat)' }}</span>
               </div>
             </q-card-section>
+
             <q-separator />
-            <q-card-actions class="q-px-md justify-between">
-              <div class="text-caption text-grey-6">Oleh: {{ item.penulis }}</div>
-              <div v-if="canManage" class="q-gutter-xs">
-                <q-btn flat dense size="sm" icon="edit" color="indigo-7" label="Edit" @click="openForm(item)" />
-                <q-btn v-if="isAdmin" flat dense size="sm" icon="delete" color="negative" @click="deleteItem(item)" />
+            <q-card-actions class="q-px-md q-py-xs justify-between">
+              <div class="text-caption text-grey-6 ellipsis">
+                Oleh: <strong>{{ item.penulis }}</strong>
+                <span v-if="isReadByMe(item) && !isArchivedItem(item)" class="text-teal-7 q-ml-xs">· Dibaca</span>
+              </div>
+              <div class="row items-center q-gutter-xs no-wrap">
+                <q-btn flat dense no-caps size="sm" color="teal-8" label="Baca" icon-right="chevron_right" @click.stop="openReadDialog(item)" />
+                <template v-if="canManage">
+                  <q-btn
+                    v-if="!isManuallyArchived(item)"
+                    flat dense round size="sm" icon="archive" color="blue-grey-7"
+                    @click.stop="toggleArchiveItem(item, true)"
+                  >
+                    <q-tooltip>Pindahkan ke Arsip</q-tooltip>
+                  </q-btn>
+                  <q-btn
+                    v-else
+                    flat dense round size="sm" icon="unarchive" color="teal-8"
+                    @click.stop="toggleArchiveItem(item, false)"
+                  >
+                    <q-tooltip>Pulihkan ke Berita Aktif</q-tooltip>
+                  </q-btn>
+                  <q-btn flat dense round size="sm" icon="edit" color="indigo-7" @click.stop="openForm(item)">
+                    <q-tooltip>Edit Pengumuman</q-tooltip>
+                  </q-btn>
+                  <q-btn v-if="isAdmin" flat dense round size="sm" icon="delete" color="negative" @click.stop="deleteItem(item)">
+                    <q-tooltip>Hapus Pengumuman</q-tooltip>
+                  </q-btn>
+                </template>
               </div>
             </q-card-actions>
           </q-card>
@@ -5035,11 +5153,93 @@ window.CompInfo = {
 
         <div v-if="!filteredList.length" class="col-12">
           <q-card flat class="surface-card q-pa-xl text-center text-grey-6">
-            <q-icon name="campaign" size="42px" color="grey-4" />
-            <div class="q-mt-sm">Belum ada pengumuman yang sesuai filter.</div>
+            <q-icon :name="activeTab === 'arsip' ? 'inventory_2' : 'campaign'" size="44px" color="grey-4" />
+            <div class="q-mt-sm">
+              {{ activeTab === 'arsip' ? 'Belum ada berita lama di dalam Arsip.' : 'Belum ada pengumuman terbaru yang sesuai filter.' }}
+            </div>
           </q-card>
         </div>
       </div>
+
+      <!-- Dialog Baca Detail Pengumuman Lengkap (Untuk Warga & Pengurus) -->
+      <q-dialog v-model="readDialog" :maximized="$q.screen.lt.sm" transition-show="slide-up" transition-hide="slide-down">
+        <q-card style="width: 680px; max-width: 96vw;">
+          <q-card-section :class="readerHeaderClass(readItem)" class="text-white row items-start justify-between no-wrap q-gutter-sm">
+            <div class="col">
+              <div class="row wrap items-center q-gutter-xs q-mb-xs">
+                <q-badge v-if="isRecentInfo(readItem) && !isArchivedItem(readItem)" color="deep-orange-7">BARU</q-badge>
+                <q-badge v-if="isArchivedItem(readItem)" color="blue-grey-9">ARSIP</q-badge>
+                <q-badge v-if="isPinned(readItem)" color="teal-10">Disematkan</q-badge>
+                <q-badge color="white" text-color="grey-9">{{ readItem.kategori || 'Umum' }}</q-badge>
+                <q-badge :color="priorityColor(readItem.prioritas)">{{ readItem.prioritas }}</q-badge>
+              </div>
+              <div class="text-h6 text-weight-bold" style="line-height: 1.3;">{{ readItem.judul }}</div>
+              <div class="text-caption q-mt-xs" style="opacity: 0.9;">
+                Dipublikasikan {{ formatDateLongID(readItem.tanggal_publish) }} ({{ formatRelativeAge(readItem.tanggal_publish) }}) · Oleh <strong>{{ readItem.penulis || 'Pengurus RT' }}</strong>
+              </div>
+            </div>
+            <q-btn flat round dense icon="close" v-close-popup />
+          </q-card-section>
+
+          <q-card-section class="scroll" :style="$q.screen.lt.sm ? 'max-height: calc(100vh - 155px);' : 'max-height: 70vh;'">
+            <!-- Isi Lengkap Pengumuman -->
+            <div class="text-body1 text-grey-9 q-mb-md" style="white-space: pre-line; line-height: 1.75; word-break: break-word;">
+              {{ readItem.isi }}
+            </div>
+
+            <!-- Lampiran Gambar / PDF -->
+            <div v-if="readItem.lampiran_url" class="q-pa-sm rounded-borders bg-grey-1" style="border: 1px solid #e2e8f0;">
+              <div class="row items-center justify-between q-mb-sm">
+                <div class="text-caption text-weight-bold text-teal-9 row items-center q-gutter-xs">
+                  <q-icon :name="isImageLampiran(readItem) ? 'image' : 'picture_as_pdf'" size="16px" />
+                  <span>Lampiran: {{ readItem.lampiran_nama || 'Dokumen Pengumuman' }}</span>
+                </div>
+                <q-btn
+                  outline dense no-caps size="sm" color="indigo-8" icon="open_in_new"
+                  label="Buka Asli di Drive"
+                  type="a" :href="readItem.lampiran_url" target="_blank"
+                />
+              </div>
+
+              <div v-if="isImageLampiran(readItem)" class="text-center">
+                <a :href="readItem.lampiran_url" target="_blank" title="Klik untuk memperbesar gambar">
+                  <img
+                    :src="getLampiranPreviewUrl(readItem)"
+                    alt="Lampiran pengumuman"
+                    style="max-width: 100%; max-height: 420px; object-fit: contain; border-radius: 8px; border: 1px solid #cbd5e1; background: #ffffff;"
+                  />
+                </a>
+                <div class="text-caption text-grey-6 q-mt-xs">Klik gambar untuk membuka ukuran penuh di Google Drive</div>
+              </div>
+              <div v-else class="row items-center q-gutter-sm q-pa-sm bg-white rounded-borders" style="border: 1px solid #e2e8f0;">
+                <q-icon name="description" color="teal-8" size="30px" />
+                <div class="col ellipsis">
+                  <div class="text-body2 text-weight-bold ellipsis">{{ readItem.lampiran_nama || 'Lampiran Surat Edaran' }}</div>
+                  <div class="text-caption text-grey-6">Klik "Buka Asli di Drive" untuk melihat atau mengunduh dokumen</div>
+                </div>
+              </div>
+            </div>
+          </q-card-section>
+
+          <q-separator />
+          <q-card-actions class="q-px-md q-py-sm justify-between bg-grey-1">
+            <q-btn flat dense no-caps color="teal-9" icon="content_copy" label="Salin Teks Berita" @click="copyInfoText(readItem)" />
+            <div class="row items-center q-gutter-xs">
+              <q-btn
+                v-if="canManage && !isManuallyArchived(readItem)"
+                outline dense no-caps size="sm" color="blue-grey-8" icon="archive" label="Arsipkan"
+                @click="toggleArchiveItem(readItem, true); readDialog = false;"
+              />
+              <q-btn
+                v-if="canManage && isManuallyArchived(readItem)"
+                outline dense no-caps size="sm" color="teal-8" icon="unarchive" label="Pulihkan"
+                @click="toggleArchiveItem(readItem, false); readDialog = false;"
+              />
+              <q-btn unelevated no-caps color="teal-8" label="Tutup" v-close-popup />
+            </div>
+          </q-card-actions>
+        </q-card>
+      </q-dialog>
 
       <!-- Dialog Tambah/Edit Pengumuman -->
       <q-dialog v-model="dialog" persistent>
@@ -5048,7 +5248,7 @@ window.CompInfo = {
             <div class="text-subtitle1 text-weight-bold">{{ form.id ? 'Edit Pengumuman' : 'Buat Pengumuman Baru' }}</div>
             <q-btn flat round dense icon="close" v-close-popup />
           </q-card-section>
-          <q-card-section>
+          <q-card-section style="max-height: 78vh; overflow-y: auto;">
             <q-form @submit.prevent="submitForm" class="q-gutter-sm">
               <q-input v-model="form.judul" outlined dense label="Judul Pengumuman *" :rules="[v=>!!v||'Wajib diisi']" />
               <div class="row q-col-gutter-sm">
@@ -5056,13 +5256,23 @@ window.CompInfo = {
                 <div class="col-6"><q-select v-model="form.prioritas" :options="['Normal', 'Penting', 'Mendesak']" outlined dense label="Prioritas" /></div>
               </div>
               <q-input v-model="form.isi" type="textarea" rows="5" outlined dense label="Isi Pengumuman *" :rules="[v=>!!v||'Wajib diisi']" />
-              <q-file v-model="uploadFile" outlined dense clearable accept=".jpg,.jpeg,.png,.webp,.pdf" label="Lampiran Foto / Surat Edaran PDF (Opsional, maks 5MB)">
+              <q-file v-model="uploadFile" outlined dense clearable accept=".jpg,.jpeg,.png,.webp,.pdf" label="Lampiran Foto / Surat Edaran PDF (Foto otomatis dikompres < 1 MB)">
                 <template #prepend><q-icon name="cloud_upload" /></template>
               </q-file>
-              <q-checkbox v-model="form.pinned" label="Sematkan (Pin) di paling atas" color="teal-8" />
+              <div class="row items-center justify-between q-gutter-sm">
+                <q-checkbox v-model="form.pinned" label="Sematkan (Pin) di paling atas" color="teal-8" />
+                <q-select
+                  v-if="form.id"
+                  v-model="form.status"
+                  :options="['Aktif', 'Arsip']"
+                  outlined dense
+                  label="Status Berita"
+                  style="min-width: 140px;"
+                />
+              </div>
               <div class="row justify-end q-gutter-sm q-mt-md">
                 <q-btn flat label="Batal" v-close-popup />
-                <q-btn type="submit" unelevated color="teal-8" label="Publikasikan" :loading="saving" />
+                <q-btn type="submit" unelevated color="teal-8" :label="form.id ? 'Simpan Perubahan' : 'Publikasikan'" :loading="saving" />
               </div>
             </q-form>
           </q-card-section>
@@ -5078,18 +5288,167 @@ window.CompInfo = {
     const loading = ref(false);
     const saving = ref(false);
     const list = ref([]);
+    const activeTab = ref('aktif');
     const search = ref('');
     const filterKategori = ref('Semua');
     const dialog = ref(false);
+    const readDialog = ref(false);
+    const readItem = ref({});
     const uploadFile = ref(null);
-    const form = reactive({ id: '', judul: '', kategori: 'Umum', prioritas: 'Normal', isi: '', pinned: false, lampiran_url: '', lampiran_id: '', lampiran_nama: '' });
+    const form = reactive({ id: '', judul: '', kategori: 'Umum', prioritas: 'Normal', isi: '', pinned: false, status: 'Aktif', lampiran_url: '', lampiran_id: '', lampiran_nama: '' });
+
+    const MONTH_NAMES_FULL = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
+    const NEW_DAYS_THRESHOLD = 7;
+    const AUTO_ARCHIVE_DAYS = 30;
+
+    function getReadStorageKey() {
+      const uid = (props.user && (props.user.id || props.user.username)) || 'guest';
+      return 'siwarga_read_info_ids_' + uid;
+    }
+
+    function loadReadSet() {
+      try {
+        const raw = localStorage.getItem(getReadStorageKey());
+        const arr = raw ? JSON.parse(raw) : [];
+        return Array.isArray(arr) ? arr : [];
+      } catch (e) {
+        return [];
+      }
+    }
+
+    const readIds = ref(loadReadSet());
+
+    function markItemAsRead(item) {
+      if (!item || !item.id) return;
+      const sid = String(item.id);
+      if (readIds.value.indexOf(sid) === -1) {
+        readIds.value = readIds.value.concat([sid]);
+        try { localStorage.setItem(getReadStorageKey(), JSON.stringify(readIds.value.slice(-300))); } catch (e) {}
+      }
+    }
+
+    function markAllAsRead() {
+      const ids = activeNewsList.value.map(i => String(i.id));
+      const merged = Array.from(new Set(readIds.value.concat(ids)));
+      readIds.value = merged;
+      try { localStorage.setItem(getReadStorageKey(), JSON.stringify(merged.slice(-300))); } catch (e) {}
+      $q.notify({ type: 'positive', message: 'Semua berita terbaru ditandai sudah dibaca.' });
+    }
+
+    function isReadByMe(item) {
+      return Boolean(item && item.id && readIds.value.indexOf(String(item.id)) !== -1);
+    }
+
+    function isPinned(item) {
+      return Boolean(item && (item.pinned === true || String(item.pinned).toLowerCase() === 'true'));
+    }
+
+    function getAgeInDays(dateStr) {
+      const s = String(dateStr || '').trim().substring(0, 10);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return 0;
+      const p = s.split('-');
+      const d = new Date(parseInt(p[0], 10), parseInt(p[1], 10) - 1, parseInt(p[2], 10));
+      const now = new Date();
+      const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+      return Math.floor((todayStart.getTime() - d.getTime()) / (24 * 60 * 60 * 1000));
+    }
+
+    function isRecentInfo(item) {
+      if (!item) return false;
+      const days = getAgeInDays(item.tanggal_publish);
+      return days >= 0 && days <= NEW_DAYS_THRESHOLD;
+    }
+
+    function isManuallyArchived(item) {
+      return Boolean(item && String(item.status || 'Aktif').trim().toLowerCase() === 'arsip');
+    }
+
+    function isArchivedItem(item) {
+      if (!item) return false;
+      if (isManuallyArchived(item)) return true;
+      if (isPinned(item)) return false;
+      return getAgeInDays(item.tanggal_publish) > AUTO_ARCHIVE_DAYS;
+    }
+
+    function isUnreadNews(item) {
+      return !isReadByMe(item);
+    }
+
+    function isNewBadgeVisible(item) {
+      if (isArchivedItem(item)) return false;
+      return isRecentInfo(item) && !isReadByMe(item);
+    }
+
+    function cardAccentStyle(item) {
+      if (isArchivedItem(item)) return 'border-left: 4px solid #94a3b8; opacity: 0.94;';
+      if (isNewBadgeVisible(item)) return 'border-left: 4px solid #ea580c; background: linear-gradient(180deg, #fff7ed 0%, #ffffff 42%);';
+      if (isPinned(item)) return 'border-left: 4px solid #0f766e;';
+      return 'border-left: 4px solid #cbd5e1;';
+    }
+
+    function formatDateLongID(dateStr) {
+      const s = String(dateStr || '').trim().substring(0, 10);
+      const p = s.split('-');
+      if (p.length !== 3) return s || '-';
+      return parseInt(p[2], 10) + ' ' + (MONTH_NAMES_FULL[parseInt(p[1], 10) - 1] || p[1]) + ' ' + p[0];
+    }
+
+    function formatRelativeAge(dateStr) {
+      const days = getAgeInDays(dateStr);
+      if (days <= 0) return 'Hari ini';
+      if (days === 1) return 'Kemarin';
+      if (days < 7) return days + ' hari lalu';
+      if (days < 30) return Math.floor(days / 7) + ' minggu lalu';
+      const months = Math.floor(days / 30);
+      return months + ' bulan lalu';
+    }
+
+    function extractDriveId(url) {
+      const s = String(url || '');
+      const m1 = s.match(/\/d\/([a-zA-Z0-9_-]{15,})/);
+      if (m1) return m1[1];
+      const m2 = s.match(/[?&]id=([a-zA-Z0-9_-]{15,})/);
+      if (m2) return m2[1];
+      return '';
+    }
+
+    function isImageLampiran(item) {
+      if (!item || !item.lampiran_url) return false;
+      const url = String(item.lampiran_url).toLowerCase();
+      const name = String(item.lampiran_nama || '').toLowerCase();
+      if (url.startsWith('data:image/')) return true;
+      return /\.(jpe?g|png|webp|gif)(\?|$)/i.test(name) || /\.(jpe?g|png|webp|gif)(\?|$)/i.test(url);
+    }
+
+    function getLampiranPreviewUrl(item) {
+      if (!item || !item.lampiran_url) return '';
+      const url = String(item.lampiran_url);
+      if (url.startsWith('data:image/') || url.indexOf('drive.google.com/thumbnail') !== -1) return url;
+      const fid = extractDriveId(url);
+      if (fid && isImageLampiran(item)) {
+        return 'https://drive.google.com/thumbnail?id=' + fid + '&sz=w1200';
+      }
+      return url;
+    }
+
+    function readerHeaderClass(item) {
+      if (isArchivedItem(item)) return 'bg-blue-grey-7';
+      if (item && item.prioritas === 'Mendesak') return 'bg-red-7';
+      if (item && item.prioritas === 'Penting') return 'bg-amber-9';
+      return 'bg-teal-8';
+    }
+
+    const activeNewsList = computed(() => list.value.filter(i => !isArchivedItem(i)));
+    const archivedNewsList = computed(() => list.value.filter(i => isArchivedItem(i)));
+    const unreadNewCount = computed(() => activeNewsList.value.filter(i => isRecentInfo(i) && !isReadByMe(i)).length);
 
     const filteredList = computed(() => {
+      const base = activeTab.value === 'arsip' ? archivedNewsList.value : activeNewsList.value;
       const q = (search.value || '').toLowerCase();
-      return list.value.filter(i => {
+      return base.filter(i => {
         if (filterKategori.value !== 'Semua' && i.kategori !== filterKategori.value) return false;
         if (!q) return true;
-        return (i.judul + ' ' + i.isi).toLowerCase().includes(q);
+        return (String(i.judul || '') + ' ' + String(i.isi || '') + ' ' + String(i.penulis || '')).toLowerCase().includes(q);
       });
     });
 
@@ -5110,12 +5469,55 @@ window.CompInfo = {
       }
     }
 
+    function openReadDialog(item) {
+      readItem.value = item || {};
+      markItemAsRead(item);
+      readDialog.value = true;
+    }
+
+    function copyInfoText(item) {
+      if (!item) return;
+      const txt = '*' + (item.judul || '') + '*\n' +
+        '(' + (item.kategori || 'Umum') + ' · ' + formatDateLongID(item.tanggal_publish) + ')\n\n' +
+        (item.isi || '') +
+        (item.lampiran_url ? ('\n\nLampiran: ' + item.lampiran_url) : '');
+      if (navigator.clipboard) {
+        navigator.clipboard.writeText(txt);
+        $q.notify({ type: 'positive', message: 'Teks pengumuman disalin! Siap ditempel ke WhatsApp.' });
+      }
+    }
+
     function openForm(item) {
       uploadFile.value = null;
-      Object.assign(form, item ? Object.assign({}, item, { pinned: item.pinned === true || item.pinned === 'true' }) : {
-        id: '', judul: '', kategori: 'Umum', prioritas: 'Normal', isi: '', pinned: false, lampiran_url: '', lampiran_id: '', lampiran_nama: ''
+      Object.assign(form, item ? Object.assign({}, item, {
+        pinned: isPinned(item),
+        status: item.status || 'Aktif'
+      }) : {
+        id: '', judul: '', kategori: 'Umum', prioritas: 'Normal', isi: '', pinned: false, status: 'Aktif',
+        lampiran_url: '', lampiran_id: '', lampiran_nama: ''
       });
       dialog.value = true;
+    }
+
+    async function toggleArchiveItem(item, toArchive) {
+      if (!item || !item.id) return;
+      try {
+        const nextStatus = toArchive ? 'Arsip' : 'Aktif';
+        const payload = Object.assign({}, item, {
+          status: nextStatus,
+          pinned: toArchive ? false : (getAgeInDays(item.tanggal_publish) > AUTO_ARCHIVE_DAYS ? true : isPinned(item))
+        });
+        await SiwargaAPI.call('savePengumuman', payload);
+        $q.notify({
+          type: 'positive',
+          message: toArchive
+            ? ('"' + item.judul + '" dipindahkan ke Arsip Berita Lama.')
+            : ('"' + item.judul + '" dipulihkan ke Berita & Info Terbaru.')
+        });
+        loadData();
+      } catch (err) {
+        $q.notify({ type: 'negative', message: err.message });
+      }
     }
 
     async function submitForm() {
@@ -5123,7 +5525,7 @@ window.CompInfo = {
       try {
         const payload = Object.assign({}, form);
         if (uploadFile.value) {
-          payload.filePayload = await SiwargaAPI.readFileAsPayload(uploadFile.value);
+          payload.filePayload = await SiwargaAPI.readFileAsPayload(uploadFile.value, { maxBytes: 950 * 1024, maxDim: 1600 });
         }
         await SiwargaAPI.call('savePengumuman', payload);
         $q.notify({ type: 'positive', message: 'Pengumuman berhasil disimpan.' });
@@ -5151,8 +5553,13 @@ window.CompInfo = {
     onMounted(loadData);
 
     return {
-      isAdmin, canManage, loading, saving, search, filterKategori, filteredList,
-      dialog, form, uploadFile, priorityColor, openForm, submitForm, deleteItem,
+      isAdmin, canManage, loading, saving, activeTab, search, filterKategori,
+      activeNewsList, archivedNewsList, unreadNewCount, filteredList,
+      dialog, readDialog, readItem, form, uploadFile,
+      priorityColor, isPinned, isRecentInfo, isManuallyArchived, isArchivedItem, isUnreadNews, isReadByMe, isNewBadgeVisible,
+      cardAccentStyle, readerHeaderClass, isImageLampiran, getLampiranPreviewUrl,
+      formatDateLongID, formatRelativeAge, openReadDialog, copyInfoText, markAllAsRead, toggleArchiveItem,
+      openForm, submitForm, deleteItem,
       formatDateID: SiwargaAPI.formatDateID
     };
   }
