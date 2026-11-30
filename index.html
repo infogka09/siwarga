@@ -7275,30 +7275,32 @@ window.CompFinanceKas = {
                           <div class="text-right text-caption text-grey-7 q-mb-xs" style="font-size: 10.5px;">
                             {{ (settings && settings.kota ? String(settings.kota).split(',')[0] : 'Tangerang Selatan') }}, {{ formatDateLongID(kwForm.tanggal) }}
                           </div>
-                          <div class="row text-center q-col-gutter-xs" style="font-size: 10.5px;">
+                          <div class="row text-center q-col-gutter-xs" style="font-size: 10px; line-height: 1.25;">
                             <div :class="kwOpts.includeKetua ? 'col-4' : 'col-6'">
                               <div class="text-grey-7">Bendahara RT</div>
-                              <div class="row items-center justify-center relative-position" style="height: 36px;">
-                                <img v-if="kwOpts.includeTtd && settings && settings.stempel_rt_url" :src="settings.stempel_rt_url" style="max-height: 32px; opacity: 0.78; margin-right: -12px;" alt="Stempel" />
-                                <img v-if="kwOpts.includeTtd && settings && settings.ttd_bendahara_rt_url" :src="settings.ttd_bendahara_rt_url" style="max-height: 32px;" alt="TTD Bendahara" />
+                              <div class="row items-center justify-center relative-position no-wrap" style="height: 36px;">
+                                <img v-if="kwOpts.includeTtd && !kwOpts.includeKetua && settings && settings.stempel_rt_url" :src="settings.stempel_rt_url" style="max-height: 32px; opacity: 0.78; margin-right: -10px;" alt="Stempel" />
+                                <img v-if="kwOpts.includeTtd && settings && settings.ttd_bendahara_rt_url" :src="settings.ttd_bendahara_rt_url" style="max-height: 32px; max-width: 48%;" alt="TTD Bendahara 1" />
+                                <img v-if="kwOpts.includeTtd && settings && settings.ttd_bendahara2_rt_url" :src="settings.ttd_bendahara2_rt_url" style="max-height: 32px; max-width: 48%;" alt="TTD Bendahara 2" />
                               </div>
-                              <div class="text-weight-bold text-grey-9 ellipsis" style="border-top: 1px solid #64748b; padding-top: 2px;">
-                                {{ (settings && settings.bendahara_rt) || 'Bendahara RT' }}
+                              <div class="text-weight-bold text-grey-9" style="border-top: 1px solid #64748b; padding-top: 2px; word-break: break-word;">
+                                {{ bendaharaDisplayName }}
                               </div>
                             </div>
                             <div v-if="kwOpts.includeKetua" class="col-4">
                               <div class="text-grey-7">Mengetahui</div>
-                              <div class="row items-center justify-center" style="height: 36px;">
+                              <div class="row items-center justify-center relative-position no-wrap" style="height: 36px;">
+                                <img v-if="kwOpts.includeTtd && settings && settings.stempel_rt_url" :src="settings.stempel_rt_url" style="max-height: 32px; opacity: 0.78; margin-right: -12px;" alt="Stempel" />
                                 <img v-if="kwOpts.includeTtd && settings && settings.ttd_ketua_rt_url" :src="settings.ttd_ketua_rt_url" style="max-height: 32px;" alt="TTD Ketua" />
                               </div>
-                              <div class="text-weight-bold text-grey-9 ellipsis" style="border-top: 1px solid #64748b; padding-top: 2px;">
+                              <div class="text-weight-bold text-grey-9" style="border-top: 1px solid #64748b; padding-top: 2px; word-break: break-word;">
                                 {{ (settings && settings.ketua_rt) || 'Ketua RT' }}
                               </div>
                             </div>
                             <div :class="kwOpts.includeKetua ? 'col-4' : 'col-6'">
                               <div class="text-grey-7">Yang Menerima</div>
                               <div style="height: 36px;"></div>
-                              <div class="text-weight-bold text-grey-9 ellipsis" style="border-top: 1px solid #64748b; padding-top: 2px;">
+                              <div class="text-weight-bold text-grey-9" style="border-top: 1px solid #64748b; padding-top: 2px; word-break: break-word;">
                                 {{ kwForm.nama_penerima || '___________________' }}
                               </div>
                             </div>
@@ -7919,6 +7921,17 @@ window.CompFinanceKas = {
       Math.max(0, Number(kwForm.gaji_pokok || 0) + Number(kwForm.tunjangan || 0) - Number(kwForm.potongan || 0))
     );
 
+    function formatCombinedName(n1, n2) {
+      const a = String(n1 || '').trim().replace(/\s*&\s*$/, '').trim();
+      const b = String(n2 || '').trim().replace(/^\s*&\s*/, '').trim();
+      if (a && b) return a + ' & ' + b;
+      return a || b || '';
+    }
+
+    const bendaharaDisplayName = computed(() =>
+      formatCombinedName(props.settings && props.settings.bendahara_rt, props.settings && props.settings.bendahara2_rt) || 'Bendahara RT'
+    );
+
     const selectedBatchItems = computed(() =>
       batchItems.value.filter(b => b.selected && (Number(b.gaji_pokok || 0) + Number(b.tunjangan || 0) - Number(b.potongan || 0)) > 0)
     );
@@ -8442,14 +8455,14 @@ window.CompFinanceKas = {
       doc.text(detailLine, labelX + 3, curY + 1.6);
 
       // Bottom Divider
-      const botY = originY + boxH - 44;
+      const botY = originY + boxH - 48;
       doc.setDrawColor(203, 213, 225);
       doc.setLineDashPattern([1.5, 1.5], 0);
       doc.line(labelX, botY, marginX + boxW - 6, botY);
       doc.setLineDashPattern([], 0);
 
       // Kotak Nominal Kiri Bawah
-      const nomY = botY + 5.5;
+      const nomY = botY + 6;
       doc.setFont('helvetica', 'normal');
       doc.setFontSize(7.8);
       doc.setTextColor(100, 116, 139);
@@ -8458,11 +8471,11 @@ window.CompFinanceKas = {
       doc.setFillColor(240, 253, 250);
       doc.setDrawColor(15, 118, 110);
       doc.setLineWidth(0.55);
-      doc.roundedRect(labelX, nomY + 2.2, 58, 12, 1.5, 1.5, 'FD');
+      doc.roundedRect(labelX, nomY + 2.2, 55, 12, 1.5, 1.5, 'FD');
       doc.setFont('helvetica', 'bold');
-      doc.setFontSize(12.5);
+      doc.setFontSize(12);
       doc.setTextColor(15, 118, 110);
-      doc.text(SiwargaAPI.formatRupiah(netTotal) + ',-', labelX + 29, nomY + 9.8, { align: 'center' });
+      doc.text(SiwargaAPI.formatRupiah(netTotal) + ',-', labelX + 27.5, nomY + 9.8, { align: 'center' });
 
       doc.setFont('helvetica', 'normal');
       doc.setFontSize(7.5);
@@ -8473,8 +8486,8 @@ window.CompFinanceKas = {
       doc.text('SIWARGA GKA · ' + namaRt, labelX, originY + boxH - 4.2);
 
       // Blok Tanda Tangan Kanan Bawah
-      const sigAreaX = marginX + 70;
-      const sigAreaW = boxW - 76;
+      const sigAreaX = marginX + 66;
+      const sigAreaW = boxW - 71;
       const dateStr = kotaShort + ', ' + formatDateLongID(item.tanggal);
       doc.setFont('helvetica', 'normal');
       doc.setFontSize(7.8);
@@ -8486,48 +8499,73 @@ window.CompFinanceKas = {
       const colW = sigAreaW / colCount;
       const colCenter = (idx) => sigAreaX + colW * (idx + 0.5);
       const titleY = botY + 10.5;
-      const imgCenterY = botY + 21.5;
-      const nameY = originY + boxH - 8;
+      const imgCenterY = botY + 22;
+      const lineY = originY + boxH - 8.2;
+      const maxNameW = colW - 4;
+      const lineHalfW = Math.min(18, (colW - 5) / 2);
+
+      function drawCenteredSigName(rawName, cx) {
+        const txt = String(rawName || '').trim() || '________________';
+        doc.setFont('helvetica', 'bold');
+        doc.setTextColor(15, 23, 42);
+        doc.setFontSize(7.8);
+        let lines = doc.splitTextToSize(txt, maxNameW);
+        let fSize = 7.8;
+        if (lines.length > 1) {
+          fSize = 6.9;
+          doc.setFontSize(fSize);
+          lines = doc.splitTextToSize(txt, maxNameW);
+        }
+        lines = lines.slice(0, 2);
+        const lineH = fSize * 0.44;
+        const firstY = lines.length === 1 ? (lineY - 1.4) : (lineY - 1.4 - lineH);
+        lines.forEach((ln, i) => {
+          doc.text(ln, cx, firstY + i * lineH, { align: 'center' });
+        });
+        doc.setDrawColor(100, 116, 139);
+        doc.setLineWidth(0.25);
+        doc.line(cx - lineHalfW, lineY, cx + lineHalfW, lineY);
+      }
 
       doc.setFont('helvetica', 'normal');
       doc.setFontSize(7.8);
       doc.setTextColor(71, 85, 105);
 
-      // Col 0: Bendahara RT
+      // Col 0: Bendahara RT (mendukung Bendahara 1 & Bendahara 2 gabungan)
       const benX = colCenter(0);
       doc.text('Bendahara RT', benX, titleY, { align: 'center' });
       if (kwOpts.includeTtd && assets) {
-        if (assets.stempel_rt) {
-          fitImg(assets.stempel_rt, benX - 10, imgCenterY, 17, 15, sigStyles.stempel.scale);
+        if (!showKetua && assets.stempel_rt) {
+          fitImg(assets.stempel_rt, benX - 11, imgCenterY, 17, 15, sigStyles.stempel.scale);
         }
-        if (assets.ttd_bendahara_rt) {
-          fitImg(assets.ttd_bendahara_rt, benX + 2, imgCenterY, 26, 15, sigStyles.bendahara.scale);
+        if (assets.ttd_bendahara_rt && assets.ttd_bendahara2_rt) {
+          fitImg(assets.ttd_bendahara_rt, benX - 8, imgCenterY, 18, 14, sigStyles.bendahara.scale);
+          fitImg(assets.ttd_bendahara2_rt, benX + 8, imgCenterY, 18, 14, sigStyles.bendahara2.scale);
+        } else if (assets.ttd_bendahara_rt) {
+          fitImg(assets.ttd_bendahara_rt, (!showKetua && assets.stempel_rt) ? (benX + 3) : benX, imgCenterY, 25, 14, sigStyles.bendahara.scale);
+        } else if (assets.ttd_bendahara2_rt) {
+          fitImg(assets.ttd_bendahara2_rt, (!showKetua && assets.stempel_rt) ? (benX + 3) : benX, imgCenterY, 25, 14, sigStyles.bendahara2.scale);
         }
       }
-      doc.setFont('helvetica', 'bold');
-      doc.setFontSize(8);
-      doc.setTextColor(15, 23, 42);
-      const benName = cfg.bendahara_rt || 'Bendahara RT';
-      doc.text(benName, benX, nameY, { align: 'center' });
-      doc.setDrawColor(100, 116, 139);
-      doc.setLineWidth(0.25);
-      doc.line(benX - 17, nameY + 1, benX + 17, nameY + 1);
+      const benName = formatCombinedName(cfg.bendahara_rt, cfg.bendahara2_rt) || 'Bendahara RT';
+      drawCenteredSigName(benName, benX);
 
-      // Optional Col 1: Mengetahui Ketua RT
+      // Optional Col 1: Mengetahui Ketua RT (+ Stempel RT di sisi kiri TTD Ketua)
       if (showKetua) {
         const ketX = colCenter(1);
         doc.setFont('helvetica', 'normal');
         doc.setFontSize(7.8);
         doc.setTextColor(71, 85, 105);
         doc.text('Mengetahui, Ketua RT', ketX, titleY, { align: 'center' });
-        if (kwOpts.includeTtd && assets && assets.ttd_ketua_rt) {
-          fitImg(assets.ttd_ketua_rt, ketX, imgCenterY, 26, 15, sigStyles.ketua.scale);
+        if (kwOpts.includeTtd && assets) {
+          if (assets.stempel_rt) {
+            fitImg(assets.stempel_rt, ketX - 10, imgCenterY, 16, 14, sigStyles.stempel.scale);
+          }
+          if (assets.ttd_ketua_rt) {
+            fitImg(assets.ttd_ketua_rt, ketX + 3, imgCenterY, 24, 14, sigStyles.ketua.scale);
+          }
         }
-        doc.setFont('helvetica', 'bold');
-        doc.setFontSize(8);
-        doc.setTextColor(15, 23, 42);
-        doc.text(cfg.ketua_rt || 'Ketua RT', ketX, nameY, { align: 'center' });
-        doc.line(ketX - 17, nameY + 1, ketX + 17, nameY + 1);
+        drawCenteredSigName(cfg.ketua_rt || 'Ketua RT', ketX);
       }
 
       // Last Col: Yang Menerima (ruang tanda tangan basah)
@@ -8536,15 +8574,11 @@ window.CompFinanceKas = {
       doc.setFontSize(7.8);
       doc.setTextColor(71, 85, 105);
       doc.text('Yang Menerima,', recX, titleY, { align: 'center' });
-      doc.setFont('helvetica', 'bold');
-      doc.setFontSize(8);
-      doc.setTextColor(15, 23, 42);
-      doc.text(item.nama_penerima || '________________', recX, nameY, { align: 'center' });
-      doc.line(recX - 17, nameY + 1, recX + 17, nameY + 1);
+      drawCenteredSigName(item.nama_penerima || '________________', recX);
       doc.setFont('helvetica', 'normal');
       doc.setFontSize(6.8);
       doc.setTextColor(100, 116, 139);
-      doc.text(item.jabatan || (isSampah ? 'Petugas Sampah' : 'Security'), recX, nameY + 3.8, { align: 'center' });
+      doc.text(item.jabatan || (isSampah ? 'Petugas Sampah' : 'Security'), recX, lineY + 3.6, { align: 'center' });
     }
 
     async function preparePdfAssets() {
@@ -8555,6 +8589,9 @@ window.CompFinanceKas = {
       if (kwOpts.includeTtd) {
         if (assets.ttd_bendahara_rt && sigStyles.bendahara.bold > 0) {
           assets.ttd_bendahara_rt = await applyBoldnessToDataUrl(assets.ttd_bendahara_rt, sigStyles.bendahara.bold, false);
+        }
+        if (assets.ttd_bendahara2_rt && sigStyles.bendahara2.bold > 0) {
+          assets.ttd_bendahara2_rt = await applyBoldnessToDataUrl(assets.ttd_bendahara2_rt, sigStyles.bendahara2.bold, false);
         }
         if (assets.ttd_ketua_rt && sigStyles.ketua.bold > 0) {
           assets.ttd_ketua_rt = await applyBoldnessToDataUrl(assets.ttd_ketua_rt, sigStyles.ketua.bold, false);
@@ -8739,7 +8776,7 @@ window.CompFinanceKas = {
       onTipeChange, openForm, submitForm, deleteTx, viewBukti, zoomBukti, toggleBuktiZoom, rotateBukti, resetBuktiView,
       openKatDialog, resetKatForm, editKategori, submitKategori, toggleKategori,
       payrollDialog, payrollTab, payrollPeriodeOptions, payrollStaff, activePayrollStaff, savingStaff,
-      generatingPdf, savingKwitansiKas, kwUraianTouched, kwOpts, kwForm, kwNetTotal,
+      generatingPdf, savingKwitansiKas, kwUraianTouched, kwOpts, kwForm, kwNetTotal, bendaharaDisplayName,
       batchForm, batchItems, selectedBatchItems, selectedBatchUnrecordedCount, selectedBatchTotal,
       staffDraft, openPayrollDialog, openPayrollFromTx, applyStaffToKwForm, onKwAutoMetaChange, onKwJenisChange, syncKwUraianIfAuto,
       initBatchItems, setBatchSelectAll, resetStaffDraft, onStaffDraftJenisChange, editStaffItem, saveStaffDraft, removeStaffItem,
