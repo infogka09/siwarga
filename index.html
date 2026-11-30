@@ -3875,19 +3875,6 @@ window.CompSurat = {
                 label="Jenis Surat *"
                 :rules="[v=>!!v||'Pilih jenis surat']"
               />
-              <div
-                v-if="getTemplateType(form.jenis_surat) !== 'default'"
-                class="q-pa-xs q-px-sm rounded-borders text-caption"
-                :class="getTemplateType(form.jenis_surat) === 'domisili' ? 'bg-teal-1 text-teal-10' : 'bg-indigo-1 text-indigo-10'"
-              >
-                <q-icon name="verified" size="15px" class="q-mr-xs" />
-                <span v-if="getTemplateType(form.jenis_surat) === 'domisili'">
-                  Menggunakan <strong>Format Resmi Surat Keterangan Domisili RT 09 / RW 04</strong> (Kop 2 Logo Kota Tangerang Selatan &amp; RT 09 RW 04, biodata lengkap + Mengetahui Ketua RW.04).
-                </span>
-                <span v-else>
-                  Menggunakan <strong>Format Resmi Surat Pengantar RT 09 / RW 04</strong> (Kop 2 Logo Kota Tangerang Selatan &amp; RT 09 RW 04, NIK/No. KK, Mengajukan Permohonan + Mengetahui Ketua RW.04).
-                </span>
-              </div>
               <q-input
                 v-model="form.keperluan"
                 outlined dense
