@@ -660,6 +660,52 @@
     return sign + 'Rp ' + Math.abs(num).toString().replace(/\B(?=(\d{3})+(?!\d))/g, '.');
   }
 
+  function terbilangRupiah(angka) {
+    const n = Math.floor(Math.abs(Number(angka) || 0));
+    if (n === 0) return 'Nol Rupiah';
+    const satuan = ['', 'Satu', 'Dua', 'Tiga', 'Empat', 'Lima', 'Enam', 'Tujuh', 'Delapan', 'Sembilan', 'Sepuluh', 'Sebelas'];
+    function toWords(x) {
+      if (x < 12) return satuan[x];
+      if (x < 20) return toWords(x - 10) + ' Belas';
+      if (x < 100) return toWords(Math.floor(x / 10)) + ' Puluh' + (x % 10 ? (' ' + toWords(x % 10)) : '');
+      if (x < 200) return 'Seratus' + (x - 100 ? (' ' + toWords(x - 100)) : '');
+      if (x < 1000) return toWords(Math.floor(x / 100)) + ' Ratus' + (x % 100 ? (' ' + toWords(x % 100)) : '');
+      if (x < 2000) return 'Seribu' + (x - 1000 ? (' ' + toWords(x - 1000)) : '');
+      if (x < 1000000) return toWords(Math.floor(x / 1000)) + ' Ribu' + (x % 1000 ? (' ' + toWords(x % 1000)) : '');
+      if (x < 1000000000) return toWords(Math.floor(x / 1000000)) + ' Juta' + (x % 1000000 ? (' ' + toWords(x % 1000000)) : '');
+      if (x < 1000000000000) return toWords(Math.floor(x / 1000000000)) + ' Miliar' + (x % 1000000000 ? (' ' + toWords(x % 1000000000)) : '');
+      return toWords(Math.floor(x / 1000000000000)) + ' Triliun' + (x % 1000000000000 ? (' ' + toWords(x % 1000000000000)) : '');
+    }
+    return toWords(n).replace(/\s+/g, ' ').trim() + ' Rupiah';
+  }
+
+  function parsePayrollStaff(settingsObj) {
+    const s = settingsObj || {};
+    try {
+      if (s.payroll_staff_json) {
+        const arr = JSON.parse(s.payroll_staff_json);
+        if (Array.isArray(arr)) {
+          return arr.filter(function (x) { return x && String(x.nama || '').trim(); }).map(function (x, i) {
+            const jenis = String(x.jenis || 'security').trim().toLowerCase() === 'sampah' ? 'sampah' : 'security';
+            return {
+              id: String(x.id || ('STF-' + (i + 1))),
+              nama: String(x.nama || '').trim(),
+              jenis: jenis,
+              jabatan: String(x.jabatan || '').trim() || (jenis === 'sampah' ? 'Petugas Sampah' : 'Security / Satpam'),
+              gaji_pokok: Math.max(0, Number(x.gaji_pokok) || 0),
+              kategori_kas: String(x.kategori_kas || '').trim() || (jenis === 'sampah' ? 'Kebersihan & Sampah' : 'Keamanan & PJU'),
+              metode: String(x.metode || 'Tunai').trim() || 'Tunai',
+              no_hp_rekening: String(x.no_hp_rekening || '').trim(),
+              catatan: String(x.catatan || '').trim(),
+              status: String(x.status || 'Aktif').trim() === 'Nonaktif' ? 'Nonaktif' : 'Aktif'
+            };
+          });
+        }
+      }
+    } catch (e) {}
+    return [];
+  }
+
   function formatRibuan(val, emptyIfZero) {
     if (val === '' || val === null || val === undefined) return '';
     const digits = String(val).replace(/[^0-9]/g, '');
@@ -2407,6 +2453,7 @@
       case 'getReportSignatureDataUrls': {
         needAuth();
         return {
+          logo_rt: db.settings.logo_url || '',
           ttd_ketua_rt: db.settings.ttd_ketua_rt_url || '',
           ttd_sekretaris_rt: db.settings.ttd_sekretaris_rt_url || '',
           ttd_sekretaris2_rt: db.settings.ttd_sekretaris2_rt_url || '',
@@ -2414,6 +2461,13 @@
           ttd_bendahara2_rt: db.settings.ttd_bendahara2_rt_url || '',
           stempel_rt: db.settings.stempel_rt_url || ''
         };
+      }
+      case 'savePayrollStaff': {
+        needFinanceManage();
+        const arr = Array.isArray(payload && payload.staff) ? payload.staff : [];
+        db.settings.payroll_staff_json = JSON.stringify(arr);
+        saveMockDb(db);
+        return Object.assign({}, db.settings);
       }
       default:
         throw new Error('Aksi tidak dikenali: ' + action);
@@ -2446,6 +2500,7 @@
       return allowed.indexOf(user.role) !== -1;
     },
     parseBankAccounts: parseBankAccounts,
+    parsePayrollStaff: parsePayrollStaff,
     formatBankInfo: formatBankInfoClient,
     getToken: function () { return localStorage.getItem(TOKEN_KEY) || ''; },
     setToken: function (t) {
@@ -2453,6 +2508,7 @@
       else localStorage.removeItem(TOKEN_KEY);
     },
     formatRupiah: formatRupiah,
+    terbilangRupiah: terbilangRupiah,
     formatRibuan: formatRibuan,
     parseRibuan: parseRibuan,
     syncRibuanDom: syncRibuanDom,
@@ -6535,15 +6591,17 @@ window.CompFinanceVerif = {
   <script>
 window.CompFinanceKas = {
   props: ['user', 'settings'],
+  emits: ['settings-updated'],
   template: `
     <div>
       <div class="row items-center justify-between q-mb-md q-col-gutter-sm">
         <div class="col-12 col-md-auto">
           <div class="text-subtitle1 text-md-h6 text-weight-bold text-grey-9">Pencatatan Kas Masuk &amp; Keluar</div>
-          <div class="text-caption text-grey-6">Catat pemasukan non-IPL (donasi, sewa fasum) dan pengeluaran operasional RT lengkap dengan bukti kwitansi Drive</div>
+          <div class="text-caption text-grey-6">Catat pemasukan non-IPL (donasi, sewa fasum), pengeluaran operasional RT &amp; cetak kwitansi gaji Security/Sampah</div>
         </div>
         <div v-if="canManage" class="col-12 col-md-auto">
           <div class="row q-gutter-xs q-gutter-sm-sm">
+            <q-btn unelevated color="indigo-8" icon="receipt_long" label="Kwitansi Gaji" @click="openPayrollDialog()" />
             <q-btn outline color="teal-8" icon="category" label="Pos Anggaran" @click="openKatDialog" />
             <q-btn unelevated color="positive" icon="add_circle" label="Kas Masuk" @click="openForm('Masuk')" />
             <q-btn unelevated color="deep-orange-7" icon="remove_circle" label="Kas Keluar" @click="openForm('Keluar')" />
@@ -6636,6 +6694,7 @@ window.CompFinanceKas = {
                 <div class="row items-center q-gutter-xs no-wrap">
                   <q-chip v-if="row.referensi_id" dense size="xs" color="teal-1" text-color="teal-9" class="q-ma-none">Auto IPL</q-chip>
                   <q-btn v-if="row.bukti_url" outline dense no-caps size="xs" icon="receipt" label="Bukti" color="teal-8" @click="viewBukti(row)" />
+                  <q-btn v-if="canManage && row.tipe === 'Keluar'" outline dense no-caps size="xs" icon="print" label="Kwitansi" color="indigo-8" @click="openPayrollFromTx(row)" />
                   <q-btn v-if="canManage && !row.referensi_id" flat dense round size="sm" icon="edit" color="indigo-7" @click="openForm(row.tipe, row)" />
                   <q-btn v-if="canManage && !row.referensi_id" flat dense round size="sm" icon="delete" color="negative" @click="deleteTx(row)" />
                 </div>
@@ -6671,7 +6730,8 @@ window.CompFinanceKas = {
           </template>
           <template #body-cell-actions="props">
             <q-td :props="props" class="no-wrap-cell q-gutter-xs">
-              <q-btn v-if="props.row.bukti_url" flat dense round icon="receipt" color="teal-8" @click="viewBukti(props.row)"><q-tooltip>Lihat Kwitansi</q-tooltip></q-btn>
+              <q-btn v-if="props.row.bukti_url" flat dense round icon="receipt" color="teal-8" @click="viewBukti(props.row)"><q-tooltip>Lihat Bukti / Kwitansi</q-tooltip></q-btn>
+              <q-btn v-if="canManage && props.row.tipe === 'Keluar'" flat dense round icon="print" color="indigo-8" @click="openPayrollFromTx(props.row)"><q-tooltip>Generate Kwitansi PDF</q-tooltip></q-btn>
               <q-btn v-if="canManage && !props.row.referensi_id" flat dense round icon="edit" color="indigo-7" @click="openForm(props.row.tipe, props.row)" />
               <q-btn v-if="canManage && !props.row.referensi_id" flat dense round icon="delete" color="negative" @click="deleteTx(props.row)" />
               <q-chip v-if="props.row.referensi_id" dense size="xs" color="teal-1" text-color="teal-9">Auto IPL</q-chip>
@@ -6987,9 +7047,529 @@ window.CompFinanceKas = {
           </q-card-actions>
         </q-card>
       </q-dialog>
+
+      <!-- Dialog Generate Kwitansi Pembayaran Gaji Security & Petugas Sampah -->
+      <q-dialog v-model="payrollDialog" persistent :maximized="$q.screen.lt.md">
+        <q-card style="width: 1040px; max-width: 98vw;">
+          <q-card-section class="bg-indigo-8 text-white row items-center justify-between no-wrap q-py-sm">
+            <div class="row items-center q-gutter-sm ellipsis">
+              <q-icon name="receipt_long" size="26px" />
+              <div class="ellipsis">
+                <div class="text-subtitle1 text-weight-bold ellipsis">Kwitansi Pembayaran Gaji Security &amp; Petugas Sampah</div>
+                <div class="text-caption text-indigo-2 ellipsis">Cetak kwitansi resmi PDF (A5 / A4) lengkap dengan Terbilang, TTD Bendahara &amp; Stempel RT, sekaligus catat ke Arus Kas</div>
+              </div>
+            </div>
+            <q-btn flat round dense icon="close" v-close-popup />
+          </q-card-section>
+
+          <q-tabs v-model="payrollTab" dense active-color="indigo-8" indicator-color="indigo-8" align="left" class="bg-grey-1 text-grey-8" style="border-bottom: 1px solid #e2e8f0;">
+            <q-tab name="single" icon="receipt" label="Buat Kwitansi Satuan" no-caps />
+            <q-tab name="batch" icon="layers" :label="'Generate Massal (' + activePayrollStaff.length + ' Petugas)'" no-caps />
+            <q-tab name="staff" icon="badge" :label="'Daftar Petugas (' + payrollStaff.length + ')'" no-caps />
+          </q-tabs>
+
+          <q-card-section class="scroll q-pa-md" :style="$q.screen.lt.md ? 'max-height: calc(100vh - 110px);' : 'max-height: 78vh;'">
+            <q-tab-panels v-model="payrollTab" animated>
+              <!-- TAB 1: BUAT KWITANSI SATUAN + LIVE PREVIEW -->
+              <q-tab-panel name="single" class="q-pa-none">
+                <div class="row q-col-gutter-md">
+                  <!-- Form Input Kiri -->
+                  <div class="col-12 col-md-6">
+                    <div class="q-pa-sm rounded-borders bg-indigo-1 q-mb-sm" style="border: 1px solid #c7d2fe;">
+                      <div class="row items-center justify-between q-mb-xs">
+                        <span class="text-caption text-weight-bold text-indigo-10">
+                          <q-icon name="person_search" size="15px" class="q-mr-xs" />Pilih Cepat dari Daftar Petugas
+                        </span>
+                        <q-btn flat dense no-caps size="xs" color="indigo-9" icon="add" label="Kelola Petugas" @click="payrollTab = 'staff'" />
+                      </div>
+                      <div v-if="activePayrollStaff.length" class="row q-gutter-xs">
+                        <q-chip
+                          v-for="st in activePayrollStaff"
+                          :key="st.id"
+                          clickable dense size="sm"
+                          :outline="kwForm.staff_id !== st.id"
+                          :color="st.jenis === 'sampah' ? 'green-8' : 'indigo-8'"
+                          :text-color="kwForm.staff_id === st.id ? 'white' : (st.jenis === 'sampah' ? 'green-9' : 'indigo-9')"
+                          :icon="st.jenis === 'sampah' ? 'delete_sweep' : 'security'"
+                          @click="applyStaffToKwForm(st)"
+                        >
+                          {{ st.nama }} · {{ formatRupiah(st.gaji_pokok) }}
+                        </q-chip>
+                      </div>
+                      <div v-else class="text-caption text-grey-7">
+                        Belum ada daftar petugas tersimpan. Anda bisa isi manual di bawah atau tambahkan di tab <strong>Daftar Petugas</strong> agar bulan depan cukup 1 klik.
+                      </div>
+                    </div>
+
+                    <div class="row q-col-gutter-sm">
+                      <div class="col-6">
+                        <q-select
+                          v-model="kwForm.periode"
+                          :options="payrollPeriodeOptions"
+                          option-value="value"
+                          option-label="label"
+                          emit-value map-options
+                          outlined dense
+                          label="Periode Gaji *"
+                          @update:model-value="onKwAutoMetaChange"
+                        />
+                      </div>
+                      <div class="col-6">
+                        <q-input v-model="kwForm.tanggal" type="date" outlined dense label="Tanggal Pembayaran *" />
+                      </div>
+                      <div class="col-12 col-sm-6">
+                        <q-btn-toggle
+                          v-model="kwForm.jenis"
+                          spread no-caps unelevated dense
+                          toggle-color="indigo-8" color="grey-2" text-color="grey-8"
+                          :options="[
+                            { label: 'Security', value: 'security', icon: 'security' },
+                            { label: 'Petugas Sampah', value: 'sampah', icon: 'delete_sweep' }
+                          ]"
+                          @update:model-value="onKwJenisChange"
+                        />
+                      </div>
+                      <div class="col-12 col-sm-6">
+                        <q-input v-model="kwForm.no_kwitansi" outlined dense label="Nomor Kwitansi" placeholder="KW-GAJI/2026-11/001" />
+                      </div>
+                      <div class="col-12 col-sm-7">
+                        <q-input v-model="kwForm.nama_penerima" outlined dense label="Nama Penerima (Petugas) *" placeholder="Contoh: Bapak Ahmad" @update:model-value="syncKwUraianIfAuto" />
+                      </div>
+                      <div class="col-12 col-sm-5">
+                        <q-input v-model="kwForm.jabatan" outlined dense label="Jabatan / Tugas" placeholder="Security / Petugas Sampah" />
+                      </div>
+                      <div class="col-12 col-sm-4">
+                        <q-input
+                          :model-value="formatRibuan(kwForm.gaji_pokok, true)"
+                          @update:model-value="v => kwForm.gaji_pokok = parseRibuan(v)"
+                          @input="e => syncRibuanDom(e, true)"
+                          inputmode="numeric" prefix="Rp" placeholder="0" class="mono-num"
+                          outlined dense label="Gaji Pokok *"
+                        />
+                      </div>
+                      <div class="col-6 col-sm-4">
+                        <q-input
+                          :model-value="formatRibuan(kwForm.tunjangan, true)"
+                          @update:model-value="v => kwForm.tunjangan = parseRibuan(v)"
+                          @input="e => syncRibuanDom(e, true)"
+                          inputmode="numeric" prefix="Rp" placeholder="0" class="mono-num"
+                          outlined dense label="Tunjangan / Lembur"
+                        />
+                      </div>
+                      <div class="col-6 col-sm-4">
+                        <q-input
+                          :model-value="formatRibuan(kwForm.potongan, true)"
+                          @update:model-value="v => kwForm.potongan = parseRibuan(v)"
+                          @input="e => syncRibuanDom(e, true)"
+                          inputmode="numeric" prefix="Rp" placeholder="0" class="mono-num"
+                          outlined dense label="Potongan (Opsional)"
+                        />
+                      </div>
+                      <div class="col-12 col-sm-6">
+                        <q-select
+                          v-model="kwForm.kategori_kas"
+                          :options="kategoriKeluar"
+                          outlined dense label="Kategori Pos Kas Keluar"
+                        />
+                      </div>
+                      <div class="col-12 col-sm-6">
+                        <q-select
+                          v-model="kwForm.metode"
+                          :options="['Tunai', 'Transfer Bank', 'QRIS']"
+                          outlined dense label="Metode Pembayaran"
+                        />
+                      </div>
+                      <div class="col-12">
+                        <q-input v-model="kwForm.no_hp_rekening" outlined dense label="No. HP / Rekening Penerima (Opsional)" placeholder="Contoh: BRI 1234-5678-90 a.n. Ahmad" />
+                      </div>
+                      <div class="col-12">
+                        <q-input
+                          v-model="kwForm.uraian"
+                          type="textarea" rows="2"
+                          outlined dense
+                          label="Untuk Pembayaran (Uraian Kwitansi) *"
+                          @update:model-value="kwUraianTouched = true"
+                        />
+                      </div>
+                      <div class="col-12">
+                        <div class="q-pa-xs q-px-sm rounded-borders bg-grey-1 row items-center q-gutter-md" style="border: 1px solid #e2e8f0;">
+                          <q-checkbox v-model="kwOpts.includeTtd" dense size="sm" color="teal-8" label="TTD Bendahara &amp; Stempel RT" />
+                          <q-checkbox v-model="kwOpts.includeKetua" dense size="sm" color="indigo-8" label="Mengetahui Ketua RT" />
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  <!-- Pratinjau Kwitansi Kanan -->
+                  <div class="col-12 col-md-6">
+                    <div class="text-caption text-weight-bold text-grey-7 q-mb-xs row items-center justify-between">
+                      <span><q-icon name="preview" size="15px" color="teal-8" class="q-mr-xs" />Pratinjau Kwitansi Resmi (Ukuran A5 Landscape)</span>
+                      <q-badge :color="kwForm.jenis === 'sampah' ? 'green-8' : 'indigo-8'">
+                        {{ kwForm.jenis === 'sampah' ? 'PETUGAS SAMPAH' : 'SECURITY / SATPAM' }}
+                      </q-badge>
+                    </div>
+
+                    <div class="q-pa-md rounded-borders bg-white" style="border: 2px solid #0f766e; box-shadow: 0 2px 10px rgba(15,118,110,0.08);">
+                      <!-- Kop Kwitansi -->
+                      <div class="row items-center justify-between no-wrap q-pb-sm q-mb-sm" style="border-bottom: 2px solid #0f766e;">
+                        <div class="row items-center no-wrap q-gutter-sm">
+                          <siwarga-logo :src="settings && settings.logo_url" :size="40" variant="color" />
+                          <div>
+                            <div class="text-subtitle2 text-weight-bolder text-teal-10" style="line-height: 1.15; letter-spacing: 0.3px;">KWITANSI PEMBAYARAN GAJI</div>
+                            <div class="text-caption text-weight-bold text-grey-9" style="line-height: 1.2;">
+                              {{ (settings && settings.nama_rt) || 'RT 009 / RW 004' }} · {{ (settings && settings.nama_lingkungan) || 'Perumahan Griya Kedaung Asri' }}
+                            </div>
+                            <div class="text-caption text-grey-6" style="font-size: 10px; line-height: 1.2;">
+                              {{ [settings && settings.kelurahan, settings && settings.kota].filter(Boolean).join(', ') }}
+                            </div>
+                          </div>
+                        </div>
+                        <div class="text-right q-pl-xs" style="white-space: nowrap;">
+                          <div class="text-caption text-grey-6" style="font-size: 10px;">No. Kwitansi</div>
+                          <div class="text-caption text-weight-bold text-teal-9 mono-num">{{ kwForm.no_kwitansi || '-' }}</div>
+                          <q-badge color="teal-1" text-color="teal-10" class="q-mt-xs" style="font-size: 10px;">
+                            {{ formatPeriodeLong(kwForm.periode) }}
+                          </q-badge>
+                        </div>
+                      </div>
+
+                      <!-- Isi Kwitansi -->
+                      <div class="q-gutter-xs text-caption text-grey-9" style="font-size: 12px;">
+                        <div class="row no-wrap">
+                          <div style="width: 118px; flex-shrink: 0;" class="text-grey-7">Telah terima dari</div>
+                          <div class="col text-weight-bold">: Kas Pengurus {{ (settings && settings.nama_rt) || 'RT 009 / RW 004' }} {{ (settings && settings.nama_lingkungan) || 'GKA' }}</div>
+                        </div>
+                        <div class="row no-wrap items-start">
+                          <div style="width: 118px; flex-shrink: 0;" class="text-grey-7 q-pt-xs">Uang sejumlah</div>
+                          <div class="col q-pa-xs q-px-sm rounded-borders text-weight-bold text-teal-10" style="background: #f0fdfa; border-left: 3px solid #0f766e; font-style: italic;">
+                            # {{ terbilangRupiah(kwNetTotal) }} #
+                          </div>
+                        </div>
+                        <div class="row no-wrap">
+                          <div style="width: 118px; flex-shrink: 0;" class="text-grey-7">Untuk pembayaran</div>
+                          <div class="col text-weight-medium">: {{ kwForm.uraian || '-' }}</div>
+                        </div>
+                        <div v-if="Number(kwForm.tunjangan) > 0 || Number(kwForm.potongan) > 0" class="q-pa-xs q-px-sm rounded-borders bg-grey-1 text-caption" style="border: 1px dashed #cbd5e1; font-size: 11px;">
+                          Gaji Pokok: <strong class="mono-num">{{ formatRupiah(kwForm.gaji_pokok) }}</strong>
+                          <span v-if="Number(kwForm.tunjangan) > 0" class="text-positive q-ml-sm">+ Tunjangan/Lembur: <strong class="mono-num">{{ formatRupiah(kwForm.tunjangan) }}</strong></span>
+                          <span v-if="Number(kwForm.potongan) > 0" class="text-negative q-ml-sm">- Potongan: <strong class="mono-num">{{ formatRupiah(kwForm.potongan) }}</strong></span>
+                        </div>
+                        <div v-if="kwForm.no_hp_rekening" class="row no-wrap">
+                          <div style="width: 118px; flex-shrink: 0;" class="text-grey-7">HP / Rekening</div>
+                          <div class="col text-grey-8">: {{ kwForm.no_hp_rekening }}</div>
+                        </div>
+                      </div>
+
+                      <!-- Nominal & Tanda Tangan -->
+                      <div class="row items-end justify-between q-mt-md q-pt-sm" style="border-top: 1px dashed #cbd5e1;">
+                        <div class="col-12 col-sm-5 q-mb-sm">
+                          <div class="text-caption text-grey-6" style="font-size: 10px;">Jumlah Dibayarkan:</div>
+                          <div class="q-px-sm q-py-xs rounded-borders text-subtitle1 text-weight-bolder text-teal-10 mono-num" style="background: #f0fdfa; border: 1.5px solid #0f766e; display: inline-block;">
+                            {{ formatRupiah(kwNetTotal) }},-
+                          </div>
+                          <div class="text-caption text-grey-6 q-mt-xs" style="font-size: 10px;">
+                            Metode: <strong>{{ kwForm.metode || 'Tunai' }}</strong>
+                          </div>
+                        </div>
+                        <div class="col-12 col-sm-7">
+                          <div class="text-right text-caption text-grey-7 q-mb-xs" style="font-size: 10.5px;">
+                            {{ (settings && settings.kota ? String(settings.kota).split(',')[0] : 'Tangerang Selatan') }}, {{ formatDateLongID(kwForm.tanggal) }}
+                          </div>
+                          <div class="row text-center q-col-gutter-xs" style="font-size: 10.5px;">
+                            <div :class="kwOpts.includeKetua ? 'col-4' : 'col-6'">
+                              <div class="text-grey-7">Bendahara RT</div>
+                              <div class="row items-center justify-center relative-position" style="height: 36px;">
+                                <img v-if="kwOpts.includeTtd && settings && settings.stempel_rt_url" :src="settings.stempel_rt_url" style="max-height: 32px; opacity: 0.78; margin-right: -12px;" alt="Stempel" />
+                                <img v-if="kwOpts.includeTtd && settings && settings.ttd_bendahara_rt_url" :src="settings.ttd_bendahara_rt_url" style="max-height: 32px;" alt="TTD Bendahara" />
+                              </div>
+                              <div class="text-weight-bold text-grey-9 ellipsis" style="border-top: 1px solid #64748b; padding-top: 2px;">
+                                {{ (settings && settings.bendahara_rt) || 'Bendahara RT' }}
+                              </div>
+                            </div>
+                            <div v-if="kwOpts.includeKetua" class="col-4">
+                              <div class="text-grey-7">Mengetahui</div>
+                              <div class="row items-center justify-center" style="height: 36px;">
+                                <img v-if="kwOpts.includeTtd && settings && settings.ttd_ketua_rt_url" :src="settings.ttd_ketua_rt_url" style="max-height: 32px;" alt="TTD Ketua" />
+                              </div>
+                              <div class="text-weight-bold text-grey-9 ellipsis" style="border-top: 1px solid #64748b; padding-top: 2px;">
+                                {{ (settings && settings.ketua_rt) || 'Ketua RT' }}
+                              </div>
+                            </div>
+                            <div :class="kwOpts.includeKetua ? 'col-4' : 'col-6'">
+                              <div class="text-grey-7">Yang Menerima</div>
+                              <div style="height: 36px;"></div>
+                              <div class="text-weight-bold text-grey-9 ellipsis" style="border-top: 1px solid #64748b; padding-top: 2px;">
+                                {{ kwForm.nama_penerima || '___________________' }}
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+
+                    <!-- Tombol Aksi Satuan -->
+                    <div class="row q-col-gutter-sm q-mt-sm">
+                      <div class="col-12 col-sm-6">
+                        <q-btn
+                          unelevated no-caps color="indigo-8" icon="picture_as_pdf"
+                          label="Download PDF Kwitansi"
+                          class="full-width"
+                          :loading="generatingPdf"
+                          :disable="!kwForm.nama_penerima || kwNetTotal <= 0"
+                          @click="downloadSingleKwitansiPdf"
+                        />
+                      </div>
+                      <div class="col-12 col-sm-6">
+                        <q-btn
+                          unelevated no-caps color="teal-8" icon="cloud_upload"
+                          label="Catat Kas Keluar &amp; Simpan Drive"
+                          class="full-width"
+                          :loading="savingKwitansiKas"
+                          :disable="!kwForm.nama_penerima || kwNetTotal <= 0"
+                          @click="saveSingleKwitansiToKas"
+                        />
+                      </div>
+                    </div>
+                    <div class="text-caption text-grey-6 q-mt-xs">
+                      <q-icon name="info" size="13px" class="q-mr-xs" /><strong>Catat Kas Keluar &amp; Simpan Drive</strong> otomatis membuat PDF kwitansi, menyimpannya ke Google Drive (<code>Bukti_Kas</code>), dan mencatat pengeluaran ke Arus Kas &amp; Buku Kas RT.
+                    </div>
+                  </div>
+                </div>
+              </q-tab-panel>
+
+              <!-- TAB 2: GENERATE MASSAL BULANAN (SEMUA SECURITY & PETUGAS SAMPAH) -->
+              <q-tab-panel name="batch" class="q-pa-none">
+                <div class="row q-col-gutter-sm items-center q-mb-md">
+                  <div class="col-12 col-sm-4">
+                    <q-select
+                      v-model="batchForm.periode"
+                      :options="payrollPeriodeOptions"
+                      option-value="value" option-label="label"
+                      emit-value map-options
+                      outlined dense label="Periode Gaji Bulanan"
+                      @update:model-value="initBatchItems"
+                    />
+                  </div>
+                  <div class="col-6 col-sm-3">
+                    <q-input v-model="batchForm.tanggal" type="date" outlined dense label="Tanggal Pembayaran" />
+                  </div>
+                  <div class="col-6 col-sm-5">
+                    <div class="q-pa-xs q-px-sm rounded-borders bg-grey-1 row items-center q-gutter-sm" style="border: 1px solid #e2e8f0;">
+                      <q-checkbox v-model="kwOpts.includeTtd" dense size="sm" color="teal-8" label="TTD &amp; Stempel" />
+                      <q-checkbox v-model="kwOpts.includeKetua" dense size="sm" color="indigo-8" label="Ketua RT" />
+                    </div>
+                  </div>
+                </div>
+
+                <div v-if="!batchItems.length" class="text-center q-pa-lg bg-grey-1 rounded-borders" style="border: 1px dashed #cbd5e1;">
+                  <q-icon name="badge" size="42px" color="grey-5" />
+                  <div class="text-subtitle2 text-grey-8 q-mt-sm">Belum Ada Petugas Aktif di Daftar Master</div>
+                  <div class="text-caption text-grey-6 q-mb-md">Tambahkan nama Security dan Petugas Sampah di tab <strong>Daftar Petugas</strong> agar bisa generate semua kwitansi sekaligus setiap bulan.</div>
+                  <q-btn unelevated no-caps color="indigo-8" icon="person_add" label="Tambah Petugas Sekarang" @click="payrollTab = 'staff'" />
+                </div>
+
+                <template v-else>
+                  <div class="row items-center justify-between q-mb-xs">
+                    <div class="row items-center q-gutter-xs">
+                      <q-btn flat dense no-caps size="sm" color="indigo-8" label="Pilih Semua" @click="setBatchSelectAll(true)" />
+                      <q-btn flat dense no-caps size="sm" color="grey-7" label="Kosongkan" @click="setBatchSelectAll(false)" />
+                    </div>
+                    <div class="text-caption text-grey-8">
+                      Terpilih: <strong>{{ selectedBatchItems.length }} petugas</strong> · Total: <strong class="text-teal-9 mono-num">{{ formatRupiah(selectedBatchTotal) }}</strong>
+                    </div>
+                  </div>
+
+                  <q-list bordered separator class="rounded-borders q-mb-md" style="max-height: 330px; overflow-y: auto;">
+                    <q-item v-for="b in batchItems" :key="b.staff_id" class="q-py-sm">
+                      <q-item-section side top>
+                        <q-checkbox v-model="b.selected" color="indigo-8" />
+                      </q-item-section>
+                      <q-item-section>
+                        <div class="row items-center q-col-gutter-sm">
+                          <div class="col-12 col-md-5">
+                            <div class="text-weight-bold text-grey-9 row items-center q-gutter-xs">
+                              <span>{{ b.nama_penerima }}</span>
+                              <q-badge :color="b.jenis === 'sampah' ? 'green-8' : 'indigo-8'" style="font-size: 10px;">
+                                {{ b.jenis === 'sampah' ? 'Petugas Sampah' : 'Security' }}
+                              </q-badge>
+                              <q-badge v-if="b.alreadyRecorded" color="teal-1" text-color="teal-9" style="font-size: 10px;">
+                                <q-icon name="check_circle" size="11px" class="q-mr-xs" />Sudah tercatat di Kas
+                              </q-badge>
+                            </div>
+                            <div class="text-caption text-grey-6">
+                              {{ b.jabatan }} · Pos: {{ b.kategori_kas }} · {{ b.metode }}
+                            </div>
+                          </div>
+                          <div class="col-12 col-md-7">
+                            <div class="row q-col-gutter-xs items-center">
+                              <div class="col-4 col-sm-3">
+                                <q-input
+                                  :model-value="formatRibuan(b.gaji_pokok, true)"
+                                  @update:model-value="v => b.gaji_pokok = parseRibuan(v)"
+                                  @input="e => syncRibuanDom(e, true)"
+                                  dense outlined inputmode="numeric" label="Gaji" class="mono-num"
+                                />
+                              </div>
+                              <div class="col-4 col-sm-3">
+                                <q-input
+                                  :model-value="formatRibuan(b.tunjangan, true)"
+                                  @update:model-value="v => b.tunjangan = parseRibuan(v)"
+                                  @input="e => syncRibuanDom(e, true)"
+                                  dense outlined inputmode="numeric" label="+Tunj." class="mono-num"
+                                />
+                              </div>
+                              <div class="col-4 col-sm-3">
+                                <q-input
+                                  :model-value="formatRibuan(b.potongan, true)"
+                                  @update:model-value="v => b.potongan = parseRibuan(v)"
+                                  @input="e => syncRibuanDom(e, true)"
+                                  dense outlined inputmode="numeric" label="-Pot." class="mono-num"
+                                />
+                              </div>
+                              <div class="col-12 col-sm-3 text-right">
+                                <div class="text-caption text-grey-6" style="font-size: 10px;">Total Dibayar</div>
+                                <div class="text-body2 text-weight-bolder text-teal-9 mono-num">
+                                  {{ formatRupiah(Math.max(0, Number(b.gaji_pokok || 0) + Number(b.tunjangan || 0) - Number(b.potongan || 0))) }}
+                                </div>
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+                      </q-item-section>
+                    </q-item>
+                  </q-list>
+
+                  <div class="row q-col-gutter-sm">
+                    <div class="col-12 col-sm-6">
+                      <q-btn
+                        unelevated no-caps color="indigo-8" icon="picture_as_pdf"
+                        :label="'Download ' + selectedBatchItems.length + ' Kwitansi (1 PDF A4 · 2/Hal)'"
+                        class="full-width"
+                        :loading="generatingPdf"
+                        :disable="!selectedBatchItems.length"
+                        @click="downloadBatchKwitansiPdf"
+                      />
+                    </div>
+                    <div class="col-12 col-sm-6">
+                      <q-btn
+                        unelevated no-caps color="teal-8" icon="cloud_upload"
+                        :label="'Catat ' + selectedBatchUnrecordedCount + ' Belum Tercatat ke Kas & Drive'"
+                        class="full-width"
+                        :loading="savingKwitansiKas"
+                        :disable="!selectedBatchItems.length"
+                        @click="saveBatchKwitansiToKas"
+                      />
+                    </div>
+                  </div>
+                  <div class="text-caption text-grey-6 q-mt-xs">
+                    <q-icon name="content_cut" size="14px" class="q-mr-xs" />PDF Massal disusun rapi <strong>2 kwitansi per lembar A4</strong> lengkap dengan garis potong putus-putus di tengah untuk menghemat kertas.
+                  </div>
+                </template>
+              </q-tab-panel>
+
+              <!-- TAB 3: KELOLA DAFTAR MASTER PETUGAS SECURITY & SAMPAH -->
+              <q-tab-panel name="staff" class="q-pa-none">
+                <q-form @submit.prevent="saveStaffDraft" class="q-pa-md rounded-borders bg-grey-1 q-mb-md" style="border: 1px solid #cbd5e1;">
+                  <div class="row items-center justify-between q-mb-sm">
+                    <div class="text-subtitle2 text-weight-bold text-indigo-9">
+                      {{ staffDraft.id ? 'Edit Data Petugas' : 'Tambah Petugas Security / Petugas Sampah' }}
+                    </div>
+                    <q-btn v-if="staffDraft.id" flat dense size="sm" color="grey-7" label="Batal Edit" @click="resetStaffDraft" />
+                  </div>
+                  <div class="row q-col-gutter-sm">
+                    <div class="col-12 col-sm-4">
+                      <q-input v-model="staffDraft.nama" outlined dense bg-color="white" label="Nama Petugas *" placeholder="Contoh: Bapak Ahmad" :rules="[v=>!!v||'Wajib diisi']" />
+                    </div>
+                    <div class="col-6 col-sm-4">
+                      <q-select
+                        v-model="staffDraft.jenis"
+                        :options="[{label:'Security / Satpam', value:'security'}, {label:'Petugas Sampah / Kebersihan', value:'sampah'}]"
+                        option-value="value" option-label="label" emit-value map-options
+                        outlined dense bg-color="white" label="Jenis Petugas *"
+                        @update:model-value="onStaffDraftJenisChange"
+                      />
+                    </div>
+                    <div class="col-6 col-sm-4">
+                      <q-input v-model="staffDraft.jabatan" outlined dense bg-color="white" label="Jabatan / Keterangan Shift" placeholder="Misal: Danru Security / Shift Malam" />
+                    </div>
+                    <div class="col-6 col-sm-3">
+                      <q-input
+                        :model-value="formatRibuan(staffDraft.gaji_pokok, true)"
+                        @update:model-value="v => staffDraft.gaji_pokok = parseRibuan(v)"
+                        @input="e => syncRibuanDom(e, true)"
+                        inputmode="numeric" prefix="Rp" placeholder="1.500.000" class="mono-num"
+                        outlined dense bg-color="white" label="Gaji Pokok / Bln *"
+                      />
+                    </div>
+                    <div class="col-6 col-sm-3">
+                      <q-select v-model="staffDraft.kategori_kas" :options="kategoriKeluar" outlined dense bg-color="white" label="Kategori Pos Kas" />
+                    </div>
+                    <div class="col-6 col-sm-3">
+                      <q-select v-model="staffDraft.metode" :options="['Tunai', 'Transfer Bank', 'QRIS']" outlined dense bg-color="white" label="Metode Default" />
+                    </div>
+                    <div class="col-6 col-sm-3">
+                      <q-select v-model="staffDraft.status" :options="['Aktif', 'Nonaktif']" outlined dense bg-color="white" label="Status" />
+                    </div>
+                    <div class="col-12 col-sm-9">
+                      <q-input v-model="staffDraft.no_hp_rekening" outlined dense bg-color="white" label="No. HP / Rekening Bank Petugas (Opsional)" placeholder="Contoh: 0812xxx / BRI 1234-5678-90" />
+                    </div>
+                    <div class="col-12 col-sm-3 row items-center justify-end">
+                      <q-btn type="submit" unelevated color="indigo-8" :icon="staffDraft.id ? 'save' : 'add'" :label="staffDraft.id ? 'Simpan Perubahan' : 'Tambah Petugas'" class="full-width" :loading="savingStaff" />
+                    </div>
+                  </div>
+                </q-form>
+
+                <q-list bordered separator class="rounded-borders" style="max-height: 300px; overflow-y: auto;">
+                  <q-item v-for="st in payrollStaff" :key="st.id" class="q-py-sm">
+                    <q-item-section avatar>
+                      <q-avatar :color="st.jenis === 'sampah' ? 'green-1' : 'indigo-1'" :text-color="st.jenis === 'sampah' ? 'green-9' : 'indigo-9'" :icon="st.jenis === 'sampah' ? 'delete_sweep' : 'security'" size="36px" />
+                    </q-item-section>
+                    <q-item-section>
+                      <q-item-label class="text-weight-bold" :class="st.status === 'Nonaktif' ? 'text-grey-5 text-strike' : 'text-grey-9'">
+                        {{ st.nama }}
+                        <q-badge class="q-ml-xs" :color="st.jenis === 'sampah' ? 'green-8' : 'indigo-8'" style="font-size: 10px;">
+                          {{ st.jenis === 'sampah' ? 'Petugas Sampah' : 'Security' }}
+                        </q-badge>
+                        <q-badge v-if="st.status === 'Nonaktif'" class="q-ml-xs" color="grey-5" style="font-size: 10px;">Nonaktif</q-badge>
+                      </q-item-label>
+                      <q-item-label caption>
+                        {{ st.jabatan }} · Gaji: <strong class="text-teal-9 mono-num">{{ formatRupiah(st.gaji_pokok) }}</strong> · {{ st.kategori_kas }} · {{ st.metode }}
+                        <span v-if="st.no_hp_rekening"> · {{ st.no_hp_rekening }}</span>
+                      </q-item-label>
+                    </q-item-section>
+                    <q-item-section side>
+                      <div class="row items-center q-gutter-xs">
+                        <q-btn flat dense round size="sm" icon="receipt" color="teal-8" @click="applyStaffToKwForm(st); payrollTab = 'single';">
+                          <q-tooltip>Buat Kwitansi</q-tooltip>
+                        </q-btn>
+                        <q-btn flat dense round size="sm" icon="edit" color="indigo-7" @click="editStaffItem(st)">
+                          <q-tooltip>Edit Petugas</q-tooltip>
+                        </q-btn>
+                        <q-btn flat dense round size="sm" icon="delete" color="negative" @click="removeStaffItem(st)">
+                          <q-tooltip>Hapus Petugas</q-tooltip>
+                        </q-btn>
+                      </div>
+                    </q-item-section>
+                  </q-item>
+                  <q-item v-if="!payrollStaff.length">
+                    <q-item-section class="text-center text-grey-6 q-py-md">
+                      Belum ada daftar petugas Security / Petugas Sampah tersimpan. Tambahkan lewat form di atas!
+                    </q-item-section>
+                  </q-item>
+                </q-list>
+              </q-tab-panel>
+            </q-tab-panels>
+          </q-card-section>
+
+          <q-separator />
+          <q-card-actions align="right" class="q-px-md q-py-sm bg-grey-1">
+            <q-btn flat color="grey-8" label="Tutup" v-close-popup />
+          </q-card-actions>
+        </q-card>
+      </q-dialog>
     </div>
   `,
-  setup(props) {
+  setup(props, { emit }) {
     const { ref, reactive, computed, onMounted } = Vue;
     const $q = Quasar.useQuasar();
     const canManage = computed(() => SiwargaAPI.canManageFinance(props.user, props.settings));
@@ -7278,6 +7858,875 @@ window.CompFinanceKas = {
       buktiRotate.value = 0;
     }
 
+    /* ===================== KWITANSI GAJI SECURITY & PETUGAS SAMPAH ===================== */
+    const MONTH_NAMES_FULL = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
+    const payrollDialog = ref(false);
+    const payrollTab = ref('single');
+    const payrollPeriodeOptions = SiwargaAPI.buildPeriodeOptions(false, 12, 3);
+    const payrollStaff = ref(SiwargaAPI.parsePayrollStaff(props.settings || {}));
+    const savingStaff = ref(false);
+    const generatingPdf = ref(false);
+    const savingKwitansiKas = ref(false);
+    const kwUraianTouched = ref(false);
+    const cachedSigUrls = ref(null);
+
+    const kwOpts = reactive({
+      includeTtd: true,
+      includeKetua: false
+    });
+
+    const kwForm = reactive({
+      staff_id: '',
+      periode: SiwargaAPI.currentPeriode(),
+      tanggal: '',
+      no_kwitansi: '',
+      jenis: 'security',
+      nama_penerima: '',
+      jabatan: 'Security / Satpam',
+      gaji_pokok: 0,
+      tunjangan: 0,
+      potongan: 0,
+      kategori_kas: 'Keamanan & PJU',
+      metode: 'Tunai',
+      no_hp_rekening: '',
+      uraian: ''
+    });
+
+    const batchForm = reactive({
+      periode: SiwargaAPI.currentPeriode(),
+      tanggal: ''
+    });
+    const batchItems = ref([]);
+
+    const staffDraft = reactive({
+      id: '',
+      nama: '',
+      jenis: 'security',
+      jabatan: 'Security / Satpam',
+      gaji_pokok: 0,
+      kategori_kas: 'Keamanan & PJU',
+      metode: 'Tunai',
+      no_hp_rekening: '',
+      catatan: '',
+      status: 'Aktif'
+    });
+
+    const activePayrollStaff = computed(() =>
+      payrollStaff.value.filter(s => s.status !== 'Nonaktif')
+    );
+
+    const kwNetTotal = computed(() =>
+      Math.max(0, Number(kwForm.gaji_pokok || 0) + Number(kwForm.tunjangan || 0) - Number(kwForm.potongan || 0))
+    );
+
+    const selectedBatchItems = computed(() =>
+      batchItems.value.filter(b => b.selected && (Number(b.gaji_pokok || 0) + Number(b.tunjangan || 0) - Number(b.potongan || 0)) > 0)
+    );
+
+    const selectedBatchUnrecordedCount = computed(() =>
+      selectedBatchItems.value.filter(b => !b.alreadyRecorded).length
+    );
+
+    const selectedBatchTotal = computed(() =>
+      selectedBatchItems.value.reduce((s, b) => s + Math.max(0, Number(b.gaji_pokok || 0) + Number(b.tunjangan || 0) - Number(b.potongan || 0)), 0)
+    );
+
+    function getLocalToday() {
+      const d = new Date();
+      return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+    }
+
+    function formatPeriodeLong(ym) {
+      const s = String(ym || '').trim();
+      const p = s.split('-');
+      if (p.length !== 2) return s || '-';
+      const mIdx = parseInt(p[1], 10) - 1;
+      return (MONTH_NAMES_FULL[mIdx] || p[1]) + ' ' + p[0];
+    }
+
+    function formatDateLongID(dateStr) {
+      const s = String(dateStr || '').trim().substring(0, 10);
+      const p = s.split('-');
+      if (p.length !== 3) return s || '-';
+      const mIdx = parseInt(p[1], 10) - 1;
+      return parseInt(p[2], 10) + ' ' + (MONTH_NAMES_FULL[mIdx] || p[1]) + ' ' + p[0];
+    }
+
+    function resolveDefaultKategoriForJenis(jenis) {
+      const opts = kategoriKeluar.value;
+      if (jenis === 'sampah') {
+        const found = opts.find(n => /sampah|kebersihan/i.test(n));
+        return found || opts[0] || 'Kebersihan & Sampah';
+      }
+      const found = opts.find(n => /keamanan|satpam|security|gaji/i.test(n));
+      return found || opts[0] || 'Keamanan & PJU';
+    }
+
+    function buildKwitansiNumber(ym, seqNum) {
+      const per = String(ym || SiwargaAPI.currentPeriode()).replace(/[^0-9-]/g, '');
+      const seq = String(seqNum || 1).padStart(3, '0');
+      return 'KW-GAJI/' + per + '/' + seq;
+    }
+
+    function buildDefaultUraian(jenis, periode, nama, jabatan) {
+      const labelJenis = jenis === 'sampah' ? 'Petugas Sampah' : 'Security';
+      const perText = formatPeriodeLong(periode);
+      const namePart = nama ? (' a.n. ' + nama + (jabatan && jabatan.toLowerCase() !== labelJenis.toLowerCase() ? (' (' + jabatan + ')') : '')) : '';
+      return 'Pembayaran Gaji ' + labelJenis + ' Bulan ' + perText + namePart;
+    }
+
+    function syncKwUraianIfAuto() {
+      if (!kwUraianTouched.value) {
+        kwForm.uraian = buildDefaultUraian(kwForm.jenis, kwForm.periode, kwForm.nama_penerima, kwForm.jabatan);
+      }
+    }
+
+    function onKwAutoMetaChange() {
+      kwForm.no_kwitansi = buildKwitansiNumber(kwForm.periode, 1);
+      syncKwUraianIfAuto();
+    }
+
+    function onKwJenisChange(val) {
+      kwForm.jabatan = val === 'sampah' ? 'Petugas Sampah / Kebersihan' : 'Security / Satpam';
+      kwForm.kategori_kas = resolveDefaultKategoriForJenis(val);
+      syncKwUraianIfAuto();
+    }
+
+    function applyStaffToKwForm(st) {
+      if (!st) return;
+      kwUraianTouched.value = false;
+      kwForm.staff_id = st.id;
+      kwForm.jenis = st.jenis === 'sampah' ? 'sampah' : 'security';
+      kwForm.nama_penerima = st.nama;
+      kwForm.jabatan = st.jabatan || (kwForm.jenis === 'sampah' ? 'Petugas Sampah' : 'Security / Satpam');
+      kwForm.gaji_pokok = Number(st.gaji_pokok || 0);
+      kwForm.tunjangan = 0;
+      kwForm.potongan = 0;
+      kwForm.kategori_kas = st.kategori_kas || resolveDefaultKategoriForJenis(kwForm.jenis);
+      kwForm.metode = st.metode || 'Tunai';
+      kwForm.no_hp_rekening = st.no_hp_rekening || '';
+      const staffIdx = Math.max(1, activePayrollStaff.value.findIndex(x => x.id === st.id) + 1);
+      kwForm.no_kwitansi = buildKwitansiNumber(kwForm.periode, staffIdx);
+      kwForm.uraian = buildDefaultUraian(kwForm.jenis, kwForm.periode, kwForm.nama_penerima, kwForm.jabatan);
+    }
+
+    function isStaffRecordedInKas(nama, periode) {
+      const nm = String(nama || '').trim().toLowerCase();
+      const perLong = formatPeriodeLong(periode).toLowerCase();
+      if (!nm) return false;
+      return list.value.some(tx => {
+        if (tx.tipe !== 'Keluar') return false;
+        const d = String(tx.deskripsi || '').toLowerCase();
+        const sameMonth = String(tx.tanggal || '').startsWith(String(periode || ''));
+        return d.indexOf(nm) !== -1 && (d.indexOf(perLong) !== -1 || sameMonth);
+      });
+    }
+
+    function initBatchItems() {
+      const per = batchForm.periode || SiwargaAPI.currentPeriode();
+      batchItems.value = activePayrollStaff.value.map((st, idx) => ({
+        selected: true,
+        staff_id: st.id,
+        no_kwitansi: buildKwitansiNumber(per, idx + 1),
+        jenis: st.jenis,
+        nama_penerima: st.nama,
+        jabatan: st.jabatan,
+        gaji_pokok: Number(st.gaji_pokok || 0),
+        tunjangan: 0,
+        potongan: 0,
+        kategori_kas: st.kategori_kas || resolveDefaultKategoriForJenis(st.jenis),
+        metode: st.metode || 'Tunai',
+        no_hp_rekening: st.no_hp_rekening || '',
+        alreadyRecorded: isStaffRecordedInKas(st.nama, per)
+      }));
+    }
+
+    function setBatchSelectAll(val) {
+      batchItems.value.forEach(b => { b.selected = Boolean(val); });
+    }
+
+    function openPayrollDialog() {
+      payrollStaff.value = SiwargaAPI.parsePayrollStaff(props.settings || {});
+      const today = getLocalToday();
+      const curPer = SiwargaAPI.currentPeriode();
+      kwUraianTouched.value = false;
+      batchForm.periode = curPer;
+      batchForm.tanggal = today;
+      Object.assign(kwForm, {
+        staff_id: '',
+        periode: curPer,
+        tanggal: today,
+        no_kwitansi: buildKwitansiNumber(curPer, 1),
+        jenis: 'security',
+        nama_penerima: '',
+        jabatan: 'Security / Satpam',
+        gaji_pokok: 0,
+        tunjangan: 0,
+        potongan: 0,
+        kategori_kas: resolveDefaultKategoriForJenis('security'),
+        metode: 'Tunai',
+        no_hp_rekening: '',
+        uraian: buildDefaultUraian('security', curPer, '', '')
+      });
+      if (activePayrollStaff.value.length) {
+        applyStaffToKwForm(activePayrollStaff.value[0]);
+      }
+      initBatchItems();
+      payrollTab.value = 'single';
+      payrollDialog.value = true;
+    }
+
+    function openPayrollFromTx(row) {
+      if (!row) return;
+      payrollStaff.value = SiwargaAPI.parsePayrollStaff(props.settings || {});
+      const txDate = String(row.tanggal || getLocalToday()).substring(0, 10);
+      const txPer = /^\d{4}-\d{2}/.test(txDate) ? txDate.substring(0, 7) : SiwargaAPI.currentPeriode();
+      const isSampah = /sampah|kebersihan/i.test(String(row.kategori || '') + ' ' + String(row.deskripsi || ''));
+      const matchedStaff = payrollStaff.value.find(s => String(row.deskripsi || '').toLowerCase().indexOf(s.nama.toLowerCase()) !== -1);
+      kwUraianTouched.value = true;
+      batchForm.periode = txPer;
+      batchForm.tanggal = txDate;
+      Object.assign(kwForm, {
+        staff_id: matchedStaff ? matchedStaff.id : '',
+        periode: txPer,
+        tanggal: txDate,
+        no_kwitansi: buildKwitansiNumber(txPer, 1),
+        jenis: matchedStaff ? matchedStaff.jenis : (isSampah ? 'sampah' : 'security'),
+        nama_penerima: matchedStaff ? matchedStaff.nama : '',
+        jabatan: matchedStaff ? matchedStaff.jabatan : (isSampah ? 'Petugas Sampah / Kebersihan' : 'Security / Satpam'),
+        gaji_pokok: Number(row.nominal || 0),
+        tunjangan: 0,
+        potongan: 0,
+        kategori_kas: row.kategori || resolveDefaultKategoriForJenis(isSampah ? 'sampah' : 'security'),
+        metode: row.metode || 'Tunai',
+        no_hp_rekening: matchedStaff ? (matchedStaff.no_hp_rekening || '') : '',
+        uraian: String(row.deskripsi || '').trim()
+      });
+      initBatchItems();
+      payrollTab.value = 'single';
+      payrollDialog.value = true;
+    }
+
+    function resetStaffDraft() {
+      Object.assign(staffDraft, {
+        id: '',
+        nama: '',
+        jenis: 'security',
+        jabatan: 'Security / Satpam',
+        gaji_pokok: 0,
+        kategori_kas: resolveDefaultKategoriForJenis('security'),
+        metode: 'Tunai',
+        no_hp_rekening: '',
+        catatan: '',
+        status: 'Aktif'
+      });
+    }
+
+    function onStaffDraftJenisChange(val) {
+      if (!staffDraft.id) {
+        staffDraft.jabatan = val === 'sampah' ? 'Petugas Sampah / Kebersihan' : 'Security / Satpam';
+        staffDraft.kategori_kas = resolveDefaultKategoriForJenis(val);
+      }
+    }
+
+    function editStaffItem(st) {
+      Object.assign(staffDraft, Object.assign({}, st));
+    }
+
+    async function persistPayrollStaff(nextArr, okMsg) {
+      savingStaff.value = true;
+      try {
+        const updatedSettings = await SiwargaAPI.call('savePayrollStaff', { staff: nextArr });
+        payrollStaff.value = SiwargaAPI.parsePayrollStaff(updatedSettings || { payroll_staff_json: JSON.stringify(nextArr) });
+        emit('settings-updated', updatedSettings);
+        initBatchItems();
+        $q.notify({ type: 'positive', message: okMsg });
+      } catch (err) {
+        $q.notify({ type: 'negative', message: err.message });
+      } finally {
+        savingStaff.value = false;
+      }
+    }
+
+    async function saveStaffDraft() {
+      const nama = String(staffDraft.nama || '').trim();
+      if (!nama) {
+        $q.notify({ type: 'warning', message: 'Nama petugas wajib diisi.' });
+        return;
+      }
+      const next = payrollStaff.value.map(s => Object.assign({}, s));
+      const item = {
+        id: staffDraft.id || ('STF-' + Date.now()),
+        nama: nama,
+        jenis: staffDraft.jenis === 'sampah' ? 'sampah' : 'security',
+        jabatan: String(staffDraft.jabatan || '').trim() || (staffDraft.jenis === 'sampah' ? 'Petugas Sampah' : 'Security / Satpam'),
+        gaji_pokok: Math.max(0, Number(staffDraft.gaji_pokok || 0)),
+        kategori_kas: staffDraft.kategori_kas || resolveDefaultKategoriForJenis(staffDraft.jenis),
+        metode: staffDraft.metode || 'Tunai',
+        no_hp_rekening: String(staffDraft.no_hp_rekening || '').trim(),
+        catatan: String(staffDraft.catatan || '').trim(),
+        status: staffDraft.status === 'Nonaktif' ? 'Nonaktif' : 'Aktif'
+      };
+      const idx = next.findIndex(x => x.id === item.id);
+      if (idx >= 0) next[idx] = item;
+      else next.push(item);
+      await persistPayrollStaff(next, idx >= 0 ? ('Data petugas ' + nama + ' diperbarui.') : ('Petugas ' + nama + ' ditambahkan.'));
+      resetStaffDraft();
+    }
+
+    function removeStaffItem(st) {
+      $q.dialog({
+        title: 'Hapus Petugas?',
+        message: 'Hapus "' + st.nama + '" dari daftar master petugas? (Riwayat kas sebelumnya tidak terpengaruh)',
+        cancel: { label: 'Batal', flat: true },
+        ok: { label: 'Hapus', color: 'negative', unelevated: true }
+      }).onOk(async () => {
+        const next = payrollStaff.value.filter(x => x.id !== st.id);
+        await persistPayrollStaff(next, 'Petugas ' + st.nama + ' dihapus dari daftar.');
+      });
+    }
+
+    function loadExternalScript(src) {
+      return new Promise((resolve, reject) => {
+        const existing = document.querySelector('script[src="' + src + '"]');
+        if (existing) {
+          if (existing.getAttribute('data-loaded') === 'true') return resolve();
+          existing.addEventListener('load', () => resolve());
+          existing.addEventListener('error', () => reject(new Error('Gagal memuat library PDF.')));
+          return;
+        }
+        const s = document.createElement('script');
+        s.src = src;
+        s.onload = () => { s.setAttribute('data-loaded', 'true'); resolve(); };
+        s.onerror = () => reject(new Error('Gagal memuat library PDF. Pastikan koneksi internet aktif.'));
+        document.head.appendChild(s);
+      });
+    }
+
+    async function ensureJsPdf() {
+      if (!(window.jspdf && window.jspdf.jsPDF)) {
+        await loadExternalScript('https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js');
+      }
+      if (!(window.jspdf && window.jspdf.jsPDF)) {
+        throw new Error('Library jsPDF tidak tersedia.');
+      }
+      return window.jspdf.jsPDF;
+    }
+
+    async function fetchSignatureAndLogoDataUrls() {
+      if (cachedSigUrls.value) return cachedSigUrls.value;
+      let res = {};
+      try {
+        res = await SiwargaAPI.call('getReportSignatureDataUrls') || {};
+      } catch (e) {
+        res = {};
+      }
+      cachedSigUrls.value = res;
+      return res;
+    }
+
+    function parseTtdStyles() {
+      const def = {
+        ketua: { scale: 100, bold: 0 },
+        stempel: { scale: 100, bold: 0 },
+        bendahara: { scale: 100, bold: 0 },
+        bendahara2: { scale: 100, bold: 0 }
+      };
+      try {
+        const raw = props.settings && props.settings.ttd_styles_json ? JSON.parse(props.settings.ttd_styles_json) : {};
+        Object.keys(def).forEach(k => {
+          if (raw && raw[k]) {
+            def[k] = {
+              scale: Math.max(50, Math.min(180, Number(raw[k].scale) || 100)),
+              bold: Math.max(0, Math.min(5, Number(raw[k].bold) || 0))
+            };
+          }
+        });
+      } catch (e) {}
+      return def;
+    }
+
+    function applyBoldnessToDataUrl(dataUrl, boldLevel, isStempel) {
+      return new Promise(resolve => {
+        if (!dataUrl || typeof dataUrl !== 'string' || dataUrl.indexOf('data:image/') !== 0 || !boldLevel || boldLevel <= 0) {
+          return resolve(dataUrl);
+        }
+        const img = new Image();
+        img.onload = () => {
+          try {
+            const w = img.naturalWidth || img.width || 200;
+            const h = img.naturalHeight || img.height || 100;
+            const pad = Math.ceil(Math.max(w, h) * 0.04) + 6;
+            const canvas = document.createElement('canvas');
+            canvas.width = w + pad * 2;
+            canvas.height = h + pad * 2;
+            const ctx = canvas.getContext('2d');
+            const b = Math.min(5, Math.max(0, Number(boldLevel) || 0));
+            const baseR = Math.max(0.6, (Math.max(w, h) / 420) * (isStempel ? 0.55 : 0.72) * (0.5 + b * 0.35));
+            ctx.drawImage(img, pad, pad, w, h);
+            const passes = isStempel ? Math.min(3, b) : b;
+            for (let p = 0; p < passes; p++) {
+              ctx.drawImage(img, pad, pad, w, h);
+            }
+            if (!isStempel || b >= 2) {
+              const offsets = [
+                [baseR, 0], [-baseR, 0], [0, baseR], [0, -baseR],
+                [baseR * 0.7, baseR * 0.7], [-baseR * 0.7, baseR * 0.7],
+                [baseR * 0.7, -baseR * 0.7], [-baseR * 0.7, -baseR * 0.7]
+              ];
+              offsets.forEach(o => { ctx.drawImage(img, pad + o[0], pad + o[1], w, h); });
+            }
+            resolve(canvas.toDataURL('image/png'));
+          } catch (e) {
+            resolve(dataUrl);
+          }
+        };
+        img.onerror = () => resolve(dataUrl);
+        img.src = dataUrl;
+      });
+    }
+
+    function drawKwitansiOnDoc(doc, item, originY, boxH, assets, sigStyles) {
+      const cfg = props.settings || {};
+      const namaRt = cfg.nama_rt || 'RT 009 / RW 004';
+      const namaLingk = cfg.nama_lingkungan || 'Perumahan Griya Kedaung Asri';
+      const kelKota = [cfg.kelurahan, cfg.kota].filter(Boolean).join(', ');
+      const kotaShort = cfg.kota ? String(cfg.kota).split(',')[0].trim() : 'Tangerang Selatan';
+      const marginX = 10;
+      const boxW = doc.internal.pageSize.getWidth() - marginX * 2;
+
+      const gajiPokok = Math.max(0, Number(item.gaji_pokok || 0));
+      const tunjangan = Math.max(0, Number(item.tunjangan || 0));
+      const potongan = Math.max(0, Number(item.potongan || 0));
+      const netTotal = Math.max(0, gajiPokok + tunjangan - potongan);
+      const isSampah = item.jenis === 'sampah';
+
+      function fitImg(dataUrl, cx, cy, maxW, maxH, scalePct) {
+        if (!dataUrl || typeof dataUrl !== 'string' || dataUrl.indexOf('data:image/') !== 0) return;
+        try {
+          const mult = Math.max(0.5, Math.min(1.8, (Number(scalePct) || 100) / 100));
+          const effW = maxW * mult;
+          const effH = maxH * mult;
+          const pr = doc.getImageProperties(dataUrl);
+          const ratio = (pr.width || 1) / (pr.height || 1);
+          let dw = effW;
+          let dh = dw / ratio;
+          if (dh > effH) { dh = effH; dw = dh * ratio; }
+          const fmt = dataUrl.indexOf('image/jpeg') !== -1 || dataUrl.indexOf('image/jpg') !== -1 ? 'JPEG' : 'PNG';
+          doc.addImage(dataUrl, fmt, cx - dw / 2, cy - dh / 2, dw, dh);
+        } catch (e) {}
+      }
+
+      // Outer border & subtle inner frame
+      doc.setFillColor(255, 255, 255);
+      doc.setDrawColor(15, 118, 110);
+      doc.setLineWidth(0.7);
+      doc.roundedRect(marginX, originY, boxW, boxH, 2.5, 2.5, 'FD');
+      doc.setDrawColor(153, 246, 228);
+      doc.setLineWidth(0.25);
+      doc.roundedRect(marginX + 1.4, originY + 1.4, boxW - 2.8, boxH - 2.8, 1.8, 1.8, 'S');
+
+      // Header band
+      doc.setFillColor(240, 253, 250);
+      doc.rect(marginX + 1.6, originY + 1.6, boxW - 3.2, 21.5, 'F');
+      doc.setDrawColor(15, 118, 110);
+      doc.setLineWidth(0.55);
+      doc.line(marginX + 1.6, originY + 23.1, marginX + boxW - 1.6, originY + 23.1);
+
+      // Logo RT (if available)
+      let textStartX = marginX + 5;
+      if (assets && assets.logo_rt && assets.logo_rt.indexOf('data:image/') === 0) {
+        fitImg(assets.logo_rt, marginX + 12.5, originY + 12.3, 14, 14, 100);
+        textStartX = marginX + 22;
+      }
+
+      // Title & Kop
+      doc.setTextColor(15, 118, 110);
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(12);
+      doc.text('KWITANSI PEMBAYARAN GAJI', textStartX, originY + 8.5);
+      doc.setTextColor(30, 41, 59);
+      doc.setFontSize(8.8);
+      doc.text(String(namaRt).toUpperCase() + ' · ' + String(namaLingk).toUpperCase(), textStartX, originY + 13.8);
+      if (kelKota) {
+        doc.setFont('helvetica', 'normal');
+        doc.setFontSize(7.5);
+        doc.setTextColor(100, 116, 139);
+        doc.text(kelKota, textStartX, originY + 18.5);
+      }
+
+      // Badge kanan atas (Jenis & No. Kwitansi)
+      const rightEdge = marginX + boxW - 5;
+      doc.setFillColor(isSampah ? 22 : 55, isSampah ? 101 : 48, isSampah ? 52 : 163);
+      doc.roundedRect(rightEdge - 42, originY + 4.2, 42, 5.5, 1.2, 1.2, 'F');
+      doc.setTextColor(255, 255, 255);
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(7.2);
+      doc.text(isSampah ? 'PETUGAS SAMPAH' : 'SECURITY / SATPAM', rightEdge - 21, originY + 7.9, { align: 'center' });
+
+      doc.setTextColor(15, 118, 110);
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(8);
+      doc.text('No: ' + (item.no_kwitansi || '-'), rightEdge, originY + 14.3, { align: 'right' });
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(7.6);
+      doc.setTextColor(71, 85, 105);
+      doc.text('Periode: ' + formatPeriodeLong(item.periode), rightEdge, originY + 18.8, { align: 'right' });
+
+      // Body Key-Value Rows
+      const labelX = marginX + 6;
+      const valX = marginX + 41;
+      const valW = boxW - 47;
+      let curY = originY + 29.5;
+
+      // 1. Telah terima dari
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(8.5);
+      doc.setTextColor(71, 85, 105);
+      doc.text('Telah terima dari', labelX, curY);
+      doc.setFont('helvetica', 'bold');
+      doc.setTextColor(15, 23, 42);
+      doc.text(':  Kas Pengurus ' + namaRt + ' ' + namaLingk, valX, curY);
+      curY += 6.2;
+
+      // 2. Uang sejumlah (Terbilang Box)
+      doc.setFont('helvetica', 'normal');
+      doc.setTextColor(71, 85, 105);
+      doc.text('Uang sejumlah', labelX, curY + 1.2);
+      const terbilangStr = '# ' + SiwargaAPI.terbilangRupiah(netTotal) + ' #';
+      doc.setFont('helvetica', 'bolditalic');
+      doc.setFontSize(8.8);
+      const terbLines = doc.splitTextToSize(terbilangStr, valW - 8);
+      const terbBoxH = Math.max(8, terbLines.length * 4.4 + 3.4);
+      doc.setFillColor(240, 253, 250);
+      doc.setDrawColor(153, 246, 228);
+      doc.setLineWidth(0.25);
+      doc.roundedRect(valX, curY - 3.6, valW, terbBoxH, 1.2, 1.2, 'FD');
+      doc.setFillColor(15, 118, 110);
+      doc.rect(valX, curY - 3.6, 1.8, terbBoxH, 'F');
+      doc.setTextColor(17, 94, 89);
+      doc.text(terbLines, valX + 4.5, curY + 0.8);
+      curY += terbBoxH + 3.2;
+
+      // 3. Untuk pembayaran
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(8.5);
+      doc.setTextColor(71, 85, 105);
+      doc.text('Untuk pembayaran', labelX, curY);
+      doc.setTextColor(15, 23, 42);
+      const uraianText = ':  ' + String(item.uraian || buildDefaultUraian(item.jenis, item.periode, item.nama_penerima, item.jabatan));
+      const uraianLines = doc.splitTextToSize(uraianText, valW);
+      doc.text(uraianLines.slice(0, 2), valX, curY);
+      curY += Math.max(6, uraianLines.slice(0, 2).length * 4.5 + 1.8);
+
+      // 4. Rincian komponen / Jabatan & Rekening
+      const detailParts = [];
+      if (tunjangan > 0 || potongan > 0) {
+        detailParts.push('Gaji Pokok: ' + SiwargaAPI.formatRupiah(gajiPokok));
+        if (tunjangan > 0) detailParts.push('+ Tunjangan/Lembur: ' + SiwargaAPI.formatRupiah(tunjangan));
+        if (potongan > 0) detailParts.push('- Potongan: ' + SiwargaAPI.formatRupiah(potongan));
+      } else {
+        detailParts.push('Jabatan: ' + (item.jabatan || (isSampah ? 'Petugas Sampah' : 'Security / Satpam')));
+        detailParts.push('Pos Anggaran: ' + (item.kategori_kas || '-'));
+      }
+      if (item.no_hp_rekening) {
+        detailParts.push('HP/Rek: ' + item.no_hp_rekening);
+      }
+      doc.setFillColor(248, 250, 252);
+      doc.setDrawColor(226, 232, 240);
+      doc.roundedRect(labelX, curY - 2.8, boxW - 12, 6.8, 1, 1, 'FD');
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(7.6);
+      doc.setTextColor(71, 85, 105);
+      const detailLine = doc.splitTextToSize(detailParts.join('   |   '), boxW - 18)[0] || '';
+      doc.text(detailLine, labelX + 3, curY + 1.6);
+
+      // Bottom Divider
+      const botY = originY + boxH - 44;
+      doc.setDrawColor(203, 213, 225);
+      doc.setLineDashPattern([1.5, 1.5], 0);
+      doc.line(labelX, botY, marginX + boxW - 6, botY);
+      doc.setLineDashPattern([], 0);
+
+      // Kotak Nominal Kiri Bawah
+      const nomY = botY + 5.5;
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(7.8);
+      doc.setTextColor(100, 116, 139);
+      doc.text('Jumlah Dibayarkan:', labelX, nomY);
+
+      doc.setFillColor(240, 253, 250);
+      doc.setDrawColor(15, 118, 110);
+      doc.setLineWidth(0.55);
+      doc.roundedRect(labelX, nomY + 2.2, 58, 12, 1.5, 1.5, 'FD');
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(12.5);
+      doc.setTextColor(15, 118, 110);
+      doc.text(SiwargaAPI.formatRupiah(netTotal) + ',-', labelX + 29, nomY + 9.8, { align: 'center' });
+
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(7.5);
+      doc.setTextColor(71, 85, 105);
+      doc.text('Metode: ' + (item.metode || 'Tunai'), labelX, nomY + 19.2);
+      doc.setFontSize(6.8);
+      doc.setTextColor(148, 163, 184);
+      doc.text('SIWARGA GKA · ' + namaRt, labelX, originY + boxH - 4.2);
+
+      // Blok Tanda Tangan Kanan Bawah
+      const sigAreaX = marginX + 70;
+      const sigAreaW = boxW - 76;
+      const dateStr = kotaShort + ', ' + formatDateLongID(item.tanggal);
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(7.8);
+      doc.setTextColor(71, 85, 105);
+      doc.text(dateStr, marginX + boxW - 6, botY + 5.2, { align: 'right' });
+
+      const showKetua = Boolean(kwOpts.includeKetua);
+      const colCount = showKetua ? 3 : 2;
+      const colW = sigAreaW / colCount;
+      const colCenter = (idx) => sigAreaX + colW * (idx + 0.5);
+      const titleY = botY + 10.5;
+      const imgCenterY = botY + 21.5;
+      const nameY = originY + boxH - 8;
+
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(7.8);
+      doc.setTextColor(71, 85, 105);
+
+      // Col 0: Bendahara RT
+      const benX = colCenter(0);
+      doc.text('Bendahara RT', benX, titleY, { align: 'center' });
+      if (kwOpts.includeTtd && assets) {
+        if (assets.stempel_rt) {
+          fitImg(assets.stempel_rt, benX - 10, imgCenterY, 17, 15, sigStyles.stempel.scale);
+        }
+        if (assets.ttd_bendahara_rt) {
+          fitImg(assets.ttd_bendahara_rt, benX + 2, imgCenterY, 26, 15, sigStyles.bendahara.scale);
+        }
+      }
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(8);
+      doc.setTextColor(15, 23, 42);
+      const benName = cfg.bendahara_rt || 'Bendahara RT';
+      doc.text(benName, benX, nameY, { align: 'center' });
+      doc.setDrawColor(100, 116, 139);
+      doc.setLineWidth(0.25);
+      doc.line(benX - 17, nameY + 1, benX + 17, nameY + 1);
+
+      // Optional Col 1: Mengetahui Ketua RT
+      if (showKetua) {
+        const ketX = colCenter(1);
+        doc.setFont('helvetica', 'normal');
+        doc.setFontSize(7.8);
+        doc.setTextColor(71, 85, 105);
+        doc.text('Mengetahui, Ketua RT', ketX, titleY, { align: 'center' });
+        if (kwOpts.includeTtd && assets && assets.ttd_ketua_rt) {
+          fitImg(assets.ttd_ketua_rt, ketX, imgCenterY, 26, 15, sigStyles.ketua.scale);
+        }
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(8);
+        doc.setTextColor(15, 23, 42);
+        doc.text(cfg.ketua_rt || 'Ketua RT', ketX, nameY, { align: 'center' });
+        doc.line(ketX - 17, nameY + 1, ketX + 17, nameY + 1);
+      }
+
+      // Last Col: Yang Menerima (ruang tanda tangan basah)
+      const recX = colCenter(showKetua ? 2 : 1);
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(7.8);
+      doc.setTextColor(71, 85, 105);
+      doc.text('Yang Menerima,', recX, titleY, { align: 'center' });
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(8);
+      doc.setTextColor(15, 23, 42);
+      doc.text(item.nama_penerima || '________________', recX, nameY, { align: 'center' });
+      doc.line(recX - 17, nameY + 1, recX + 17, nameY + 1);
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(6.8);
+      doc.setTextColor(100, 116, 139);
+      doc.text(item.jabatan || (isSampah ? 'Petugas Sampah' : 'Security'), recX, nameY + 3.8, { align: 'center' });
+    }
+
+    async function preparePdfAssets() {
+      const jsPDF = await ensureJsPdf();
+      const rawAssets = await fetchSignatureAndLogoDataUrls();
+      const assets = Object.assign({}, rawAssets);
+      const sigStyles = parseTtdStyles();
+      if (kwOpts.includeTtd) {
+        if (assets.ttd_bendahara_rt && sigStyles.bendahara.bold > 0) {
+          assets.ttd_bendahara_rt = await applyBoldnessToDataUrl(assets.ttd_bendahara_rt, sigStyles.bendahara.bold, false);
+        }
+        if (assets.ttd_ketua_rt && sigStyles.ketua.bold > 0) {
+          assets.ttd_ketua_rt = await applyBoldnessToDataUrl(assets.ttd_ketua_rt, sigStyles.ketua.bold, false);
+        }
+        if (assets.stempel_rt && sigStyles.stempel.bold > 0) {
+          assets.stempel_rt = await applyBoldnessToDataUrl(assets.stempel_rt, sigStyles.stempel.bold, true);
+        }
+      }
+      return { jsPDF, assets, sigStyles };
+    }
+
+    async function buildSingleKwitansiPdfDoc(item) {
+      const { jsPDF, assets, sigStyles } = await preparePdfAssets();
+      const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a5' });
+      drawKwitansiOnDoc(doc, item, 9, 130, assets, sigStyles);
+      return doc;
+    }
+
+    function safeSlug(s) {
+      return String(s || 'petugas').replace(/[^a-zA-Z0-9]+/g, '_').replace(/^_+|_+$/g, '') || 'petugas';
+    }
+
+    async function downloadSingleKwitansiPdf() {
+      if (!kwForm.nama_penerima || kwNetTotal.value <= 0) {
+        $q.notify({ type: 'warning', message: 'Isi Nama Penerima dan Nominal Gaji terlebih dahulu.' });
+        return;
+      }
+      generatingPdf.value = true;
+      try {
+        const doc = await buildSingleKwitansiPdfDoc(Object.assign({}, kwForm));
+        const fname = 'Kwitansi_Gaji_' + safeSlug(kwForm.nama_penerima) + '_' + SiwargaAPI.formatPeriodeID(kwForm.periode) + '.pdf';
+        doc.save(fname);
+        $q.notify({ type: 'positive', message: 'Kwitansi PDF berhasil diunduh: ' + fname });
+      } catch (err) {
+        $q.notify({ type: 'negative', message: 'Gagal membuat PDF kwitansi: ' + err.message });
+      } finally {
+        generatingPdf.value = false;
+      }
+    }
+
+    async function saveSingleKwitansiToKas() {
+      if (!kwForm.nama_penerima || kwNetTotal.value <= 0) {
+        $q.notify({ type: 'warning', message: 'Isi Nama Penerima dan Nominal Gaji terlebih dahulu.' });
+        return;
+      }
+      savingKwitansiKas.value = true;
+      try {
+        const item = Object.assign({}, kwForm);
+        const doc = await buildSingleKwitansiPdfDoc(item);
+        const dataUri = doc.output('datauristring');
+        const b64 = String(dataUri).split(',')[1] || '';
+        const fname = 'Kwitansi_Gaji_' + safeSlug(item.nama_penerima) + '_' + SiwargaAPI.formatPeriodeID(item.periode) + '.pdf';
+        const desc = String(item.uraian || buildDefaultUraian(item.jenis, item.periode, item.nama_penerima, item.jabatan)).trim() +
+          (item.no_kwitansi ? (' [' + item.no_kwitansi + ']') : '');
+        await SiwargaAPI.call('saveKasTransaction', {
+          tanggal: item.tanggal || getLocalToday(),
+          tipe: 'Keluar',
+          kategori: item.kategori_kas || resolveDefaultKategoriForJenis(item.jenis),
+          deskripsi: desc,
+          nominal: kwNetTotal.value,
+          metode: item.metode || 'Tunai',
+          filePayload: {
+            fileName: fname,
+            mimeType: 'application/pdf',
+            base64Data: 'data:application/pdf;base64,' + b64
+          }
+        });
+        doc.save(fname);
+        $q.notify({ type: 'positive', timeout: 5000, message: 'Kwitansi tersimpan ke Google Drive, tercatat di Arus Kas, dan PDF terunduh!' });
+        await loadData();
+        initBatchItems();
+      } catch (err) {
+        $q.notify({ type: 'negative', message: 'Gagal menyimpan ke Kas Keluar: ' + err.message });
+      } finally {
+        savingKwitansiKas.value = false;
+      }
+    }
+
+    async function downloadBatchKwitansiPdf() {
+      const targets = selectedBatchItems.value;
+      if (!targets.length) {
+        $q.notify({ type: 'warning', message: 'Pilih minimal 1 petugas terlebih dahulu.' });
+        return;
+      }
+      generatingPdf.value = true;
+      try {
+        const { jsPDF, assets, sigStyles } = await preparePdfAssets();
+        const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+        const pageW = doc.internal.pageSize.getWidth();
+        targets.forEach((b, idx) => {
+          if (idx > 0 && idx % 2 === 0) {
+            doc.addPage();
+          }
+          const isTop = idx % 2 === 0;
+          const originY = isTop ? 10 : 157;
+          const item = Object.assign({}, b, {
+            periode: batchForm.periode,
+            tanggal: batchForm.tanggal || getLocalToday(),
+            uraian: buildDefaultUraian(b.jenis, batchForm.periode, b.nama_penerima, b.jabatan)
+          });
+          drawKwitansiOnDoc(doc, item, originY, 130, assets, sigStyles);
+          if (isTop && idx + 1 < targets.length) {
+            doc.setDrawColor(148, 163, 184);
+            doc.setLineWidth(0.3);
+            doc.setLineDashPattern([2, 2], 0);
+            doc.line(10, 148.5, pageW - 10, 148.5);
+            doc.setLineDashPattern([], 0);
+            doc.setFont('helvetica', 'normal');
+            doc.setFontSize(7);
+            doc.setTextColor(148, 163, 184);
+            doc.text('- - - Potong di sini - - -', pageW / 2, 147.5, { align: 'center' });
+          }
+        });
+        const fname = 'Kwitansi_Gaji_Massal_' + SiwargaAPI.formatPeriodeID(batchForm.periode) + '.pdf';
+        doc.save(fname);
+        $q.notify({ type: 'positive', message: targets.length + ' kwitansi gaji berhasil diunduh dalam 1 file PDF (' + fname + ')!' });
+      } catch (err) {
+        $q.notify({ type: 'negative', message: 'Gagal membuat PDF massal: ' + err.message });
+      } finally {
+        generatingPdf.value = false;
+      }
+    }
+
+    async function saveBatchKwitansiToKas() {
+      const targets = selectedBatchItems.value.filter(b => !b.alreadyRecorded);
+      if (!targets.length) {
+        $q.notify({ type: 'info', message: 'Semua petugas terpilih sudah tercatat di Arus Kas untuk periode ini.' });
+        return;
+      }
+      savingKwitansiKas.value = true;
+      let savedCount = 0;
+      try {
+        const { jsPDF, assets, sigStyles } = await preparePdfAssets();
+        for (let i = 0; i < targets.length; i++) {
+          const b = targets[i];
+          const net = Math.max(0, Number(b.gaji_pokok || 0) + Number(b.tunjangan || 0) - Number(b.potongan || 0));
+          if (net <= 0) continue;
+          const item = Object.assign({}, b, {
+            periode: batchForm.periode,
+            tanggal: batchForm.tanggal || getLocalToday(),
+            uraian: buildDefaultUraian(b.jenis, batchForm.periode, b.nama_penerima, b.jabatan)
+          });
+          const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a5' });
+          drawKwitansiOnDoc(doc, item, 9, 130, assets, sigStyles);
+          const b64 = String(doc.output('datauristring')).split(',')[1] || '';
+          const fname = 'Kwitansi_Gaji_' + safeSlug(item.nama_penerima) + '_' + SiwargaAPI.formatPeriodeID(item.periode) + '.pdf';
+          const desc = item.uraian + (item.no_kwitansi ? (' [' + item.no_kwitansi + ']') : '');
+          await SiwargaAPI.call('saveKasTransaction', {
+            tanggal: item.tanggal,
+            tipe: 'Keluar',
+            kategori: item.kategori_kas || resolveDefaultKategoriForJenis(item.jenis),
+            deskripsi: desc,
+            nominal: net,
+            metode: item.metode || 'Tunai',
+            filePayload: {
+              fileName: fname,
+              mimeType: 'application/pdf',
+              base64Data: 'data:application/pdf;base64,' + b64
+            }
+          });
+          savedCount++;
+        }
+        $q.notify({ type: 'positive', timeout: 6000, message: savedCount + ' transaksi gaji & PDF kwitansi berhasil disimpan ke Google Drive dan Arus Kas!' });
+        await loadData();
+        initBatchItems();
+      } catch (err) {
+        $q.notify({ type: 'negative', message: 'Berhenti setelah ' + savedCount + ' tersimpan: ' + err.message });
+      } finally {
+        savingKwitansiKas.value = false;
+      }
+    }
+
     onMounted(loadData);
 
     return {
@@ -7289,6 +8738,13 @@ window.CompFinanceKas = {
       bankSelectOptions, selectedBankAccount, onMetodeChange, copyBankNorek,
       onTipeChange, openForm, submitForm, deleteTx, viewBukti, zoomBukti, toggleBuktiZoom, rotateBukti, resetBuktiView,
       openKatDialog, resetKatForm, editKategori, submitKategori, toggleKategori,
+      payrollDialog, payrollTab, payrollPeriodeOptions, payrollStaff, activePayrollStaff, savingStaff,
+      generatingPdf, savingKwitansiKas, kwUraianTouched, kwOpts, kwForm, kwNetTotal,
+      batchForm, batchItems, selectedBatchItems, selectedBatchUnrecordedCount, selectedBatchTotal,
+      staffDraft, openPayrollDialog, openPayrollFromTx, applyStaffToKwForm, onKwAutoMetaChange, onKwJenisChange, syncKwUraianIfAuto,
+      initBatchItems, setBatchSelectAll, resetStaffDraft, onStaffDraftJenisChange, editStaffItem, saveStaffDraft, removeStaffItem,
+      downloadSingleKwitansiPdf, saveSingleKwitansiToKas, downloadBatchKwitansiPdf, saveBatchKwitansiToKas,
+      formatPeriodeLong, formatDateLongID, terbilangRupiah: SiwargaAPI.terbilangRupiah,
       formatRupiah: SiwargaAPI.formatRupiah, formatRibuan: SiwargaAPI.formatRibuan, parseRibuan: SiwargaAPI.parseRibuan, syncRibuanDom: SiwargaAPI.syncRibuanDom, formatDateID: SiwargaAPI.formatDateID
     };
   }
@@ -12016,6 +13472,7 @@ window.CompProfile = {
               v-else-if="activePage === 'finance_kas'"
               :user="currentUser"
               :settings="settings"
+              @settings-updated="onSettingsUpdated"
             />
             <comp-finance-report
               v-else-if="activePage === 'finance_report'"
@@ -12126,6 +13583,7 @@ window.CompProfile = {
           bank_accounts_json: '',
           menu_config_json: '',
           custom_roles_json: '',
+          payroll_staff_json: '[]',
           push_notif_enabled: 'false',
           onesignal_app_id: '',
           kontak_darurat: '',
