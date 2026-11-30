@@ -654,6 +654,15 @@
       : '';
   }
 
+  const LOGO_TANGSEL_DATA_URL = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAJYAAACRCAMAAAAW2rFoAAAB/lBMVEVinGeboGhaoZhoXV7fmZSPY2ThwSEjkGjaZ1/W7eij2NcTFBafoJPgy7gOXmHWthzYi3QumbBVLSyhoCVVMEgaHyXKIxuxIRpqSjWcxrMNZ4Jbssd0xdG4QzoXYDpid4rFwkW4u8L////WvcMBgTt/f38gNEUCjsKdfYWbwlEHERAQEhPWTT5+mzisPECZmZn/AADYfIAAfwAqVVV+xai6wTvPPkP//wAAAAACk7f8/PsIjawBqI0CBAYPi5Pr5uXwuwwCAQRzqGrz1tHNui53eXhOmHABO0woKyzV19WquVLttrHOV0+KqVEDBgUGeEkTeJGTtVfHODEFIyoUkZQuMzK2NzEulIoMFRh3pVa1trTIycnvycYCeDrTdnECk8Hol5FNFy84lXkGGyO2Kia2SUcAAgIMZnvqqafy49tymVGwwlK3VU4ljY2rqS0SFhipqakEhHPRaWVOqVqUlpPIRDoCAwS2tjeTd2zKKiYBAQKLiYrLSEVISEmYpTbXlY8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAk84lTAAAAgHRSTlP////+///////+/97//v7///////8i//////7////+////Af//Av3///90t////wUB/wIG////AQD+/v7/8P7+/yr////+///8/v////9u//z///7//P//+P/+/v/////////7//9S//////////80/v////7/rf///5D+//3//9CtD3EAABiNSURBVHja7Zz5Q9ra8sCTEPZVvXVpa9e7vPd963evyZcECaZAgkiEsIpcBAsIXKUiLgj/+nfOSQLB2rrQ9t0f7oghCYF8mJkzM+fkEOLd71KIP7D+wPoD6/eMtfk95MFYm+7gd5DDh2L9lrO83JpHjHeff/5VS+7fHo5VYL618NHth2Mdf3Os2MOxNrG2SiVBEgSa5gVJkgSvJDAMWiuhNUloSk1hPG7ysAP2lhgGLbylppcXKmM4lJFoiS9JXsELr5XwQeitJfjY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';
+
+  function getSuratTemplateType(jenisSurat) {
+    const s = String(jenisSurat || '').trim().toLowerCase();
+    if (s.indexOf('domisili') !== -1) return 'domisili';
+    if (s.indexOf('pengantar') !== -1) return 'pengantar';
+    return 'default';
+  }
+
   function formatRupiah(amount) {
     const num = Math.round(Number(amount || 0));
     const sign = num < 0 ? '-' : '';
@@ -1813,7 +1822,25 @@
         return { deleted: true };
       case 'getSuratList': {
         const u = needAuth();
-        return u.role === 'warga' ? db.surat.filter(function (s) { return s.kk_id === u.kk_id; }) : db.surat;
+        const rows = u.role === 'warga' ? db.surat.filter(function (s) { return s.kk_id === u.kk_id; }) : db.surat;
+        const wMap = {};
+        db.warga.forEach(function (w) { wMap[w.id] = w; });
+        const kMap = {};
+        db.keluarga.forEach(function (k) { kMap[k.id] = k; });
+        return rows.map(function (s) {
+          const w = wMap[s.warga_id] || {};
+          const k = kMap[s.kk_id] || kMap[w.kk_id] || {};
+          return Object.assign({}, s, {
+            no_kk: k.no_kk || '',
+            tempat_lahir: w.tempat_lahir || '',
+            tanggal_lahir: w.tanggal_lahir || '',
+            jenis_kelamin: w.jenis_kelamin || '',
+            pekerjaan: w.pekerjaan || '',
+            agama: w.agama || '',
+            status_perkawinan: w.status_perkawinan || '',
+            alamat: k.alamat || ''
+          });
+        });
       }
       case 'createSurat': {
         const u = needAuth();
@@ -1838,9 +1865,14 @@
         if (!s) throw new Error('Surat tidak ditemukan.');
         s.status = payload.status;
         s.catatan_admin = payload.catatan_admin || '';
-        if (payload.status === 'Disetujui' && !s.nomor_surat) {
+        if (payload.nomor_surat && String(payload.nomor_surat).trim()) {
+          s.nomor_surat = String(payload.nomor_surat).trim();
+        } else if (payload.status === 'Disetujui' && !s.nomor_surat) {
           const seq = String(db.surat.filter(function (x) { return !!x.nomor_surat; }).length + 1).padStart(3, '0');
-          s.nomor_surat = seq + '/RT-GKA/XI/' + new Date().getFullYear();
+          const tpl = getSuratTemplateType(s.jenis_surat);
+          s.nomor_surat = (tpl === 'domisili' || tpl === 'pengantar')
+            ? (seq + '/RT.09 - RW.04/' + new Date().getFullYear())
+            : (seq + '/RT-GKA/XI/' + new Date().getFullYear());
         }
         s.updated_at = now;
         saveMockDb(db);
@@ -2501,6 +2533,8 @@
     },
     parseBankAccounts: parseBankAccounts,
     parsePayrollStaff: parsePayrollStaff,
+    LOGO_TANGSEL_DATA_URL: LOGO_TANGSEL_DATA_URL,
+    getSuratTemplateType: getSuratTemplateType,
     formatBankInfo: formatBankInfoClient,
     getToken: function () { return localStorage.getItem(TOKEN_KEY) || ''; },
     setToken: function (t) {
@@ -3412,7 +3446,7 @@ window.CompSurat = {
       <div class="row items-center justify-between q-mb-md q-gutter-sm no-print">
         <div>
           <div class="text-h6 text-weight-bold text-grey-9">Administrasi Surat Pengantar RT</div>
-          <div class="text-caption text-grey-6">Pengajuan surat keterangan/pengantar warga, persetujuan RT, dan arsip PDF Google Drive</div>
+          <div class="text-caption text-grey-6">Pengajuan Surat Keterangan Domisili, Surat Pengantar, dan surat keterangan RT lainnya lengkap dengan format resmi &amp; arsip PDF Google Drive</div>
         </div>
         <q-btn unelevated color="teal-8" icon="post_add" label="Ajukan Surat Baru" @click="openCreateDialog" />
       </div>
@@ -3429,10 +3463,23 @@ window.CompSurat = {
           </div>
         </div>
 
-        <q-table flat bordered :rows="filteredSurat" :columns="columns" row-key="id" :loading="loading" :pagination="{ rowsPerPage: 10 }">
+        <q-table flat bordered wrap-cells :rows="filteredSurat" :columns="columns" row-key="id" :loading="loading" :pagination="{ rowsPerPage: 10 }">
           <template #body-cell-nomor_surat="props">
             <q-td :props="props" class="text-weight-medium">
               {{ props.row.nomor_surat || 'Menunggu nomor' }}
+            </q-td>
+          </template>
+          <template #body-cell-jenis_surat="props">
+            <q-td :props="props">
+              <div class="text-weight-medium text-grey-9">{{ props.row.jenis_surat }}</div>
+              <q-badge
+                v-if="getTemplateType(props.row.jenis_surat) !== 'default'"
+                :color="getTemplateType(props.row.jenis_surat) === 'domisili' ? 'teal-1' : 'indigo-1'"
+                :text-color="getTemplateType(props.row.jenis_surat) === 'domisili' ? 'teal-10' : 'indigo-10'"
+                style="font-size: 10px;"
+              >
+                {{ getTemplateType(props.row.jenis_surat) === 'domisili' ? 'Format Resmi Domisili' : 'Format Resmi Pengantar' }}
+              </q-badge>
             </q-td>
           </template>
           <template #body-cell-status="props">
@@ -3441,7 +3488,7 @@ window.CompSurat = {
             </q-td>
           </template>
           <template #body-cell-actions="props">
-            <q-td :props="props" class="q-gutter-xs">
+            <q-td :props="props" class="q-gutter-xs no-wrap-cell">
               <q-btn flat dense round icon="print" color="teal-8" @click="openPreview(props.row)"><q-tooltip>Pratinjau / Cetak Surat</q-tooltip></q-btn>
               <q-btn v-if="props.row.file_pdf_url" flat dense round icon="picture_as_pdf" color="red-7" type="a" :href="props.row.file_pdf_url" target="_blank"><q-tooltip>Buka PDF di Google Drive</q-tooltip></q-btn>
               <q-btn v-if="isAdmin" flat dense round icon="rule" color="indigo-8" @click="openProcessDialog(props.row)"><q-tooltip>Proses / Setujui</q-tooltip></q-btn>
@@ -3462,11 +3509,14 @@ window.CompSurat = {
             <q-form @submit.prevent="submitCreate" class="q-gutter-sm">
               <q-select
                 v-model="form.warga_id"
-                :options="wargaOptions"
+                :options="filteredWargaOptions"
                 option-value="value"
                 option-label="label"
                 emit-value
                 map-options
+                use-input
+                input-debounce="0"
+                @filter="filterWargaSelect"
                 outlined dense
                 label="Nama Warga Pemohon *"
                 :rules="[v=>!!v||'Pilih pemohon']"
@@ -3478,7 +3528,27 @@ window.CompSurat = {
                 label="Jenis Surat *"
                 :rules="[v=>!!v||'Pilih jenis surat']"
               />
-              <q-input v-model="form.keperluan" outlined dense label="Keperluan *" type="textarea" rows="2" :rules="[v=>!!v||'Wajib diisi']" placeholder="Contoh: Pengurusan perpanjangan KTP di Kelurahan" />
+              <div
+                v-if="getTemplateType(form.jenis_surat) !== 'default'"
+                class="q-pa-xs q-px-sm rounded-borders text-caption"
+                :class="getTemplateType(form.jenis_surat) === 'domisili' ? 'bg-teal-1 text-teal-10' : 'bg-indigo-1 text-indigo-10'"
+              >
+                <q-icon name="verified" size="15px" class="q-mr-xs" />
+                <span v-if="getTemplateType(form.jenis_surat) === 'domisili'">
+                  Menggunakan <strong>Format Resmi Surat Keterangan Domisili RT 09 / RW 04</strong> (Kop 2 Logo Kota Tangerang Selatan &amp; RT 09 RW 04, biodata lengkap + Mengetahui Ketua RW.04).
+                </span>
+                <span v-else>
+                  Menggunakan <strong>Format Resmi Surat Pengantar RT 09 / RW 04</strong> (Kop 2 Logo Kota Tangerang Selatan &amp; RT 09 RW 04, NIK/No. KK, Mengajukan Permohonan + Mengetahui Ketua RW.04).
+                </span>
+              </div>
+              <q-input
+                v-model="form.keperluan"
+                outlined dense
+                :label="getTemplateType(form.jenis_surat) === 'domisili' ? 'Kelengkapan Pengurusan / Keperluan *' : 'Maksud / Keperluan *'"
+                type="textarea" rows="2"
+                :rules="[v=>!!v||'Wajib diisi']"
+                :placeholder="getTemplateType(form.jenis_surat) === 'domisili' ? 'Contoh: Pembuatan rekening bank / pendaftaran sekolah anak' : 'Contoh: Pengurusan perpanjangan KTP / pembaruan KK di Kelurahan'"
+              />
               <q-input v-model="form.keterangan" outlined dense label="Keterangan Tambahan (Opsional)" />
               <div class="row justify-end q-gutter-sm q-mt-md">
                 <q-btn flat label="Batal" v-close-popup />
@@ -3491,7 +3561,7 @@ window.CompSurat = {
 
       <!-- Dialog Proses Admin -->
       <q-dialog v-model="processDialog" persistent>
-        <q-card style="width: 480px; max-width: 95vw;">
+        <q-card style="width: 500px; max-width: 95vw;">
           <q-card-section class="bg-indigo-8 text-white row items-center justify-between">
             <div class="text-subtitle1 text-weight-bold">Verifikasi &amp; Persetujuan Surat</div>
             <q-btn flat round dense icon="close" v-close-popup />
@@ -3504,8 +3574,18 @@ window.CompSurat = {
             </div>
             <q-form @submit.prevent="submitProcess" class="q-gutter-sm">
               <q-select v-model="procForm.status" :options="['Diajukan', 'Diproses', 'Disetujui', 'Ditolak']" outlined dense label="Status Baru" />
+              <q-input
+                v-if="procForm.status === 'Disetujui'"
+                v-model="procForm.nomor_surat"
+                outlined dense
+                label="Nomor Surat (Kosongkan agar terisi otomatis)"
+                :placeholder="getTemplateType(procForm.jenis_surat) === 'default' ? 'Contoh: 001/RT-GKA/XI/2026' : 'Contoh: 001/RT.09 - RW.04/2026'"
+              />
               <q-input v-model="procForm.catatan_admin" outlined dense label="Catatan Pengurus RT" type="textarea" rows="2" />
-              <q-checkbox v-if="procForm.status === 'Disetujui'" v-model="procForm.generate_pdf" label="Otomatis buat file PDF resmi ke Google Drive" color="teal-8" />
+              <div v-if="procForm.status === 'Disetujui'" class="column q-gutter-xs">
+                <q-checkbox v-model="procForm.generate_pdf" dense label="Otomatis buat / perbarui file PDF resmi ke Google Drive" color="teal-8" />
+                <q-checkbox v-if="procForm.generate_pdf" v-model="procForm.include_ttd" dense label="Sertakan TTD &amp; Stempel Ketua RT digital pada PDF" color="indigo-8" />
+              </div>
               <div class="row justify-end q-gutter-sm q-mt-md">
                 <q-btn flat label="Batal" v-close-popup />
                 <q-btn type="submit" unelevated color="indigo-8" label="Simpan Keputusan" :loading="saving" />
@@ -3518,14 +3598,196 @@ window.CompSurat = {
       <!-- Dialog Pratinjau & Cetak Surat -->
       <q-dialog v-model="previewDialog" maximized transition-show="slide-up" transition-hide="slide-down">
         <q-card class="bg-grey-2">
-          <q-bar class="bg-teal-9 text-white no-print">
-            <div class="text-weight-bold">Pratinjau Dokumen Surat — {{ previewItem.nomor_surat || 'DRAFT' }}</div>
+          <q-bar class="bg-teal-9 text-white no-print" style="min-height: 44px;">
+            <div class="text-weight-bold ellipsis">Pratinjau Dokumen — {{ previewItem.jenis_surat }} ({{ previewItem.nomor_surat || 'DRAFT' }})</div>
             <q-space />
-            <q-btn dense flat icon="print" label="Cetak / Simpan PDF" @click="printSurat" class="q-mr-sm" />
+            <q-checkbox v-model="previewIncludeTtd" dark dense color="teal-3" label="TTD &amp; Stempel Ketua RT" class="q-mr-md gt-xs" />
+            <q-btn v-if="previewItem.file_pdf_url" dense flat no-caps icon="picture_as_pdf" label="PDF Drive" type="a" :href="previewItem.file_pdf_url" target="_blank" class="q-mr-xs" />
+            <q-btn dense flat no-caps icon="print" label="Cetak / Simpan PDF" @click="printSurat" class="q-mr-sm" />
             <q-btn dense flat icon="close" v-close-popup />
           </q-bar>
-          <q-card-section class="row justify-center">
-            <div class="surat-paper" style="width: 780px; max-width: 100%;">
+
+          <q-card-section class="row justify-center q-pa-md">
+            <!-- ==================== FORMAT 1: SURAT KETERANGAN DOMISILI (SRT KET DOMISILI.docx) ==================== -->
+            <div
+              v-if="previewTemplateType === 'domisili'"
+              class="surat-paper"
+              style="width: 794px; max-width: 100%; font-family: 'Bookman Old Style', Georgia, 'Times New Roman', serif; color: #111; padding: 38px 48px; line-height: 1.55; font-size: 14px;"
+            >
+              <!-- Kop Resmi 2 Logo -->
+              <div style="border-bottom: 1.8px solid #111; padding-bottom: 10px; margin-bottom: 18px;">
+                <div class="row items-center no-wrap">
+                  <div style="width: 82px; flex-shrink: 0;" class="text-left">
+                    <img :src="logoTangsel" alt="Logo Kota Tangerang Selatan" style="width: 72px; height: 70px; object-fit: contain;" />
+                  </div>
+                  <div class="col text-center q-px-xs">
+                    <div style="font-size: 15.5px; font-weight: bold; line-height: 1.3; letter-spacing: 0.2px;">
+                      RUKUN TETANGGA RT {{ previewRtRw.rt2 }} RUKUN WARGA RW {{ previewRtRw.rw2 }}
+                    </div>
+                    <div style="font-size: 14.5px; font-weight: bold; line-height: 1.3; letter-spacing: 0.2px;">
+                      {{ previewKop.kelKecUpper }}
+                    </div>
+                    <div style="font-size: 12px; line-height: 1.35;">Sekretariat: {{ previewKop.sekretariat }}</div>
+                    <div style="font-size: 12px; line-height: 1.35;">{{ previewKop.kelKecClean }},</div>
+                    <div style="font-size: 12px; line-height: 1.35;">{{ previewKop.kotaWithProv }}&nbsp;&nbsp;Kode Pos: {{ previewKop.kodePos }}</div>
+                  </div>
+                  <div style="width: 82px; flex-shrink: 0;" class="text-right">
+                    <siwarga-logo :src="settings.logo_url" :size="70" variant="color" />
+                  </div>
+                </div>
+              </div>
+
+              <!-- Judul & Nomor -->
+              <div class="text-center" style="margin: 16px 0 22px;">
+                <div style="font-size: 20px; font-weight: bold; text-decoration: underline; letter-spacing: 0.4px;">SURAT KETERANGAN DOMISILI</div>
+                <div style="font-size: 14px; margin-top: 4px;">
+                  No. {{ previewItem.nomor_surat || ('____/RT.' + previewRtRw.rt2 + ' - RW.' + previewRtRw.rw2 + '/' + new Date().getFullYear()) }}
+                </div>
+              </div>
+
+              <!-- Pembuka -->
+              <p style="text-indent: 40px; text-align: justify; margin: 12px 0;">
+                Yang bertanda tangan di bawah ini, Pengurus RT.{{ previewRtRw.rt2 }} RW.{{ previewRtRw.rw2 }}, {{ previewKop.kelKecClean }} {{ previewKop.kotaFull }}, dengan ini menerangkan bahwa:
+              </p>
+
+              <!-- Biodata Domisili (8 Field Persis SRT KET DOMISILI.docx) -->
+              <table style="width: 100%; border-collapse: collapse; margin: 16px 0 18px; font-size: 14px;">
+                <tr><td style="width: 32%; padding: 5px 4px; vertical-align: top;">Nama</td><td style="width: 4%; padding: 5px 4px; text-align: center; vertical-align: top;">:</td><td style="padding: 5px 4px; vertical-align: top;"><strong>{{ previewBio.nama }}</strong></td></tr>
+                <tr><td style="padding: 5px 4px; vertical-align: top;">Tempat / Tgl. Lahir</td><td style="padding: 5px 4px; text-align: center; vertical-align: top;">:</td><td style="padding: 5px 4px; vertical-align: top;">{{ previewBio.ttl }}</td></tr>
+                <tr><td style="padding: 5px 4px; vertical-align: top;">Jenis Kelamin</td><td style="padding: 5px 4px; text-align: center; vertical-align: top;">:</td><td style="padding: 5px 4px; vertical-align: top;">{{ previewBio.jk }}</td></tr>
+                <tr><td style="padding: 5px 4px; vertical-align: top;">Pekerjaan</td><td style="padding: 5px 4px; text-align: center; vertical-align: top;">:</td><td style="padding: 5px 4px; vertical-align: top;">{{ previewBio.pekerjaan }}</td></tr>
+                <tr><td style="padding: 5px 4px; vertical-align: top;">Agama</td><td style="padding: 5px 4px; text-align: center; vertical-align: top;">:</td><td style="padding: 5px 4px; vertical-align: top;">{{ previewBio.agama }}</td></tr>
+                <tr><td style="padding: 5px 4px; vertical-align: top;">Status Perkawinan</td><td style="padding: 5px 4px; text-align: center; vertical-align: top;">:</td><td style="padding: 5px 4px; vertical-align: top;">{{ previewBio.statusKawin }}</td></tr>
+                <tr><td style="padding: 5px 4px; vertical-align: top;">Kewarganegaraan</td><td style="padding: 5px 4px; text-align: center; vertical-align: top;">:</td><td style="padding: 5px 4px; vertical-align: top;">{{ previewBio.kewarganegaraan }}</td></tr>
+                <tr><td style="padding: 5px 4px; vertical-align: top;">Alamat</td><td style="padding: 5px 4px; text-align: center; vertical-align: top;">:</td><td style="padding: 5px 4px; vertical-align: top;">{{ previewBio.alamat }}</td></tr>
+              </table>
+
+              <!-- Isi & Penutup -->
+              <p style="text-indent: 40px; text-align: justify; margin: 14px 0;">
+                Orang tersebut di atas adalah benar-benar warga kami dan berdomisili di RT.{{ previewRtRw.rt2 }} RW.{{ previewRtRw.rw2 }}, {{ previewKop.kelKecClean }}, {{ previewKop.kotaFull }}. Surat ini dibuat sebagai kelengkapan pengurusan <strong>{{ previewBio.keperluanClean }}</strong>.<span v-if="previewItem.keterangan"> {{ previewItem.keterangan }}</span>
+              </p>
+              <p style="text-align: justify; margin: 14px 0;">
+                Demikian surat keterangan ini dibuat, untuk dapat dipergunakan sebagaimana mestinya.
+              </p>
+
+              <!-- Tanda Tangan Ketua RW.04 & Ketua RT 09 RW.04 -->
+              <div class="row q-mt-xl" style="padding-top: 12px;">
+                <div class="col-6" style="padding-left: 12px;">
+                  <div>&nbsp;</div>
+                  <div>Mengetahui,</div>
+                  <div>Ketua RW.{{ previewRtRw.rw2 }}</div>
+                  <div style="height: 82px;"></div>
+                  <div><strong>{{ previewKop.ketuaRw }}</strong></div>
+                </div>
+                <div class="col-6" style="padding-left: 44px;">
+                  <div>{{ previewKop.kotaShort }}, {{ previewBio.tglLong }}</div>
+                  <div>&nbsp;</div>
+                  <div>Ketua RT {{ previewRtRw.rt2 }} RW.{{ previewRtRw.rw2 }}</div>
+                  <div class="row items-center" style="height: 82px;">
+                    <img v-if="previewIncludeTtd && settings.stempel_rt_url" :src="settings.stempel_rt_url" alt="Stempel RT" style="height: 68px; opacity: 0.82; margin-right: -24px;" />
+                    <img v-if="previewIncludeTtd && settings.ttd_ketua_rt_url" :src="settings.ttd_ketua_rt_url" alt="TTD Ketua RT" style="height: 70px;" />
+                  </div>
+                  <div><strong>{{ previewKop.ketuaRt }}</strong></div>
+                </div>
+              </div>
+            </div>
+
+            <!-- ==================== FORMAT 2: SURAT PENGANTAR (SRT PENGANTAR.docx) ==================== -->
+            <div
+              v-else-if="previewTemplateType === 'pengantar'"
+              class="surat-paper"
+              style="width: 794px; max-width: 100%; font-family: 'Bookman Old Style', Georgia, 'Times New Roman', serif; color: #111; padding: 38px 48px; line-height: 1.55; font-size: 14px;"
+            >
+              <!-- Kop Resmi 2 Logo -->
+              <div style="border-bottom: 1.8px solid #111; padding-bottom: 10px; margin-bottom: 18px;">
+                <div class="row items-center no-wrap">
+                  <div style="width: 82px; flex-shrink: 0;" class="text-left">
+                    <img :src="logoTangsel" alt="Logo Kota Tangerang Selatan" style="width: 72px; height: 70px; object-fit: contain;" />
+                  </div>
+                  <div class="col text-center q-px-xs">
+                    <div style="font-size: 15.5px; font-weight: bold; line-height: 1.3; letter-spacing: 0.2px;">
+                      RUKUN TETANGGA RT {{ previewRtRw.rt2 }} RUKUN WARGA RW {{ previewRtRw.rw2 }}
+                    </div>
+                    <div style="font-size: 14.5px; font-weight: bold; line-height: 1.3; letter-spacing: 0.2px;">
+                      {{ previewKop.kelKecUpper }}
+                    </div>
+                    <div style="font-size: 12px; line-height: 1.35;">Sekretariat: {{ previewKop.sekretariat }}</div>
+                    <div style="font-size: 12px; line-height: 1.35;">{{ previewKop.kelKecClean }},</div>
+                    <div style="font-size: 12px; line-height: 1.35;">{{ previewKop.kotaWithProv }}&nbsp;&nbsp;Kode Pos: {{ previewKop.kodePos }}</div>
+                  </div>
+                  <div style="width: 82px; flex-shrink: 0;" class="text-right">
+                    <siwarga-logo :src="settings.logo_url" :size="70" variant="color" />
+                  </div>
+                </div>
+              </div>
+
+              <!-- Judul & Nomor -->
+              <div class="text-center" style="margin: 16px 0 22px;">
+                <div style="font-size: 20px; font-weight: bold; text-decoration: underline; letter-spacing: 0.5px;">SURAT PENGANTAR</div>
+                <div style="font-size: 14px; margin-top: 4px;">
+                  No. {{ previewItem.nomor_surat || ('____/RT.' + previewRtRw.rt2 + ' - RW.' + previewRtRw.rw2 + '/' + new Date().getFullYear()) }}
+                </div>
+              </div>
+
+              <!-- Pembuka -->
+              <p style="text-align: justify; margin: 12px 0;">
+                Yang bertanda tangan di bawah ini, Pengurus RT.{{ previewRtRw.rt3 }} RW.{{ previewRtRw.rw3 }}, {{ previewKop.kelKecClean }} {{ previewKop.kotaFull }}, dengan ini menerangkan bahwa:
+              </p>
+
+              <!-- Biodata Pengantar (8 Field Persis SRT PENGANTAR.docx) -->
+              <table style="width: 100%; border-collapse: collapse; margin: 14px 0 18px; font-size: 14px;">
+                <tr><td style="width: 32%; padding: 5.5px 4px; vertical-align: top;">Nama</td><td style="width: 4%; padding: 5.5px 4px; text-align: center; vertical-align: top;">:</td><td style="padding: 5.5px 4px; vertical-align: top;"><strong>{{ previewBio.nama }}</strong></td></tr>
+                <tr><td style="padding: 5.5px 4px; vertical-align: top;">NIK / No. KK</td><td style="padding: 5.5px 4px; text-align: center; vertical-align: top;">:</td><td style="padding: 5.5px 4px; vertical-align: top;">{{ previewBio.nikKk }}</td></tr>
+                <tr><td style="padding: 5.5px 4px; vertical-align: top;">Jenis Kelamin</td><td style="padding: 5.5px 4px; text-align: center; vertical-align: top;">:</td><td style="padding: 5.5px 4px; vertical-align: top;">{{ previewBio.jk }}</td></tr>
+                <tr><td style="padding: 5.5px 4px; vertical-align: top;">Tempat / Tgl. Lahir</td><td style="padding: 5.5px 4px; text-align: center; vertical-align: top;">:</td><td style="padding: 5.5px 4px; vertical-align: top;">{{ previewBio.ttl }}</td></tr>
+                <tr><td style="padding: 5.5px 4px; vertical-align: top;">Kewarganegaraan</td><td style="padding: 5.5px 4px; text-align: center; vertical-align: top;">:</td><td style="padding: 5.5px 4px; vertical-align: top;">{{ previewBio.kewarganegaraan }}</td></tr>
+                <tr><td style="padding: 5.5px 4px; vertical-align: top;">Agama</td><td style="padding: 5.5px 4px; text-align: center; vertical-align: top;">:</td><td style="padding: 5.5px 4px; vertical-align: top;">{{ previewBio.agama }}</td></tr>
+                <tr><td style="padding: 5.5px 4px; vertical-align: top;">Pekerjaan</td><td style="padding: 5.5px 4px; text-align: center; vertical-align: top;">:</td><td style="padding: 5.5px 4px; vertical-align: top;">{{ previewBio.pekerjaan }}</td></tr>
+                <tr><td style="padding: 5.5px 4px; vertical-align: top;">Alamat</td><td style="padding: 5.5px 4px; text-align: center; vertical-align: top;">:</td><td style="padding: 5.5px 4px; vertical-align: top;">{{ previewBio.alamat }}</td></tr>
+              </table>
+
+              <!-- Mengajukan Permohonan -->
+              <div style="font-weight: bold; margin: 18px 0 6px;">Mengajukan Permohonan:</div>
+              <table style="width: 100%; border-collapse: collapse; margin: 4px 0 18px; font-size: 14px;">
+                <tr>
+                  <td style="width: 32%; padding: 4px 4px; vertical-align: top;">Maksud / Keperluan</td>
+                  <td style="width: 4%; padding: 4px 4px; text-align: center; vertical-align: top;">:</td>
+                  <td style="padding: 4px 4px; vertical-align: top;">
+                    <strong>{{ previewBio.keperluanPengantar }}</strong>
+                    <div v-if="previewItem.keterangan" style="font-size: 12.5px; color: #334155; margin-top: 2px;">Keterangan: {{ previewItem.keterangan }}</div>
+                  </td>
+                </tr>
+              </table>
+
+              <!-- Penutup -->
+              <p style="text-align: justify; margin: 14px 0;">
+                Demikian Surat Pengantar ini dibuat untuk dapat dipergunakan sebagaimana mestinya.
+              </p>
+
+              <!-- Tanda Tangan Ketua RW.04 & Ketua RT.09 RW.04 -->
+              <div class="row q-mt-xl" style="padding-top: 12px;">
+                <div class="col-6" style="padding-left: 12px;">
+                  <div>&nbsp;</div>
+                  <div>Mengetahui,</div>
+                  <div>Ketua RW.{{ previewRtRw.rw2 }}</div>
+                  <div style="height: 82px;"></div>
+                  <div><strong>{{ previewKop.ketuaRw }}</strong></div>
+                </div>
+                <div class="col-6" style="padding-left: 44px;">
+                  <div>{{ previewKop.kotaShort }}, {{ previewBio.tglLong }}</div>
+                  <div>&nbsp;</div>
+                  <div>Ketua RT.{{ previewRtRw.rt2 }} RW.{{ previewRtRw.rw2 }}</div>
+                  <div class="row items-center" style="height: 82px;">
+                    <img v-if="previewIncludeTtd && settings.stempel_rt_url" :src="settings.stempel_rt_url" alt="Stempel RT" style="height: 68px; opacity: 0.82; margin-right: -24px;" />
+                    <img v-if="previewIncludeTtd && settings.ttd_ketua_rt_url" :src="settings.ttd_ketua_rt_url" alt="TTD Ketua RT" style="height: 70px;" />
+                  </div>
+                  <div><strong>{{ previewKop.ketuaRt }}</strong></div>
+                </div>
+              </div>
+            </div>
+
+            <!-- ==================== FORMAT 3: JENIS SURAT LAINNYA (FORMAT BAWAAN) ==================== -->
+            <div v-else class="surat-paper" style="width: 780px; max-width: 100%;">
               <div class="surat-kop row items-center no-wrap">
                 <div style="width: 72px;" class="row justify-center">
                   <siwarga-logo :src="settings.logo_url" :size="58" variant="color" />
@@ -3543,9 +3805,13 @@ window.CompSurat = {
               </div>
               <p>Yang bertanda tangan di bawah ini Pengurus {{ settings.nama_rt }} {{ settings.nama_lingkungan }}, menerangkan dengan sebenarnya bahwa:</p>
               <table style="width: 100%; margin: 12px 0;">
-                <tr><td style="width: 180px; padding: 3px 0;">Nama Lengkap</td><td style="width: 16px;">:</td><td><strong>{{ previewItem.nama_pemohon }}</strong></td></tr>
-                <tr><td style="padding: 3px 0;">NIK</td><td>:</td><td>{{ previewItem.nik_pemohon || '-' }}</td></tr>
-                <tr><td style="padding: 3px 0;">Nomor Rumah</td><td>:</td><td>{{ previewItem.no_rumah || '-' }} ({{ settings.nama_lingkungan }})</td></tr>
+                <tr><td style="width: 180px; padding: 3px 0;">Nama Lengkap</td><td style="width: 16px;">:</td><td><strong>{{ previewBio.nama }}</strong></td></tr>
+                <tr><td style="padding: 3px 0;">NIK</td><td>:</td><td>{{ previewBio.nik }}</td></tr>
+                <tr><td style="padding: 3px 0;">Nomor KK</td><td>:</td><td>{{ previewBio.noKk }}</td></tr>
+                <tr><td style="padding: 3px 0;">Tempat / Tgl Lahir</td><td>:</td><td>{{ previewBio.ttl }}</td></tr>
+                <tr><td style="padding: 3px 0;">Jenis Kelamin / Agama</td><td>:</td><td>{{ previewBio.jk }} / {{ previewBio.agama }}</td></tr>
+                <tr><td style="padding: 3px 0;">Pekerjaan</td><td>:</td><td>{{ previewBio.pekerjaan }}</td></tr>
+                <tr><td style="padding: 3px 0;">Alamat / No. Rumah</td><td>:</td><td>{{ previewBio.alamat }}</td></tr>
                 <tr><td style="padding: 3px 0;">Keperluan</td><td>:</td><td><strong>{{ previewItem.keperluan }}</strong></td></tr>
                 <tr v-if="previewItem.keterangan"><td style="padding: 3px 0;">Keterangan</td><td>:</td><td>{{ previewItem.keterangan }}</td></tr>
               </table>
@@ -3560,7 +3826,10 @@ window.CompSurat = {
                 <div class="col-6">
                   <div>{{ formatDateID(previewItem.updated_at || previewItem.created_at) }}</div>
                   <div>Ketua {{ settings.nama_rt }}</div>
-                  <div style="height: 68px;"></div>
+                  <div class="row items-center justify-center" style="height: 68px;">
+                    <img v-if="previewIncludeTtd && settings.stempel_rt_url" :src="settings.stempel_rt_url" alt="Stempel RT" style="height: 58px; opacity: 0.82; margin-right: -20px;" />
+                    <img v-if="previewIncludeTtd && settings.ttd_ketua_rt_url" :src="settings.ttd_ketua_rt_url" alt="TTD Ketua RT" style="height: 60px;" />
+                  </div>
                   <div><strong><u>{{ settings.ketua_rt }}</u></strong></div>
                 </div>
               </div>
@@ -3578,23 +3847,29 @@ window.CompSurat = {
     const saving = ref(false);
     const suratList = ref([]);
     const wargaList = ref([]);
+    const kkList = ref([]);
+    const wargaSearchFilter = ref('');
     const search = ref('');
     const filterStatus = ref('Semua');
 
     const createDialog = ref(false);
-    const form = reactive({ warga_id: '', jenis_surat: 'Surat Pengantar KTP / KK', keperluan: '', keterangan: '' });
+    const form = reactive({ warga_id: '', jenis_surat: 'Surat Pengantar', keperluan: '', keterangan: '' });
     const processDialog = ref(false);
-    const procForm = reactive({ id: '', jenis_surat: '', nama_pemohon: '', no_rumah: '', keperluan: '', status: 'Disetujui', catatan_admin: '', generate_pdf: true });
+    const procForm = reactive({ id: '', jenis_surat: '', nama_pemohon: '', no_rumah: '', keperluan: '', nomor_surat: '', status: 'Disetujui', catatan_admin: '', generate_pdf: true, include_ttd: true });
     const previewDialog = ref(false);
     const previewItem = ref({});
+    const previewIncludeTtd = ref(true);
+
+    const MONTH_NAMES_FULL = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
 
     const jenisSuratOptions = [
-      'Surat Pengantar KTP / KK',
+      'Surat Pengantar',
       'Surat Keterangan Domisili',
-      'Surat Keterangan Usaha (SKU)',
-      'Surat Keterangan Tidak Mampu (SKTM)',
+      'Surat Pengantar KTP / KK',
       'Surat Pengantar Nikah (N1-N4)',
       'Surat Pengantar SKCK',
+      'Surat Keterangan Usaha (SKU)',
+      'Surat Keterangan Tidak Mampu (SKTM)',
       'Surat Izin Keramaian / Hajatan',
       'Surat Keterangan Pindah Datang / Keluar'
     ];
@@ -3610,8 +3885,107 @@ window.CompSurat = {
     ];
 
     const wargaOptions = computed(() => wargaList.value.map(w => ({
-      value: w.id, label: w.nama_lengkap + ' (' + w.no_rumah + ')'
+      value: w.id, label: w.nama_lengkap + ' (' + (w.no_rumah || '-') + ')'
     })));
+
+    const filteredWargaOptions = computed(() => {
+      const q = (wargaSearchFilter.value || '').toLowerCase();
+      if (!q) return wargaOptions.value;
+      return wargaOptions.value.filter(o => o.label.toLowerCase().includes(q));
+    });
+
+    function filterWargaSelect(val, update) {
+      update(() => { wargaSearchFilter.value = val || ''; });
+    }
+
+    function getTemplateType(jenis) {
+      return SiwargaAPI.getSuratTemplateType(jenis);
+    }
+
+    function formatLongDateID(val) {
+      if (!val) return '-';
+      const s = String(val).trim().substring(0, 10);
+      const p = s.split('-');
+      if (p.length !== 3 || p[0].length !== 4) return s;
+      const mIdx = parseInt(p[1], 10) - 1;
+      return parseInt(p[2], 10) + ' ' + (MONTH_NAMES_FULL[mIdx] || p[1]) + ' ' + p[0];
+    }
+
+    const previewTemplateType = computed(() => getTemplateType(previewItem.value && previewItem.value.jenis_surat));
+
+    const previewRtRw = computed(() => {
+      const s = String((props.settings && props.settings.nama_rt) || 'RT 009 / RW 004');
+      const mRt = s.match(/RT\.?\s*0*(\d+)/i);
+      const mRw = s.match(/RW\.?\s*0*(\d+)/i);
+      const rtNum = mRt ? parseInt(mRt[1], 10) : 9;
+      const rwNum = mRw ? parseInt(mRw[1], 10) : 4;
+      return {
+        rt2: String(rtNum).padStart(2, '0'),
+        rw2: String(rwNum).padStart(2, '0'),
+        rt3: String(rtNum).padStart(3, '0'),
+        rw3: String(rwNum).padStart(3, '0')
+      };
+    });
+
+    const previewKop = computed(() => {
+      const cfg = props.settings || {};
+      const n = previewRtRw.value;
+      const kelKec = String(cfg.kelurahan || 'Kelurahan Serua Indah, Kecamatan Ciputat').trim();
+      const kelKecClean = kelKec.replace(/,/g, '');
+      const kotaFull = String(cfg.kota || 'Kota Tangerang Selatan').trim();
+      const kotaWithProv = kotaFull.toLowerCase().indexOf('banten') !== -1 ? kotaFull : (kotaFull + ' - Banten');
+      const kotaShort = kotaFull.replace(/^Kota\s+/i, '').split(',')[0].trim() || 'Tangerang Selatan';
+      return {
+        kelKecClean,
+        kelKecUpper: kelKecClean.toUpperCase(),
+        kotaFull,
+        kotaWithProv,
+        kotaShort,
+        sekretariat: String(cfg.alamat_sekretariat || ('Griya Kedaung Asri Blok B13 RT. ' + n.rt3 + ' RW. ' + n.rw3)).trim(),
+        kodePos: String(cfg.kode_pos || '15414').trim(),
+        ketuaRw: String(cfg.ketua_rw || 'FIRMAN SUSANTO').trim().toUpperCase(),
+        ketuaRt: String(cfg.ketua_rt || 'SANDI MEILANDI').trim().toUpperCase()
+      };
+    });
+
+    const previewBio = computed(() => {
+      const it = previewItem.value || {};
+      const w = wargaList.value.find(x => String(x.id) === String(it.warga_id)) || {};
+      const k = kkList.value.find(x => String(x.id) === String(it.kk_id || w.kk_id)) || {};
+      const n = previewRtRw.value;
+      const cfg = props.settings || {};
+      const jkRaw = String(it.jenis_kelamin || w.jenis_kelamin || '').trim().toUpperCase();
+      const jk = (jkRaw === 'P' || jkRaw === 'PEREMPUAN') ? 'Perempuan' : ((jkRaw === 'L' || jkRaw === 'LAKI-LAKI') ? 'Laki-laki' : '-');
+      const tempat = it.tempat_lahir || w.tempat_lahir || '-';
+      const tglLahirRaw = it.tanggal_lahir || w.tanggal_lahir || '';
+      const ttl = tempat + ', ' + (tglLahirRaw ? formatLongDateID(tglLahirRaw) : '-');
+      const nik = it.nik_pemohon || w.nik || '-';
+      const noKk = it.no_kk || k.no_kk || w.no_kk || '-';
+      const nikKk = nik + (noKk && noKk !== '-' ? (' / ' + noKk) : '');
+      const alamat = it.alamat || k.alamat || ((cfg.nama_lingkungan || 'Perumahan Griya Kedaung Asri') + ' Blok ' + (it.no_rumah || '-') + ' RT. ' + n.rt3 + ' RW. ' + n.rw3);
+      const jenisSpec = String(it.jenis_surat || '').trim();
+      const kepRaw = String(it.keperluan || '-').trim();
+      const keperluanPengantar = (jenisSpec && jenisSpec.toLowerCase() !== 'surat pengantar' && kepRaw.toLowerCase().indexOf(jenisSpec.replace(/^surat pengantar\s*/i, '').toLowerCase()) === -1)
+        ? (jenisSpec.replace(/^surat pengantar\s*/i, '') + ' — ' + kepRaw)
+        : kepRaw;
+      const dateRef = it.updated_at || it.created_at || new Date().toISOString().substring(0, 10);
+      return {
+        nama: it.nama_pemohon || w.nama_lengkap || '-',
+        nik,
+        noKk,
+        nikKk,
+        jk,
+        ttl,
+        pekerjaan: it.pekerjaan || w.pekerjaan || '-',
+        agama: it.agama || w.agama || '-',
+        statusKawin: it.status_perkawinan || w.status_perkawinan || '-',
+        kewarganegaraan: it.kewarganegaraan || 'Indonesia',
+        alamat,
+        keperluanClean: kepRaw.replace(/\.+$/, ''),
+        keperluanPengantar,
+        tglLong: formatLongDateID(dateRef)
+      };
+    });
 
     const filteredSurat = computed(() => {
       const q = (search.value || '').toLowerCase();
@@ -3638,6 +4012,7 @@ window.CompSurat = {
         ]);
         suratList.value = suratRes || [];
         wargaList.value = (wargaRes && wargaRes.warga) || [];
+        kkList.value = (wargaRes && wargaRes.keluarga) || [];
       } catch (err) {
         $q.notify({ type: 'negative', message: err.message });
       } finally {
@@ -3646,9 +4021,10 @@ window.CompSurat = {
     }
 
     function openCreateDialog() {
+      wargaSearchFilter.value = '';
       Object.assign(form, {
         warga_id: wargaList.value[0]?.id || '',
-        jenis_surat: 'Surat Pengantar KTP / KK',
+        jenis_surat: 'Surat Pengantar',
         keperluan: '', keterangan: ''
       });
       createDialog.value = true;
@@ -3672,8 +4048,9 @@ window.CompSurat = {
       Object.assign(procForm, {
         id: row.id, jenis_surat: row.jenis_surat, nama_pemohon: row.nama_pemohon,
         no_rumah: row.no_rumah, keperluan: row.keperluan,
+        nomor_surat: row.nomor_surat || '',
         status: row.status === 'Diajukan' ? 'Disetujui' : row.status,
-        catatan_admin: row.catatan_admin || '', generate_pdf: true
+        catatan_admin: row.catatan_admin || '', generate_pdf: true, include_ttd: true
       });
       processDialog.value = true;
     }
@@ -3682,7 +4059,7 @@ window.CompSurat = {
       saving.value = true;
       try {
         await SiwargaAPI.call('processSurat', Object.assign({}, procForm));
-        $q.notify({ type: 'positive', message: 'Status surat berhasil diperbarui.' });
+        $q.notify({ type: 'positive', message: 'Status surat berhasil diperbarui & PDF dibuat.' });
         processDialog.value = false;
         loadData();
       } catch (err) {
@@ -3694,6 +4071,7 @@ window.CompSurat = {
 
     function openPreview(row) {
       previewItem.value = row;
+      previewIncludeTtd.value = row && row.status === 'Disetujui';
       previewDialog.value = true;
     }
 
@@ -3717,8 +4095,11 @@ window.CompSurat = {
 
     return {
       isAdmin, loading, saving, search, filterStatus, columns, filteredSurat,
-      jenisSuratOptions, wargaOptions, createDialog, form, processDialog, procForm,
-      previewDialog, previewItem, statusColor, openCreateDialog, submitCreate,
+      jenisSuratOptions, wargaOptions, filteredWargaOptions, filterWargaSelect,
+      createDialog, form, processDialog, procForm,
+      previewDialog, previewItem, previewIncludeTtd, previewTemplateType, previewRtRw, previewKop, previewBio,
+      logoTangsel: SiwargaAPI.LOGO_TANGSEL_DATA_URL, getTemplateType,
+      statusColor, openCreateDialog, submitCreate,
       openProcessDialog, submitProcess, openPreview, printSurat, deleteSurat,
       formatDateID: SiwargaAPI.formatDateID
     };
@@ -10452,9 +10833,12 @@ window.CompSettings = {
               <div class="col-12 col-sm-6"><q-input v-model="form.nama_lingkungan" outlined dense label="Nama Perumahan / Lingkungan" /></div>
               <div class="col-12 col-sm-6"><q-input v-model="form.kelurahan" outlined dense label="Kelurahan & Kecamatan" /></div>
               <div class="col-12 col-sm-6"><q-input v-model="form.kota" outlined dense label="Kota / Kabupaten" /></div>
-              <div class="col-12 col-sm-4"><q-input v-model="form.ketua_rt" outlined dense label="Nama Ketua RT" /></div>
-              <div class="col-12 col-sm-4"><q-input v-model="form.sekretaris_rt" outlined dense label="Nama Sekretaris RT" /></div>
-              <div class="col-12 col-sm-4"><q-input v-model="form.bendahara_rt" outlined dense label="Nama Bendahara RT" /></div>
+              <div class="col-12 col-sm-8"><q-input v-model="form.alamat_sekretariat" outlined dense label="Alamat Sekretariat RT (Kop Surat Domisili &amp; Pengantar)" placeholder="Griya Kedaung Asri Blok B13 RT. 009 RW. 004" /></div>
+              <div class="col-12 col-sm-4"><q-input v-model="form.kode_pos" outlined dense label="Kode Pos" placeholder="15414" /></div>
+              <div class="col-12 col-sm-3"><q-input v-model="form.ketua_rw" outlined dense label="Nama Ketua RW (Surat)" placeholder="FIRMAN SUSANTO" /></div>
+              <div class="col-12 col-sm-3"><q-input v-model="form.ketua_rt" outlined dense label="Nama Ketua RT" /></div>
+              <div class="col-12 col-sm-3"><q-input v-model="form.sekretaris_rt" outlined dense label="Nama Sekretaris RT" /></div>
+              <div class="col-12 col-sm-3"><q-input v-model="form.bendahara_rt" outlined dense label="Nama Bendahara RT" /></div>
               <div class="col-12 col-sm-4">
                 <q-input
                   :model-value="formatRibuan(form.nominal_ipl_default, false)"
@@ -13603,6 +13987,9 @@ window.CompProfile = {
           kelurahan: '',
           kota: '',
           ketua_rt: '',
+          ketua_rw: 'FIRMAN SUSANTO',
+          alamat_sekretariat: 'Griya Kedaung Asri Blok B13 RT. 009 RW. 004',
+          kode_pos: '15414',
           sekretaris_rt: '',
           sekretaris2_rt: '',
           bendahara_rt: '',
