@@ -3672,19 +3672,19 @@ window.CompSurat = {
               </p>
 
               <!-- Tanda Tangan Ketua RW.04 & Ketua RT 09 RW.04 -->
-              <div class="row q-mt-xl" style="padding-top: 10px;">
-                <div class="col-6" style="padding-left: 8px;">
+              <div class="row q-mt-xl text-center" style="padding-top: 10px;">
+                <div class="col-6">
                   <div>&nbsp;</div>
                   <div>Mengetahui,</div>
                   <div>Ketua RW.{{ previewRtRw.rw2 }}</div>
                   <div style="height: 88px;"></div>
                   <div><strong>{{ previewKop.ketuaRw }}</strong></div>
                 </div>
-                <div class="col-6" style="padding-left: 16px;">
+                <div class="col-6">
                   <div>{{ previewKop.kotaShort }}, {{ previewBio.tglLong }}</div>
                   <div>&nbsp;</div>
                   <div>Ketua RT {{ previewRtRw.rt2 }} RW.{{ previewRtRw.rw2 }}</div>
-                  <div class="row items-center no-wrap" style="height: 88px;">
+                  <div class="row items-center justify-center no-wrap" style="height: 88px;">
                     <img v-if="previewIncludeTtd && stempelSrc" :src="stempelSrc" alt="Stempel RT" :style="previewSigImgStyle('stempel', 72, true)" />
                     <img v-if="previewIncludeTtd && ttdKetuaSrc" :src="ttdKetuaSrc" alt="TTD Ketua RT" :style="previewSigImgStyle('ketua', 72, false)" />
                   </div>
@@ -3766,19 +3766,19 @@ window.CompSurat = {
               </p>
 
               <!-- Tanda Tangan Ketua RW.04 & Ketua RT.09 RW.04 -->
-              <div class="row q-mt-xl" style="padding-top: 10px;">
-                <div class="col-6" style="padding-left: 8px;">
+              <div class="row q-mt-xl text-center" style="padding-top: 10px;">
+                <div class="col-6">
                   <div>&nbsp;</div>
                   <div>Mengetahui,</div>
                   <div>Ketua RW.{{ previewRtRw.rw2 }}</div>
                   <div style="height: 88px;"></div>
                   <div><strong>{{ previewKop.ketuaRw }}</strong></div>
                 </div>
-                <div class="col-6" style="padding-left: 16px;">
+                <div class="col-6">
                   <div>{{ previewKop.kotaShort }}, {{ previewBio.tglLong }}</div>
                   <div>&nbsp;</div>
                   <div>Ketua RT.{{ previewRtRw.rt2 }} RW.{{ previewRtRw.rw2 }}</div>
-                  <div class="row items-center no-wrap" style="height: 88px;">
+                  <div class="row items-center justify-center no-wrap" style="height: 88px;">
                     <img v-if="previewIncludeTtd && stempelSrc" :src="stempelSrc" alt="Stempel RT" :style="previewSigImgStyle('stempel', 72, true)" />
                     <img v-if="previewIncludeTtd && ttdKetuaSrc" :src="ttdKetuaSrc" alt="TTD Ketua RT" :style="previewSigImgStyle('ketua', 72, false)" />
                   </div>
@@ -4245,36 +4245,38 @@ window.CompSurat = {
       }
 
       function drawKetuaRwRtSigs(sigTopY, rtTitleText) {
-        const leftX = margin + 4;
-        const rightX = margin + contentW * 0.56;
+        const leftCenterX = margin + contentW * 0.24;
+        const rightCenterX = margin + contentW * 0.76;
         doc.setFont('times', 'normal');
         doc.setFontSize(11);
         doc.setTextColor(17, 17, 17);
 
-        // Kiri: Mengetahui Ketua RW
-        doc.text('Mengetahui,', leftX, sigTopY + 6);
-        doc.text('Ketua RW.' + n.rw2, leftX, sigTopY + 12);
+        // Kiri: Mengetahui Ketua RW (rata tengah)
+        doc.text('Mengetahui,', leftCenterX, sigTopY + 6, { align: 'center' });
+        doc.text('Ketua RW.' + n.rw2, leftCenterX, sigTopY + 12, { align: 'center' });
 
-        // Kanan: Kota Tanggal + Ketua RT
-        doc.text(kop.kotaShort + ', ' + bio.tglLong, rightX, sigTopY);
-        doc.text(rtTitleText, rightX, sigTopY + 12);
+        // Kanan: Kota Tanggal + Ketua RT (rata tengah)
+        doc.text(kop.kotaShort + ', ' + bio.tglLong, rightCenterX, sigTopY, { align: 'center' });
+        doc.text(rtTitleText, rightCenterX, sigTopY + 12, { align: 'center' });
 
-        // TTD & Stempel Ketua RT (di antara jabatan & nama)
+        // TTD & Stempel Ketua RT tepat di tengah di atas nama
         const imgCenterY = sigTopY + 26;
         if (includeTtdFlag) {
-          if (assets.stempel_rt) {
-            fitImg(assets.stempel_rt, rightX + 10, imgCenterY, 21, 21, styles.stempel.scale);
-          }
-          if (assets.ttd_ketua_rt) {
-            fitImg(assets.ttd_ketua_rt, rightX + 26, imgCenterY, 34, 21, styles.ketua.scale);
+          if (assets.stempel_rt && assets.ttd_ketua_rt) {
+            fitImg(assets.stempel_rt, rightCenterX - 13, imgCenterY, 21, 21, styles.stempel.scale);
+            fitImg(assets.ttd_ketua_rt, rightCenterX + 4, imgCenterY, 34, 21, styles.ketua.scale);
+          } else if (assets.stempel_rt) {
+            fitImg(assets.stempel_rt, rightCenterX, imgCenterY, 21, 21, styles.stempel.scale);
+          } else if (assets.ttd_ketua_rt) {
+            fitImg(assets.ttd_ketua_rt, rightCenterX, imgCenterY, 34, 21, styles.ketua.scale);
           }
         }
 
         const nameY = sigTopY + 41;
         doc.setFont('times', 'bold');
         doc.setFontSize(11);
-        doc.text(kop.ketuaRw, leftX, nameY);
-        doc.text(kop.ketuaRt, rightX, nameY);
+        doc.text(kop.ketuaRw, leftCenterX, nameY, { align: 'center' });
+        doc.text(kop.ketuaRt, rightCenterX, nameY, { align: 'center' });
       }
 
       // ==================== PDF FORMAT 1: SURAT KETERANGAN DOMISILI ====================
