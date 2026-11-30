@@ -5223,7 +5223,9 @@ window.CompInfo = {
 
           <q-separator />
           <q-card-actions class="q-px-md q-py-sm justify-between bg-grey-1">
-            <q-btn flat dense no-caps color="teal-9" icon="content_copy" label="Salin Teks Berita" @click="copyInfoText(readItem)" />
+            <q-btn flat dense round color="teal-9" icon="content_copy" aria-label="Salin Teks Berita" @click="copyInfoText(readItem)">
+              <q-tooltip>Salin Teks Berita</q-tooltip>
+            </q-btn>
             <div class="row items-center q-gutter-xs">
               <q-btn
                 v-if="canManage && !isManuallyArchived(readItem)"
