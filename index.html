@@ -11435,8 +11435,21 @@ window.CompSettings = {
                 </div>
               </div>
 
-              <div class="col-12 col-sm-6"><q-input v-model="form.qris_info" outlined dense label="Keterangan QRIS" /></div>
-              <div class="col-12 col-sm-6"><q-input v-model="form.kontak_darurat" outlined dense label="Kontak Darurat / Pos Keamanan" /></div>
+              <div class="col-12 col-sm-4"><q-input v-model="form.qris_info" outlined dense label="Keterangan QRIS" /></div>
+              <div class="col-12 col-sm-4"><q-input v-model="form.kontak_darurat" outlined dense label="Kontak Darurat / Pos Keamanan" /></div>
+              <div class="col-12 col-sm-4">
+                <q-input
+                  v-model="form.idle_timeout_minutes"
+                  type="number"
+                  min="0"
+                  max="120"
+                  outlined dense
+                  label="Auto-Logout Tanpa Aktivitas (Menit)"
+                  hint="Default 5 menit demi keamanan data (isi 0 untuk nonaktif)"
+                >
+                  <template #prepend><q-icon name="lock_clock" color="amber-9" /></template>
+                </q-input>
+              </div>
               <div class="col-12 row justify-between items-center q-mt-sm">
                 <q-btn outline color="indigo-8" icon="build" label="Inisialisasi Ulang Sheet & Drive" @click="runSetup" />
                 <q-btn type="submit" unelevated color="teal-8" icon="save" label="Simpan Pengaturan" :loading="saving" />
@@ -13910,7 +13923,7 @@ window.CompProfile = {
     return;
   }
 
-  const { createApp, ref, reactive, computed, watch, onMounted } = Vue;
+  const { createApp, ref, reactive, computed, watch, onMounted, onUnmounted } = Vue;
 
   const MENU_TITLES = {
     dashboard: 'Dashboard Utama',
@@ -14446,6 +14459,43 @@ window.CompProfile = {
         </q-page>
       </q-page-container>
 
+      <!-- Dialog Peringatan Auto-Logout Inactivity (30 Detik Sebelum Keluar Otomatis) -->
+      <q-dialog v-model="idleWarningDialog" persistent>
+        <q-card style="width: 420px; max-width: 94vw; border-radius: 14px;">
+          <q-card-section class="bg-amber-9 text-white row items-center no-wrap q-gutter-sm">
+            <q-icon name="lock_clock" size="28px" />
+            <div>
+              <div class="text-subtitle1 text-weight-bold">Sesi Akan Berakhir Otomatis</div>
+              <div class="text-caption text-amber-1">Perlindungan keamanan data SIWARGA GKA</div>
+            </div>
+          </q-card-section>
+          <q-card-section class="q-pt-md">
+            <div class="text-body2 text-grey-9 q-mb-sm" style="line-height: 1.55;">
+              Tidak terdeteksi aktivitas selama hampir <strong>{{ idleTimeoutMinutes }} menit</strong>.
+              Demi keamanan data warga, sesi Anda akan dikeluarkan otomatis dalam:
+            </div>
+            <div class="text-center q-my-sm">
+              <q-badge color="negative" class="text-h6 text-weight-bolder q-px-md q-py-xs mono-num">
+                {{ idleCountdownSec }} detik
+              </q-badge>
+            </div>
+            <q-linear-progress
+              :value="Math.max(0, Math.min(1, idleCountdownSec / 30))"
+              color="amber-9"
+              track-color="grey-3"
+              rounded
+              size="8px"
+              class="q-mt-sm"
+            />
+          </q-card-section>
+          <q-separator />
+          <q-card-actions align="right" class="q-pa-md q-gutter-xs">
+            <q-btn flat no-caps color="grey-8" label="Keluar Sekarang" @click="handleLogout" />
+            <q-btn unelevated no-caps color="teal-8" icon="refresh" label="Tetap Masuk (Lanjutkan)" @click="keepSessionAlive" />
+          </q-card-actions>
+        </q-card>
+      </q-dialog>
+
       <!-- Menu Navigasi Bawah khusus Mode HP / Layar Kecil -->
       <q-footer v-if="$q.screen.lt.md" elevated class="mobile-bottom-nav bg-white text-grey-7 no-print">
         <div class="row no-wrap items-stretch justify-around full-width">
@@ -14537,6 +14587,7 @@ window.CompProfile = {
           push_notif_enabled: 'false',
           onesignal_app_id: '',
           kontak_darurat: '',
+          idle_timeout_minutes: '5',
           qris_info: ''
         });
 
@@ -14904,19 +14955,160 @@ window.CompProfile = {
           }
         }
 
+        /* ===================== AUTO-LOGOUT INACTIVITY (KEAMANAN DATA) ===================== */
+        const IDLE_ACTIVITY_KEY = 'siwarga_last_activity_at';
+        const IDLE_WARNING_SEC = 30;
+        const idleWarningDialog = ref(false);
+        const idleCountdownSec = ref(IDLE_WARNING_SEC);
+        let lastActivityAt = Date.now();
+        let lastActivityPersistAt = 0;
+        let idleIntervalTimer = null;
+        let autoLoggingOut = false;
+
+        const idleTimeoutMinutes = computed(() => {
+          const raw = settings.idle_timeout_minutes;
+          if (raw === '' || raw === null || raw === undefined) return 5;
+          const n = Number(raw);
+          return isNaN(n) ? 5 : Math.max(0, Math.round(n));
+        });
+
+        function readStoredLastActivity() {
+          try {
+            const v = Number(localStorage.getItem(IDLE_ACTIVITY_KEY) || 0);
+            return isNaN(v) ? 0 : v;
+          } catch (e) {
+            return 0;
+          }
+        }
+
+        function writeStoredLastActivity(ts) {
+          try {
+            if (ts > 0) localStorage.setItem(IDLE_ACTIVITY_KEY, String(ts));
+            else localStorage.removeItem(IDLE_ACTIVITY_KEY);
+          } catch (e) {}
+        }
+
+        function recordUserActivity(force) {
+          if (!currentUser.value && !force) return;
+          // Saat dialog peringatan tampil, abaikan gerakan mouse pasif agar user sadar & klik "Tetap Masuk"
+          if (idleWarningDialog.value && !force) return;
+          const now = Date.now();
+          lastActivityAt = now;
+          if (force || (now - lastActivityPersistAt) >= 2000) {
+            lastActivityPersistAt = now;
+            writeStoredLastActivity(now);
+          }
+        }
+
+        function onDomActivity() {
+          recordUserActivity(false);
+        }
+
+        async function handleAutoLogout(minutesUsed) {
+          if (autoLoggingOut) return;
+          autoLoggingOut = true;
+          idleWarningDialog.value = false;
+          try {
+            await SiwargaAPI.call('logout');
+          } catch (e) {}
+          SiwargaAPI.setToken('');
+          writeStoredLastActivity(0);
+          currentUser.value = null;
+          loginForm.password = '';
+          $q.notify({
+            type: 'warning',
+            timeout: 7000,
+            icon: 'lock_clock',
+            message: 'Sesi Anda berakhir otomatis karena tidak ada aktivitas selama ' + (minutesUsed || 5) + ' menit demi keamanan data. Silakan login kembali.'
+          });
+          autoLoggingOut = false;
+        }
+
+        function checkIdleTimeout() {
+          if (!currentUser.value) {
+            if (idleWarningDialog.value) idleWarningDialog.value = false;
+            return;
+          }
+          const mins = idleTimeoutMinutes.value;
+          if (mins <= 0) {
+            if (idleWarningDialog.value) idleWarningDialog.value = false;
+            return;
+          }
+          const stored = readStoredLastActivity();
+          if (stored > lastActivityAt) {
+            lastActivityAt = stored;
+          }
+          const limitMs = mins * 60 * 1000;
+          const elapsedMs = Date.now() - lastActivityAt;
+          const remainingSec = Math.ceil((limitMs - elapsedMs) / 1000);
+          if (remainingSec <= 0) {
+            handleAutoLogout(mins);
+          } else if (remainingSec <= IDLE_WARNING_SEC) {
+            idleCountdownSec.value = remainingSec;
+            idleWarningDialog.value = true;
+          } else if (idleWarningDialog.value) {
+            idleWarningDialog.value = false;
+          }
+        }
+
+        function keepSessionAlive() {
+          idleWarningDialog.value = false;
+          idleCountdownSec.value = IDLE_WARNING_SEC;
+          recordUserActivity(true);
+          // Segarkan lastActivityAt di server secara senyap
+          SiwargaAPI.call('checkSession').catch(() => {});
+        }
+
+        function onVisibilityOrFocus() {
+          if (document.visibilityState === 'visible') {
+            checkIdleTimeout();
+          }
+        }
+
+        function onStorageSync(ev) {
+          if (!ev) return;
+          if (ev.key === IDLE_ACTIVITY_KEY && ev.newValue) {
+            const ts = Number(ev.newValue || 0);
+            if (ts > lastActivityAt) {
+              lastActivityAt = ts;
+              if (idleWarningDialog.value) idleWarningDialog.value = false;
+            }
+          } else if (ev.key === 'siwarga_session_token' && !ev.newValue && currentUser.value) {
+            idleWarningDialog.value = false;
+            currentUser.value = null;
+          }
+        }
+
         async function bootstrap() {
           try {
             await refreshPublicConfig();
             const token = SiwargaAPI.getToken();
             if (token) {
-              const sess = await SiwargaAPI.call('checkSession');
-              if (sess && sess.user) {
-                currentUser.value = sess.user;
-                applyDeepLinkPage();
-                refreshBadgeCounts();
-                initOneSignalIfReady();
-              } else {
+              // Cek apakah sesi lokal sudah melewati batas idle saat tab/HP ditutup
+              const mins = idleTimeoutMinutes.value;
+              const prevAct = readStoredLastActivity();
+              if (mins > 0 && prevAct > 0 && (Date.now() - prevAct) >= mins * 60 * 1000) {
+                try { await SiwargaAPI.call('logout'); } catch (e) {}
                 SiwargaAPI.setToken('');
+                writeStoredLastActivity(0);
+                $q.notify({
+                  type: 'warning',
+                  timeout: 6000,
+                  icon: 'lock_clock',
+                  message: 'Sesi sebelumnya berakhir otomatis karena tidak dipakai selama ' + mins + ' menit. Silakan login kembali.'
+                });
+              } else {
+                const sess = await SiwargaAPI.call('checkSession');
+                if (sess && sess.user) {
+                  currentUser.value = sess.user;
+                  recordUserActivity(true);
+                  applyDeepLinkPage();
+                  refreshBadgeCounts();
+                  initOneSignalIfReady();
+                } else {
+                  SiwargaAPI.setToken('');
+                  writeStoredLastActivity(0);
+                }
               }
             }
           } catch (err) {
@@ -14957,6 +15149,7 @@ window.CompProfile = {
             SiwargaAPI.setToken(res.token);
             await refreshPublicConfig();
             currentUser.value = res.user;
+            recordUserActivity(true);
             activePage.value = 'dashboard';
             applyDeepLinkPage();
             $q.notify({ type: 'positive', message: 'Selamat datang, ' + res.user.nama });
@@ -14981,20 +15174,38 @@ window.CompProfile = {
         }
 
         async function handleLogout() {
+          idleWarningDialog.value = false;
           try {
             await SiwargaAPI.call('logout');
           } catch (e) {}
           SiwargaAPI.setToken('');
+          writeStoredLastActivity(0);
           currentUser.value = null;
           loginForm.password = '';
           $q.notify({ type: 'info', message: 'Anda telah keluar dari SIWARGA.' });
         }
+
+        const ACTIVITY_EVENTS = ['mousedown', 'keydown', 'touchstart', 'pointerdown', 'scroll', 'click'];
 
         onMounted(() => {
           bootstrap();
           greetingTimer = setInterval(() => {
             nowHour.value = new Date().getHours();
           }, 30000);
+          idleIntervalTimer = setInterval(checkIdleTimeout, 1000);
+          ACTIVITY_EVENTS.forEach(ev => window.addEventListener(ev, onDomActivity, { passive: true }));
+          document.addEventListener('visibilitychange', onVisibilityOrFocus);
+          window.addEventListener('focus', onVisibilityOrFocus);
+          window.addEventListener('storage', onStorageSync);
+        });
+
+        onUnmounted(() => {
+          if (greetingTimer) clearInterval(greetingTimer);
+          if (idleIntervalTimer) clearInterval(idleIntervalTimer);
+          ACTIVITY_EVENTS.forEach(ev => window.removeEventListener(ev, onDomActivity));
+          document.removeEventListener('visibilitychange', onVisibilityOrFocus);
+          window.removeEventListener('focus', onVisibilityOrFocus);
+          window.removeEventListener('storage', onStorageSync);
         });
 
         return {
@@ -15047,7 +15258,11 @@ window.CompProfile = {
           handleStopImpersonate,
           handleLogin,
           confirmLogout,
-          handleLogout
+          handleLogout,
+          idleWarningDialog,
+          idleCountdownSec,
+          idleTimeoutMinutes,
+          keepSessionAlive
         };
       }
     });
