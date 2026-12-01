@@ -2020,6 +2020,25 @@
         return { deleted: true };
       case 'getPengumumanList':
         needAuth();
+        (db.kegiatan || []).forEach(function (k) {
+          if (k.status === 'Dibatalkan') return;
+          if ((k.status === 'Selesai' || (k.tanggal && String(k.tanggal).substring(0, 10) < today)) && !k.pengumuman_id) {
+            const newId = mockId('INFO');
+            const gal = Array.isArray(k.galeri_foto) ? k.galeri_foto : [];
+            const first = gal[0] || null;
+            db.pengumuman.unshift({
+              id: newId, judul: k.judul, kategori: 'Kegiatan',
+              isi: 'Kegiatan ' + (k.kategori || 'RT') + ' "' + k.judul + '" telah terlaksana.\n\nTanggal : ' + k.tanggal + '\nLokasi : ' + (k.lokasi || '-') + '\n\n' + (k.deskripsi || ''),
+              prioritas: 'Normal', pinned: false,
+              lampiran_url: first ? first.url : '', lampiran_id: first ? first.id : '', lampiran_nama: first ? first.nama : '',
+              penulis: k.penanggung_jawab || 'Pengurus RT', tanggal_publish: today, status: 'Aktif',
+              galeri_foto: gal, sumber_kegiatan_id: k.id
+            });
+            k.status = 'Selesai';
+            k.pengumuman_id = newId;
+            saveMockDb(db);
+          }
+        });
         return db.pengumuman;
       case 'savePengumuman': {
         const u = needAuth(['admin', 'bendahara']);
@@ -2029,10 +2048,45 @@
           const i = db.pengumuman.findIndex(function (p) { return p.id === payload.id; });
           if (i >= 0) { Object.assign(db.pengumuman[i], payload, { lampiran_url: lampiranUrl, lampiran_nama: lampiranNama }); saveMockDb(db); return db.pengumuman[i]; }
         }
-        const obj = { id: mockId('INFO'), judul: payload.judul, kategori: payload.kategori || 'Umum', isi: payload.isi, prioritas: payload.prioritas || 'Normal', pinned: Boolean(payload.pinned), lampiran_url: lampiranUrl, lampiran_nama: lampiranNama, penulis: u.nama, tanggal_publish: today, status: 'Aktif' };
+        const obj = { id: mockId('INFO'), judul: payload.judul, kategori: payload.kategori || 'Umum', isi: payload.isi, prioritas: payload.prioritas || 'Normal', pinned: Boolean(payload.pinned), lampiran_url: lampiranUrl, lampiran_nama: lampiranNama, penulis: u.nama, tanggal_publish: today, status: 'Aktif', galeri_foto: [], sumber_kegiatan_id: '' };
         db.pengumuman.unshift(obj);
         saveMockDb(db);
         return obj;
+      }
+      case 'addGaleriFoto': {
+        needAuth(['admin', 'bendahara']);
+        const photo = { id: mockId('FOTO'), url: payload.filePayload.base64Data, preview_url: payload.filePayload.base64Data, nama: payload.filePayload.fileName || 'foto.jpg', caption: payload.caption || '', uploaded_at: now };
+        const isKeg = payload.target_type === 'kegiatan';
+        const target = isKeg
+          ? db.kegiatan.find(function (x) { return x.id === payload.target_id; })
+          : db.pengumuman.find(function (x) { return x.id === payload.target_id; });
+        if (!target) throw new Error('Target tidak ditemukan.');
+        target.galeri_foto = (target.galeri_foto || []).concat([photo]);
+        if (!isKeg && !target.lampiran_url) { target.lampiran_url = photo.url; target.lampiran_nama = photo.nama; }
+        const other = isKeg
+          ? db.pengumuman.find(function (p) { return p.id === target.pengumuman_id || p.sumber_kegiatan_id === target.id; })
+          : db.kegiatan.find(function (k) { return k.id === target.sumber_kegiatan_id; });
+        if (other) {
+          other.galeri_foto = target.galeri_foto.slice();
+          if (isKeg && !other.lampiran_url) { other.lampiran_url = photo.url; other.lampiran_nama = photo.nama; }
+        }
+        saveMockDb(db);
+        return { success: true, photo: photo, galeri_foto: target.galeri_foto };
+      }
+      case 'removeGaleriFoto': {
+        needAuth(['admin', 'bendahara']);
+        const isKeg = payload.target_type === 'kegiatan';
+        const target = isKeg
+          ? db.kegiatan.find(function (x) { return x.id === payload.target_id; })
+          : db.pengumuman.find(function (x) { return x.id === payload.target_id; });
+        if (!target) throw new Error('Target tidak ditemukan.');
+        target.galeri_foto = (target.galeri_foto || []).filter(function (f) { return f.id !== payload.photo_id && f.url !== payload.photo_url; });
+        const other = isKeg
+          ? db.pengumuman.find(function (p) { return p.id === target.pengumuman_id || p.sumber_kegiatan_id === target.id; })
+          : db.kegiatan.find(function (k) { return k.id === target.sumber_kegiatan_id; });
+        if (other) other.galeri_foto = target.galeri_foto.slice();
+        saveMockDb(db);
+        return { success: true, galeri_foto: target.galeri_foto };
       }
       case 'deletePengumuman':
         needAuth(['admin']);
@@ -2044,14 +2098,30 @@
         return db.kegiatan;
       case 'saveKegiatan': {
         needAuth(['admin']);
+        let saved;
         if (payload.id) {
           const i = db.kegiatan.findIndex(function (k) { return k.id === payload.id; });
-          if (i >= 0) { Object.assign(db.kegiatan[i], payload, { kuota: Number(payload.kuota || 0) }); saveMockDb(db); return db.kegiatan[i]; }
+          if (i >= 0) { Object.assign(db.kegiatan[i], payload, { kuota: Number(payload.kuota || 0) }); saved = db.kegiatan[i]; }
         }
-        const obj = Object.assign({}, payload, { id: mockId('KEG'), kuota: Number(payload.kuota || 0), peserta: [], created_at: now });
-        db.kegiatan.unshift(obj);
+        if (!saved) {
+          saved = Object.assign({}, payload, { id: mockId('KEG'), kuota: Number(payload.kuota || 0), peserta: [], galeri_foto: [], pengumuman_id: '', created_at: now });
+          db.kegiatan.unshift(saved);
+        }
+        if (saved.status !== 'Dibatalkan' && (saved.status === 'Selesai' || (saved.tanggal && String(saved.tanggal).substring(0, 10) < today)) && !saved.pengumuman_id) {
+          const newId = mockId('INFO');
+          db.pengumuman.unshift({
+            id: newId, judul: saved.judul, kategori: 'Kegiatan',
+            isi: 'Kegiatan ' + (saved.kategori || 'RT') + ' "' + saved.judul + '" telah terlaksana.\n\nTanggal : ' + saved.tanggal + '\nLokasi : ' + (saved.lokasi || '-') + '\n\n' + (saved.deskripsi || ''),
+            prioritas: 'Normal', pinned: false, lampiran_url: '', lampiran_id: '', lampiran_nama: '',
+            penulis: saved.penanggung_jawab || 'Pengurus RT', tanggal_publish: today, status: 'Aktif',
+            galeri_foto: saved.galeri_foto || [], sumber_kegiatan_id: saved.id
+          });
+          saved.status = 'Selesai';
+          saved.pengumuman_id = newId;
+          saved.auto_moved_to_info = true;
+        }
         saveMockDb(db);
-        return obj;
+        return saved;
       }
       case 'toggleRsvpKegiatan': {
         const u = needAuth();
@@ -4997,7 +5067,7 @@ window.CompInfo = {
       <div class="row items-center justify-between q-mb-md q-col-gutter-sm">
         <div class="col-12 col-sm">
           <div class="text-subtitle1 text-sm-h6 text-weight-bold text-grey-9">Informasi &amp; Pengumuman RT</div>
-          <div class="text-caption text-grey-6">Klik pengumuman untuk membaca detail lengkap &amp; melihat lampiran foto/dokumen</div>
+          <div class="text-caption text-grey-6">Klik pengumuman untuk membaca detail lengkap, melihat galeri foto kegiatan &amp; dokumen lampiran</div>
         </div>
         <div v-if="canManage" class="col-12 col-sm-auto">
           <q-btn unelevated no-caps color="teal-8" icon="campaign" label="Buat Pengumuman" :class="$q.screen.lt.sm ? 'full-width' : ''" @click="openForm()" />
@@ -5030,7 +5100,7 @@ window.CompInfo = {
               </q-input>
             </div>
             <div class="col-12 col-sm-4 col-md-3">
-              <q-select v-model="filterKategori" :options="['Semua', 'Umum', 'Keamanan', 'Kebersihan', 'Keuangan', 'Darurat']" outlined dense bg-color="white" label="Kategori" />
+              <q-select v-model="filterKategori" :options="['Semua', 'Umum', 'Kegiatan', 'Keamanan', 'Kebersihan', 'Keuangan', 'Darurat']" outlined dense bg-color="white" label="Kategori" />
             </div>
             <div v-if="activeTab === 'aktif' && unreadNewCount > 0" class="col-12 col-sm-auto">
               <q-btn flat dense no-caps size="sm" color="teal-8" icon="done_all" label="Tandai Semua Dibaca" @click="markAllAsRead" />
@@ -5061,6 +5131,9 @@ window.CompInfo = {
                   <q-badge v-if="isNewBadgeVisible(item)" color="deep-orange-7" class="text-weight-bold">
                     <q-icon name="fiber_new" size="14px" class="q-mr-xs" />BARU
                   </q-badge>
+                  <q-badge v-if="item.sumber_kegiatan_id" color="indigo-7">
+                    <q-icon name="event_available" size="12px" class="q-mr-xs" />Dokumentasi Kegiatan
+                  </q-badge>
                   <q-badge v-if="isArchivedItem(item)" color="blue-grey-6">
                     <q-icon name="inventory_2" size="12px" class="q-mr-xs" />{{ item.status === 'Arsip' ? 'Arsip' : 'Arsip Otomatis' }}
                   </q-badge>
@@ -5089,18 +5162,33 @@ window.CompInfo = {
                     style="white-space: pre-line; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; line-height: 1.5;"
                   >{{ item.isi }}</div>
                 </div>
-                <div v-if="isImageLampiran(item)" class="col-auto">
+                <div v-if="getCardCoverUrl(item)" class="col-auto relative-position">
                   <img
-                    :src="getLampiranPreviewUrl(item)"
-                    alt="Lampiran foto"
-                    style="width: 74px; height: 74px; object-fit: cover; border-radius: 8px; border: 1px solid #e2e8f0; background: #f8fafc;"
+                    :src="getCardCoverUrl(item)"
+                    alt="Foto pengumuman"
+                    style="width: 76px; height: 76px; object-fit: cover; border-radius: 8px; border: 1px solid #e2e8f0; background: #f8fafc;"
                   />
+                  <q-badge
+                    v-if="(item.galeri_foto || []).length > 1"
+                    color="indigo-9"
+                    style="position: absolute; right: 4px; bottom: 4px; font-size: 10px;"
+                  >
+                    +{{ item.galeri_foto.length - 1 }}
+                  </q-badge>
                 </div>
               </div>
 
-              <div v-if="item.lampiran_url" class="q-mt-sm row items-center q-gutter-xs text-caption text-teal-9">
+              <div v-if="(item.galeri_foto || []).length" class="q-mt-sm row items-center q-gutter-xs text-caption text-indigo-9 text-weight-medium">
+                <q-icon name="photo_library" size="15px" />
+                <span>{{ item.galeri_foto.length }} foto dokumentasi kegiatan (klik untuk lihat galeri)</span>
+              </div>
+              <div v-else-if="item.lampiran_url" class="q-mt-sm row items-center q-gutter-xs text-caption text-teal-9">
                 <q-icon :name="isImageLampiran(item) ? 'image' : 'attach_file'" size="15px" />
                 <span class="ellipsis">{{ item.lampiran_nama || 'Lampiran tersedia (klik untuk lihat)' }}</span>
+              </div>
+              <div v-else-if="item.sumber_kegiatan_id && canManage" class="q-mt-sm row items-center q-gutter-xs text-caption text-amber-10">
+                <q-icon name="add_a_photo" size="15px" />
+                <span>Belum ada foto dokumentasi — klik untuk menambahkan foto kegiatan</span>
               </div>
             </q-card-section>
 
@@ -5113,6 +5201,9 @@ window.CompInfo = {
               <div class="row items-center q-gutter-xs no-wrap">
                 <q-btn flat dense no-caps size="sm" color="teal-8" label="Baca" icon-right="chevron_right" @click.stop="openReadDialog(item)" />
                 <template v-if="canManage">
+                  <q-btn flat dense round size="sm" icon="add_a_photo" color="teal-9" @click.stop="openReadDialog(item)">
+                    <q-tooltip>Tambah / Kelola Foto Kegiatan</q-tooltip>
+                  </q-btn>
                   <q-btn
                     v-if="!isManuallyArchived(item)"
                     flat dense round size="sm" icon="archive" color="blue-grey-7"
@@ -5149,13 +5240,14 @@ window.CompInfo = {
         </div>
       </div>
 
-      <!-- Dialog Baca Detail Pengumuman Lengkap (Untuk Warga & Pengurus) -->
+      <!-- Dialog Baca Detail Pengumuman Lengkap + Galeri Foto Kegiatan -->
       <q-dialog v-model="readDialog" :maximized="$q.screen.lt.sm" transition-show="slide-up" transition-hide="slide-down">
-        <q-card style="width: 680px; max-width: 96vw;">
+        <q-card style="width: 720px; max-width: 96vw;">
           <q-card-section :class="readerHeaderClass(readItem)" class="text-white row items-start justify-between no-wrap q-gutter-sm">
             <div class="col">
               <div class="row wrap items-center q-gutter-xs q-mb-xs">
                 <q-badge v-if="isRecentInfo(readItem) && !isArchivedItem(readItem)" color="deep-orange-7">BARU</q-badge>
+                <q-badge v-if="readItem.sumber_kegiatan_id" color="indigo-9">Dokumentasi Kegiatan</q-badge>
                 <q-badge v-if="isArchivedItem(readItem)" color="blue-grey-9">ARSIP</q-badge>
                 <q-badge v-if="isPinned(readItem)" color="teal-10">Disematkan</q-badge>
                 <q-badge color="white" text-color="grey-9">{{ readItem.kategori || 'Umum' }}</q-badge>
@@ -5169,14 +5261,85 @@ window.CompInfo = {
             <q-btn flat round dense icon="close" v-close-popup />
           </q-card-section>
 
-          <q-card-section class="scroll" :style="$q.screen.lt.sm ? 'max-height: calc(100vh - 155px);' : 'max-height: 70vh;'">
+          <q-card-section class="scroll" :style="$q.screen.lt.sm ? 'max-height: calc(100vh - 155px);' : 'max-height: 72vh;'">
             <!-- Isi Lengkap Pengumuman -->
             <div class="text-body1 text-grey-9 q-mb-md" style="white-space: pre-line; line-height: 1.75; word-break: break-word;">
               {{ readItem.isi }}
             </div>
 
-            <!-- Lampiran Gambar / PDF -->
-            <div v-if="readItem.lampiran_url" class="q-pa-sm rounded-borders bg-grey-1" style="border: 1px solid #e2e8f0;">
+            <!-- Galeri Multi-Foto Dokumentasi Kegiatan -->
+            <div
+              v-if="(readItem.galeri_foto || []).length || canManage"
+              class="q-pa-sm rounded-borders q-mb-md"
+              style="background: #f8fafc; border: 1px solid #cbd5e1;"
+            >
+              <div class="row items-center justify-between q-gutter-xs q-mb-sm">
+                <div class="text-caption text-weight-bold text-indigo-9 row items-center q-gutter-xs">
+                  <q-icon name="photo_library" size="16px" />
+                  <span>Galeri Foto Kegiatan ({{ (readItem.galeri_foto || []).length }})</span>
+                </div>
+                <div v-if="canManage" class="row items-center q-gutter-xs">
+                  <input
+                    ref="infoCameraRef"
+                    type="file"
+                    accept="image/*"
+                    capture="environment"
+                    style="display:none;"
+                    @change="onPickInfoGaleriFiles"
+                  />
+                  <input
+                    ref="infoMultiRef"
+                    type="file"
+                    accept="image/*"
+                    multiple
+                    style="display:none;"
+                    @change="onPickInfoGaleriFiles"
+                  />
+                  <q-btn
+                    unelevated dense no-caps size="sm" color="teal-8" icon="photo_camera" label="Kamera"
+                    class="q-px-sm" :disable="uploadingGaleri" @click="triggerInfoCamera"
+                  />
+                  <q-btn
+                    outline dense no-caps size="sm" color="teal-9" icon="add_photo_alternate" label="Tambah Foto"
+                    class="q-px-sm bg-white" :disable="uploadingGaleri" @click="triggerInfoMulti"
+                  />
+                </div>
+              </div>
+
+              <div v-if="uploadingGaleri" class="q-mb-sm row items-center q-gutter-sm text-caption text-teal-9 bg-teal-1 q-pa-xs q-px-sm rounded-borders">
+                <q-spinner color="teal-8" size="16px" />
+                <span>{{ uploadGaleriProgressText }}</span>
+              </div>
+
+              <div v-if="(readItem.galeri_foto || []).length" class="row q-col-gutter-sm">
+                <div v-for="(foto, idx) in readItem.galeri_foto" :key="foto.id || idx" class="col-6 col-sm-4">
+                  <div class="rounded-borders overflow-hidden relative-position bg-white" style="border: 1px solid #cbd5e1;">
+                    <img
+                      :src="getPhotoPreviewUrl(foto)"
+                      :alt="foto.nama || 'Foto kegiatan'"
+                      class="cursor-pointer block full-width"
+                      style="height: 145px; object-fit: cover;"
+                      @click="openPhotoLightbox(foto)"
+                    />
+                    <q-btn
+                      v-if="canManage"
+                      round dense size="xs" color="negative" icon="delete"
+                      style="position: absolute; top: 6px; right: 6px;"
+                      :loading="removingPhotoId === (foto.id || foto.url)"
+                      @click.stop="removeInfoGaleriPhoto(foto)"
+                    >
+                      <q-tooltip>Hapus Foto</q-tooltip>
+                    </q-btn>
+                  </div>
+                </div>
+              </div>
+              <div v-else-if="canManage" class="text-caption text-grey-6 q-py-xs">
+                Belum ada foto dokumentasi. Klik <strong>Kamera</strong> atau <strong>Tambah Foto</strong> untuk mengunggah beberapa foto kegiatan sekaligus (otomatis dikompres &lt; 1 MB).
+              </div>
+            </div>
+
+            <!-- Lampiran Tunggal (PDF atau Gambar Non-Galeri) -->
+            <div v-if="shouldShowSingleLampiran(readItem)" class="q-pa-sm rounded-borders bg-grey-1" style="border: 1px solid #e2e8f0;">
               <div class="row items-center justify-between q-mb-sm">
                 <div class="text-caption text-weight-bold text-teal-9 row items-center q-gutter-xs">
                   <q-icon :name="isImageLampiran(readItem) ? 'image' : 'picture_as_pdf'" size="16px" />
@@ -5226,6 +5389,31 @@ window.CompInfo = {
         </q-card>
       </q-dialog>
 
+      <!-- Lightbox Preview Foto Ukuran Besar -->
+      <q-dialog v-model="lightboxDialog">
+        <q-card style="width: 780px; max-width: 96vw;">
+          <q-bar class="bg-grey-10 text-white">
+            <div class="text-caption ellipsis">{{ lightboxPhoto.nama || 'Foto Dokumentasi Kegiatan' }}</div>
+            <q-space />
+            <q-btn
+              v-if="lightboxPhoto.url"
+              flat dense size="sm" icon="open_in_new"
+              type="a" :href="lightboxPhoto.url" target="_blank"
+            >
+              <q-tooltip>Buka Asli di Google Drive</q-tooltip>
+            </q-btn>
+            <q-btn flat dense icon="close" v-close-popup />
+          </q-bar>
+          <q-card-section class="bg-grey-10 text-center q-pa-sm">
+            <img
+              :src="getPhotoPreviewUrl(lightboxPhoto)"
+              alt="Foto dokumentasi"
+              style="max-width: 100%; max-height: 78vh; object-fit: contain; border-radius: 6px;"
+            />
+          </q-card-section>
+        </q-card>
+      </q-dialog>
+
       <!-- Dialog Tambah/Edit Pengumuman -->
       <q-dialog v-model="dialog" persistent>
         <q-card style="width: 560px; max-width: 95vw;">
@@ -5237,7 +5425,7 @@ window.CompInfo = {
             <q-form @submit.prevent="submitForm" class="q-gutter-sm">
               <q-input v-model="form.judul" outlined dense label="Judul Pengumuman *" :rules="[v=>!!v||'Wajib diisi']" />
               <div class="row q-col-gutter-sm">
-                <div class="col-6"><q-select v-model="form.kategori" :options="['Umum', 'Keamanan', 'Kebersihan', 'Keuangan', 'Darurat']" outlined dense label="Kategori" /></div>
+                <div class="col-6"><q-select v-model="form.kategori" :options="['Umum', 'Kegiatan', 'Keamanan', 'Kebersihan', 'Keuangan', 'Darurat']" outlined dense label="Kategori" /></div>
                 <div class="col-6"><q-select v-model="form.prioritas" :options="['Normal', 'Penting', 'Mendesak']" outlined dense label="Prioritas" /></div>
               </div>
               <q-input v-model="form.isi" type="textarea" rows="5" outlined dense label="Isi Pengumuman *" :rules="[v=>!!v||'Wajib diisi']" />
@@ -5280,6 +5468,13 @@ window.CompInfo = {
     const readDialog = ref(false);
     const readItem = ref({});
     const uploadFile = ref(null);
+    const infoCameraRef = ref(null);
+    const infoMultiRef = ref(null);
+    const uploadingGaleri = ref(false);
+    const uploadGaleriProgressText = ref('');
+    const removingPhotoId = ref('');
+    const lightboxDialog = ref(false);
+    const lightboxPhoto = ref({});
     const form = reactive({ id: '', judul: '', kategori: 'Umum', prioritas: 'Normal', isi: '', pinned: false, status: 'Aktif', lampiran_url: '', lampiran_id: '', lampiran_nama: '' });
 
     const MONTH_NAMES_FULL = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
@@ -5367,6 +5562,7 @@ window.CompInfo = {
     function cardAccentStyle(item) {
       if (isArchivedItem(item)) return 'border-left: 4px solid #94a3b8; opacity: 0.94;';
       if (isNewBadgeVisible(item)) return 'border-left: 4px solid #ea580c; background: linear-gradient(180deg, #fff7ed 0%, #ffffff 42%);';
+      if (item && item.sumber_kegiatan_id) return 'border-left: 4px solid #4338ca;';
       if (isPinned(item)) return 'border-left: 4px solid #0f766e;';
       return 'border-left: 4px solid #cbd5e1;';
     }
@@ -5416,10 +5612,40 @@ window.CompInfo = {
       return url;
     }
 
+    function getPhotoPreviewUrl(foto) {
+      if (!foto) return '';
+      const raw = String(foto.preview_url || foto.url || '');
+      if (!raw) return '';
+      if (raw.startsWith('data:image/') || raw.indexOf('drive.google.com/thumbnail') !== -1) return raw;
+      const fid = foto.id && String(foto.id).indexOf('FOTO-') !== 0 ? String(foto.id) : extractDriveId(raw);
+      if (fid) return 'https://drive.google.com/thumbnail?id=' + fid + '&sz=w1200';
+      return raw;
+    }
+
+    function getCardCoverUrl(item) {
+      if (!item) return '';
+      if (Array.isArray(item.galeri_foto) && item.galeri_foto.length > 0) {
+        return getPhotoPreviewUrl(item.galeri_foto[0]);
+      }
+      if (isImageLampiran(item)) {
+        return getLampiranPreviewUrl(item);
+      }
+      return '';
+    }
+
+    function shouldShowSingleLampiran(item) {
+      if (!item || !item.lampiran_url) return false;
+      const gal = Array.isArray(item.galeri_foto) ? item.galeri_foto : [];
+      if (!gal.length) return true;
+      // Sembunyikan jika lampiran tunggal sama dengan salah satu foto di galeri agar tidak tampil ganda
+      return !gal.some(f => (item.lampiran_id && String(f.id) === String(item.lampiran_id)) || String(f.url) === String(item.lampiran_url));
+    }
+
     function readerHeaderClass(item) {
       if (isArchivedItem(item)) return 'bg-blue-grey-7';
       if (item && item.prioritas === 'Mendesak') return 'bg-red-7';
       if (item && item.prioritas === 'Penting') return 'bg-amber-9';
+      if (item && item.sumber_kegiatan_id) return 'bg-indigo-8';
       return 'bg-teal-8';
     }
 
@@ -5447,6 +5673,10 @@ window.CompInfo = {
       loading.value = true;
       try {
         list.value = await SiwargaAPI.call('getPengumumanList') || [];
+        if (readDialog.value && readItem.value && readItem.value.id) {
+          const fresh = list.value.find(x => String(x.id) === String(readItem.value.id));
+          if (fresh) readItem.value = fresh;
+        }
       } catch (err) {
         $q.notify({ type: 'negative', message: err.message });
       } finally {
@@ -5458,6 +5688,93 @@ window.CompInfo = {
       readItem.value = item || {};
       markItemAsRead(item);
       readDialog.value = true;
+    }
+
+    function triggerInfoCamera() {
+      if (infoCameraRef.value) {
+        infoCameraRef.value.value = '';
+        infoCameraRef.value.click();
+      }
+    }
+
+    function triggerInfoMulti() {
+      if (infoMultiRef.value) {
+        infoMultiRef.value.value = '';
+        infoMultiRef.value.click();
+      }
+    }
+
+    async function onPickInfoGaleriFiles(evt) {
+      const files = evt && evt.target && evt.target.files ? Array.from(evt.target.files) : [];
+      if (!files.length || !readItem.value || !readItem.value.id) return;
+      const maxBatch = Math.min(files.length, 10);
+      if (files.length > 10) {
+        $q.notify({ type: 'warning', message: 'Maksimal 10 foto per unggahan. 10 foto pertama akan diproses.' });
+      }
+      uploadingGaleri.value = true;
+      let successCount = 0;
+      try {
+        for (let i = 0; i < maxBatch; i++) {
+          const f = files[i];
+          uploadGaleriProgressText.value = 'Mengompres & mengunggah foto ' + (i + 1) + ' dari ' + maxBatch + '...';
+          const payloadFile = await SiwargaAPI.readFileAsPayload(f, { maxBytes: 950 * 1024, maxDim: 1600 });
+          const res = await SiwargaAPI.call('addGaleriFoto', {
+            target_type: 'pengumuman',
+            target_id: readItem.value.id,
+            filePayload: payloadFile
+          });
+          if (res && Array.isArray(res.galeri_foto)) {
+            readItem.value.galeri_foto = res.galeri_foto;
+          }
+          successCount++;
+        }
+        $q.notify({ type: 'positive', message: successCount + ' foto dokumentasi berhasil ditambahkan!' });
+        await loadData();
+      } catch (err) {
+        $q.notify({
+          type: 'negative',
+          message: (successCount > 0 ? (successCount + ' foto tersimpan, namun berhenti karena: ') : '') + (err.message || 'Gagal mengunggah foto.')
+        });
+        await loadData();
+      } finally {
+        uploadingGaleri.value = false;
+        uploadGaleriProgressText.value = '';
+      }
+    }
+
+    function removeInfoGaleriPhoto(foto) {
+      if (!foto || !readItem.value || !readItem.value.id) return;
+      $q.dialog({
+        title: 'Hapus Foto Dokumentasi?',
+        message: 'Foto "' + (foto.nama || 'Dokumentasi') + '" akan dihapus dari galeri.',
+        cancel: { label: 'Batal', flat: true },
+        ok: { label: 'Hapus', color: 'negative', unelevated: true }
+      }).onOk(async () => {
+        const key = foto.id || foto.url;
+        removingPhotoId.value = key;
+        try {
+          const res = await SiwargaAPI.call('removeGaleriFoto', {
+            target_type: 'pengumuman',
+            target_id: readItem.value.id,
+            photo_id: foto.id || '',
+            photo_url: foto.url || ''
+          });
+          if (res && Array.isArray(res.galeri_foto)) {
+            readItem.value.galeri_foto = res.galeri_foto;
+          }
+          $q.notify({ type: 'info', message: 'Foto dokumentasi dihapus.' });
+          loadData();
+        } catch (err) {
+          $q.notify({ type: 'negative', message: err.message });
+        } finally {
+          removingPhotoId.value = '';
+        }
+      });
+    }
+
+    function openPhotoLightbox(foto) {
+      lightboxPhoto.value = foto || {};
+      lightboxDialog.value = true;
     }
 
     function openForm(item) {
@@ -5529,9 +5846,12 @@ window.CompInfo = {
       isAdmin, canManage, loading, saving, activeTab, search, filterKategori,
       activeNewsList, archivedNewsList, unreadNewCount, filteredList,
       dialog, readDialog, readItem, form, uploadFile,
+      infoCameraRef, infoMultiRef, uploadingGaleri, uploadGaleriProgressText, removingPhotoId,
+      lightboxDialog, lightboxPhoto,
       priorityColor, isPinned, isRecentInfo, isManuallyArchived, isArchivedItem, isUnreadNews, isReadByMe, isNewBadgeVisible,
-      cardAccentStyle, readerHeaderClass, isImageLampiran, getLampiranPreviewUrl,
+      cardAccentStyle, readerHeaderClass, isImageLampiran, getLampiranPreviewUrl, getPhotoPreviewUrl, getCardCoverUrl, shouldShowSingleLampiran,
       formatDateLongID, formatRelativeAge, openReadDialog, markAllAsRead, toggleArchiveItem,
+      triggerInfoCamera, triggerInfoMulti, onPickInfoGaleriFiles, removeInfoGaleriPhoto, openPhotoLightbox,
       openForm, submitForm, deleteItem,
       formatDateID: SiwargaAPI.formatDateID
     };
@@ -5542,36 +5862,76 @@ window.CompInfo = {
   <script>
 window.CompKegiatan = {
   props: ['user'],
+  emits: ['navigate'],
   template: `
     <div>
-      <div class="row items-center justify-between q-mb-md q-gutter-sm">
-        <div>
-          <div class="text-h6 text-weight-bold text-grey-9">Kegiatan &amp; Pengaduan Warga</div>
+      <div class="row items-center justify-between q-mb-md q-col-gutter-sm">
+        <div class="col-12 col-sm">
+          <div class="text-subtitle1 text-sm-h6 text-weight-bold text-grey-9">Kegiatan &amp; Pengaduan Warga</div>
           <div class="text-caption text-grey-6">Agenda kegiatan lingkungan RT (RSVP kehadiran) dan kanal pengaduan aspirasi warga</div>
         </div>
-        <div class="row q-gutter-sm">
-          <q-btn v-if="isAdmin" unelevated color="teal-8" icon="event_available" label="Buat Kegiatan" @click="openKegDialog()" />
-          <q-btn unelevated color="deep-orange-7" icon="report_problem" label="Kirim Pengaduan" @click="openAduDialog()" />
+        <div class="col-12 col-sm-auto row q-gutter-sm">
+          <q-btn v-if="isAdmin" unelevated no-caps color="teal-8" icon="event_available" label="Buat Kegiatan" @click="openKegDialog()" />
+          <q-btn unelevated no-caps color="deep-orange-7" icon="report_problem" label="Kirim Pengaduan" @click="openAduDialog()" />
         </div>
       </div>
 
       <q-card flat class="surface-card">
         <q-tabs v-model="tab" dense align="left" active-color="teal-8" indicator-color="teal-8" class="text-grey-7 q-px-md q-pt-sm">
-          <q-tab name="kegiatan" icon="event" :label="'Agenda Kegiatan (' + kegiatanList.length + ')'" />
-          <q-tab name="pengaduan" icon="forum" :label="'Pengaduan & Aspirasi (' + pengaduanList.length + ')'" />
+          <q-tab name="kegiatan" icon="event" no-caps :label="'Agenda Kegiatan (' + upcomingKegiatanList.length + ')'" />
+          <q-tab name="pengaduan" icon="forum" no-caps :label="'Pengaduan & Aspirasi (' + pengaduanList.length + ')'" />
         </q-tabs>
         <q-separator />
 
         <q-tab-panels v-model="tab" animated>
           <!-- TAB AGENDA KEGIATAN -->
           <q-tab-panel name="kegiatan" class="q-pa-md">
+            <!-- Sub-Filter Agenda Aktif vs Terlaksana (Pindah Otomatis ke Pengumuman) -->
+            <div class="row items-center justify-between q-col-gutter-sm q-mb-md">
+              <div class="col-12 col-sm-auto row q-gutter-xs">
+                <q-btn
+                  :unelevated="kegView === 'upcoming'"
+                  :outline="kegView !== 'upcoming'"
+                  dense no-caps
+                  color="teal-8"
+                  icon="upcoming"
+                  class="q-px-sm"
+                  :label="'Agenda Akan Datang (' + upcomingKegiatanList.length + ')'"
+                  @click="kegView = 'upcoming'"
+                />
+                <q-btn
+                  :unelevated="kegView === 'completed'"
+                  :outline="kegView !== 'completed'"
+                  dense no-caps
+                  color="indigo-8"
+                  icon="task_alt"
+                  class="q-px-sm"
+                  :label="'Terlaksana / Pindah ke Info (' + completedKegiatanList.length + ')'"
+                  @click="kegView = 'completed'"
+                />
+              </div>
+              <div v-if="completedKegiatanList.length > 0 && kegView === 'upcoming'" class="col-12 col-sm-auto">
+                <q-btn flat dense no-caps size="sm" color="indigo-8" icon="campaign" label="Buka Dokumentasi di Pengumuman" @click="$emit('navigate', 'info')" />
+              </div>
+            </div>
+
+            <div v-if="kegView === 'completed'" class="q-mb-md q-pa-sm rounded-borders bg-indigo-1 text-indigo-10 text-caption">
+              <q-icon name="auto_awesome" size="15px" class="q-mr-xs" />
+              Agenda yang <strong>sudah terlaksana</strong> atau <strong>melewati tanggal agenda</strong> otomatis dipindahkan ke menu <strong>Informasi &amp; Pengumuman RT</strong>. Pengurus dapat mengunggah foto-foto dokumentasi kegiatan di sini maupun langsung di menu Pengumuman.
+            </div>
+
             <div class="row q-col-gutter-md">
-              <div v-for="k in kegiatanList" :key="k.id" class="col-12 col-md-6">
+              <div v-for="k in displayedKegiatanList" :key="k.id" class="col-12 col-md-6">
                 <q-card flat bordered class="full-height column justify-between" style="border-radius:12px;">
                   <q-card-section>
-                    <div class="row items-center justify-between q-mb-xs">
-                      <q-chip dense size="sm" color="teal-1" text-color="teal-9">{{ k.kategori }}</q-chip>
-                      <q-badge :color="k.status === 'Selesai' ? 'grey-6' : (k.status === 'Dibatalkan' ? 'negative' : 'positive')">{{ k.status }}</q-badge>
+                    <div class="row items-center justify-between q-mb-xs q-gutter-xs">
+                      <div class="row items-center q-gutter-xs">
+                        <q-chip dense size="sm" color="teal-1" text-color="teal-9" class="q-ma-none">{{ k.kategori }}</q-chip>
+                        <q-badge v-if="k.pengumuman_id" color="indigo-7">
+                          <q-icon name="campaign" size="12px" class="q-mr-xs" />Tampil di Pengumuman
+                        </q-badge>
+                      </div>
+                      <q-badge :color="k.status === 'Selesai' ? 'indigo-8' : (k.status === 'Dibatalkan' ? 'negative' : 'positive')">{{ k.status }}</q-badge>
                     </div>
                     <div class="text-subtitle1 text-weight-bold text-grey-9">{{ k.judul }}</div>
                     <div class="text-caption text-teal-9 q-mt-xs">
@@ -5580,8 +5940,35 @@ window.CompKegiatan = {
                     <div class="text-caption text-grey-7">
                       <q-icon name="place" size="14px" /> {{ k.lokasi || '-' }} · PJ: {{ k.penanggung_jawab || '-' }}
                     </div>
-                    <div class="text-body2 text-grey-8 q-mt-sm">{{ k.deskripsi }}</div>
-                    <div class="q-mt-sm">
+                    <div class="text-body2 text-grey-8 q-mt-sm" style="white-space: pre-line;">{{ k.deskripsi }}</div>
+
+                    <!-- Preview Thumbnail Foto Dokumentasi Kegiatan -->
+                    <div v-if="(k.galeri_foto || []).length" class="q-mt-sm">
+                      <div class="text-caption text-weight-bold text-indigo-9 q-mb-xs">
+                        <q-icon name="photo_library" size="14px" class="q-mr-xs" />Dokumentasi Foto ({{ k.galeri_foto.length }})
+                      </div>
+                      <div class="row q-gutter-xs">
+                        <img
+                          v-for="(foto, fIdx) in k.galeri_foto.slice(0, 4)"
+                          :key="foto.id || fIdx"
+                          :src="getPhotoPreviewUrl(foto)"
+                          :alt="foto.nama || 'Foto kegiatan'"
+                          class="cursor-pointer"
+                          style="width: 62px; height: 62px; object-fit: cover; border-radius: 8px; border: 1px solid #cbd5e1;"
+                          @click="openPhotoLightbox(foto)"
+                        />
+                        <div
+                          v-if="k.galeri_foto.length > 4"
+                          class="row items-center justify-center cursor-pointer text-caption text-weight-bold text-indigo-9 bg-indigo-1"
+                          style="width: 62px; height: 62px; border-radius: 8px; border: 1px solid #c7d2fe;"
+                          @click="openGaleriDialog(k)"
+                        >
+                          +{{ k.galeri_foto.length - 4 }}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div class="q-mt-sm row items-center q-gutter-xs">
                       <q-chip
                         clickable
                         dense
@@ -5589,35 +5976,93 @@ window.CompKegiatan = {
                         icon="how_to_reg"
                         color="indigo-1"
                         text-color="indigo-9"
+                        class="q-ma-none"
                         @click="openPesertaDialog(k)"
                       >
                         {{ (k.peserta || []).length }}{{ k.kuota ? ' / ' + k.kuota : '' }} warga hadir
                         <q-icon name="visibility" size="13px" class="q-ml-xs" />
                         <q-tooltip>Klik untuk melihat daftar peserta yang konfirmasi hadir</q-tooltip>
                       </q-chip>
+                      <q-chip
+                        v-if="isCompletedItem(k)"
+                        clickable
+                        dense
+                        size="sm"
+                        icon="photo_library"
+                        :color="(k.galeri_foto || []).length ? 'teal-1' : 'amber-1'"
+                        :text-color="(k.galeri_foto || []).length ? 'teal-9' : 'amber-10'"
+                        class="q-ma-none"
+                        @click="openGaleriDialog(k)"
+                      >
+                        {{ (k.galeri_foto || []).length ? ((k.galeri_foto || []).length + ' Foto Dokumentasi') : 'Belum ada foto' }}
+                      </q-chip>
                     </div>
                   </q-card-section>
                   <q-separator />
                   <q-card-actions class="justify-between q-px-md">
-                    <q-btn
-                      :unelevated="!hasJoined(k)"
-                      :outline="hasJoined(k)"
-                      dense
-                      size="sm"
-                      :color="hasJoined(k) ? 'grey-8' : 'teal-8'"
-                      :icon="hasJoined(k) ? 'check_circle' : 'person_add_alt'"
-                      :label="hasJoined(k) ? 'Terdaftar Hadir (Batal)' : 'Konfirmasi Hadir'"
-                      :loading="rsvpLoadingId === k.id"
-                      @click="toggleRsvp(k)"
-                    />
-                    <div v-if="isAdmin" class="q-gutter-xs">
-                      <q-btn flat dense size="sm" icon="edit" color="indigo-7" @click="openKegDialog(k)" />
-                      <q-btn flat dense size="sm" icon="delete" color="negative" @click="deleteKeg(k)" />
+                    <div class="row items-center q-gutter-xs">
+                      <q-btn
+                        v-if="!isCompletedItem(k) && k.status !== 'Dibatalkan'"
+                        :unelevated="!hasJoined(k)"
+                        :outline="hasJoined(k)"
+                        dense no-caps
+                        size="sm"
+                        :color="hasJoined(k) ? 'grey-8' : 'teal-8'"
+                        :icon="hasJoined(k) ? 'check_circle' : 'person_add_alt'"
+                        :label="hasJoined(k) ? 'Terdaftar Hadir (Batal)' : 'Konfirmasi Hadir'"
+                        :loading="rsvpLoadingId === k.id"
+                        @click="toggleRsvp(k)"
+                      />
+                      <template v-else>
+                        <q-btn
+                          v-if="canRespond"
+                          unelevated dense no-caps
+                          size="sm"
+                          color="teal-8"
+                          icon="add_a_photo"
+                          label="Upload Foto"
+                          class="q-px-sm"
+                          @click="openGaleriDialog(k)"
+                        />
+                        <q-btn
+                          v-if="k.pengumuman_id"
+                          outline dense no-caps
+                          size="sm"
+                          color="indigo-8"
+                          icon="campaign"
+                          label="Lihat di Pengumuman"
+                          class="q-px-sm"
+                          @click="$emit('navigate', 'info')"
+                        />
+                      </template>
+                    </div>
+                    <div v-if="isAdmin" class="row items-center q-gutter-xs no-wrap">
+                      <q-btn
+                        v-if="!isCompletedItem(k) && k.status !== 'Dibatalkan'"
+                        flat dense round size="sm" icon="task_alt" color="teal-8"
+                        @click="markKegiatanSelesai(k)"
+                      >
+                        <q-tooltip>Tandai Terlaksana &amp; Pindahkan ke Pengumuman</q-tooltip>
+                      </q-btn>
+                      <q-btn flat dense round size="sm" icon="photo_library" color="teal-9" @click="openGaleriDialog(k)">
+                        <q-tooltip>Kelola Foto Kegiatan</q-tooltip>
+                      </q-btn>
+                      <q-btn flat dense round size="sm" icon="edit" color="indigo-7" @click="openKegDialog(k)">
+                        <q-tooltip>Edit Agenda</q-tooltip>
+                      </q-btn>
+                      <q-btn flat dense round size="sm" icon="delete" color="negative" @click="deleteKeg(k)">
+                        <q-tooltip>Hapus Agenda</q-tooltip>
+                      </q-btn>
                     </div>
                   </q-card-actions>
                 </q-card>
               </div>
-              <div v-if="!kegiatanList.length" class="col-12 text-center text-grey-6 q-py-lg">Belum ada jadwal kegiatan RT.</div>
+              <div v-if="!displayedKegiatanList.length" class="col-12 text-center text-grey-6 q-py-lg">
+                <q-icon :name="kegView === 'completed' ? 'task_alt' : 'event_note'" size="40px" color="grey-4" />
+                <div class="q-mt-xs">
+                  {{ kegView === 'completed' ? 'Belum ada agenda yang sudah terlaksana.' : 'Belum ada jadwal kegiatan RT yang akan datang.' }}
+                </div>
+              </div>
             </div>
           </q-tab-panel>
 
@@ -5661,6 +6106,137 @@ window.CompKegiatan = {
           </q-tab-panel>
         </q-tab-panels>
       </q-card>
+
+      <!-- Dialog Galeri & Upload Multi-Foto Dokumentasi Kegiatan -->
+      <q-dialog v-model="galeriDialog" :maximized="$q.screen.lt.sm">
+        <q-card style="width: 660px; max-width: 96vw;">
+          <q-card-section class="bg-teal-8 text-white row items-center justify-between">
+            <div>
+              <div class="text-subtitle1 text-weight-bold">Foto Dokumentasi Kegiatan</div>
+              <div class="text-caption text-teal-1">{{ galeriTarget.judul }} · {{ formatDateID(galeriTarget.tanggal) }}</div>
+            </div>
+            <q-btn flat round dense icon="close" v-close-popup />
+          </q-card-section>
+
+          <q-card-section class="scroll" style="max-height: 75vh;">
+            <div v-if="canRespond" class="q-pa-sm rounded-borders bg-teal-1 q-mb-md" style="border: 1px dashed #0f766e;">
+              <input
+                ref="galeriCameraRef"
+                type="file"
+                accept="image/*"
+                capture="environment"
+                style="display:none;"
+                @change="onPickGaleriFiles"
+              />
+              <input
+                ref="galeriMultiRef"
+                type="file"
+                accept="image/*"
+                multiple
+                style="display:none;"
+                @change="onPickGaleriFiles"
+              />
+              <div class="text-caption text-teal-10 text-weight-bold q-mb-xs">
+                <q-icon name="cloud_upload" size="16px" class="q-mr-xs" />
+                Tambah Foto-Foto Kegiatan (Otomatis dikompres &lt; 1 MB &amp; langsung tampil di Informasi/Pengumuman)
+              </div>
+              <div class="row q-gutter-xs q-mt-xs">
+                <q-btn
+                  unelevated dense no-caps
+                  color="teal-8"
+                  icon="photo_camera"
+                  label="Ambil Foto (Kamera)"
+                  class="q-px-sm"
+                  :disable="uploadingGaleri"
+                  @click="triggerGaleriCamera"
+                />
+                <q-btn
+                  outline dense no-caps
+                  color="teal-9"
+                  icon="add_photo_alternate"
+                  label="Pilih Banyak Foto (Galeri)"
+                  class="q-px-sm bg-white"
+                  :disable="uploadingGaleri"
+                  @click="triggerGaleriMulti"
+                />
+              </div>
+              <div v-if="uploadingGaleri" class="q-mt-sm row items-center q-gutter-sm text-caption text-teal-10">
+                <q-spinner color="teal-8" size="18px" />
+                <span>{{ uploadGaleriProgressText }}</span>
+              </div>
+            </div>
+
+            <div v-if="(galeriTarget.galeri_foto || []).length" class="row q-col-gutter-sm">
+              <div v-for="(foto, idx) in galeriTarget.galeri_foto" :key="foto.id || idx" class="col-6 col-sm-4">
+                <div class="rounded-borders overflow-hidden relative-position bg-grey-2" style="border: 1px solid #cbd5e1;">
+                  <img
+                    :src="getPhotoPreviewUrl(foto)"
+                    :alt="foto.nama || 'Foto kegiatan'"
+                    class="cursor-pointer block full-width"
+                    style="height: 148px; object-fit: cover;"
+                    @click="openPhotoLightbox(foto)"
+                  />
+                  <q-btn
+                    v-if="canRespond"
+                    round dense size="xs"
+                    color="negative"
+                    icon="delete"
+                    style="position: absolute; top: 6px; right: 6px;"
+                    :loading="removingPhotoId === (foto.id || foto.url)"
+                    @click.stop="removeGaleriPhoto(foto)"
+                  >
+                    <q-tooltip>Hapus Foto</q-tooltip>
+                  </q-btn>
+                  <div class="q-px-xs q-py-xs text-caption text-grey-8 ellipsis bg-white">
+                    {{ foto.nama || ('Foto ' + (idx + 1)) }}
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div v-else class="text-center text-grey-6 q-py-xl">
+              <q-icon name="photo_library" size="46px" color="grey-4" />
+              <div class="q-mt-sm">Belum ada foto dokumentasi untuk kegiatan ini.</div>
+              <div v-if="canRespond" class="text-caption q-mt-xs">Klik tombol di atas untuk mengunggah beberapa foto sekaligus.</div>
+            </div>
+          </q-card-section>
+
+          <q-separator />
+          <q-card-actions class="justify-between q-px-md q-py-sm bg-grey-1">
+            <q-btn
+              v-if="galeriTarget.pengumuman_id"
+              outline dense no-caps size="sm" color="indigo-8" icon="campaign" label="Lihat di Pengumuman"
+              @click="galeriDialog = false; $emit('navigate', 'info');"
+            />
+            <span v-else></span>
+            <q-btn unelevated no-caps color="teal-8" label="Selesai" v-close-popup />
+          </q-card-actions>
+        </q-card>
+      </q-dialog>
+
+      <!-- Lightbox Preview Foto Ukuran Besar -->
+      <q-dialog v-model="lightboxDialog">
+        <q-card style="width: 780px; max-width: 96vw;">
+          <q-bar class="bg-grey-10 text-white">
+            <div class="text-caption ellipsis">{{ lightboxPhoto.nama || 'Foto Dokumentasi Kegiatan' }}</div>
+            <q-space />
+            <q-btn
+              v-if="lightboxPhoto.url"
+              flat dense size="sm" icon="open_in_new"
+              type="a" :href="lightboxPhoto.url" target="_blank"
+            >
+              <q-tooltip>Buka Asli di Google Drive</q-tooltip>
+            </q-btn>
+            <q-btn flat dense icon="close" v-close-popup />
+          </q-bar>
+          <q-card-section class="bg-grey-10 text-center q-pa-sm">
+            <img
+              :src="getPhotoPreviewUrl(lightboxPhoto)"
+              alt="Foto kegiatan"
+              style="max-width: 100%; max-height: 78vh; object-fit: contain; border-radius: 6px;"
+            />
+          </q-card-section>
+        </q-card>
+      </q-dialog>
 
       <!-- Dialog Daftar Peserta Hadir -->
       <q-dialog v-model="pesertaDialog">
@@ -5723,6 +6299,10 @@ window.CompKegiatan = {
               </div>
               <q-input v-model="kegForm.penanggung_jawab" outlined dense label="Penanggung Jawab" />
               <q-input v-model="kegForm.deskripsi" type="textarea" rows="3" outlined dense label="Deskripsi Kegiatan" />
+              <div class="text-caption text-indigo-9 bg-indigo-1 q-pa-xs q-px-sm rounded-borders">
+                <q-icon name="info" size="14px" class="q-mr-xs" />
+                Agenda yang berstatus <strong>Selesai</strong> atau sudah <strong>melewati tanggal agenda</strong> akan otomatis dipindahkan ke menu <strong>Informasi &amp; Pengumuman RT</strong> agar pengurus dapat melampirkan foto-foto kegiatannya.
+              </div>
               <div class="row justify-end q-gutter-sm q-mt-md">
                 <q-btn flat label="Batal" v-close-popup />
                 <q-btn type="submit" unelevated color="teal-8" label="Simpan Kegiatan" :loading="saving" />
@@ -5747,7 +6327,7 @@ window.CompKegiatan = {
               </div>
               <q-input v-model="aduForm.judul" outlined dense label="Judul Laporan *" :rules="[v=>!!v||'Wajib']" placeholder="Contoh: Saluran air Blok B mampet" />
               <q-input v-model="aduForm.deskripsi" type="textarea" rows="4" outlined dense label="Uraian Kejadian / Lokasi *" :rules="[v=>!!v||'Wajib']" />
-              <q-file v-model="aduFile" outlined dense clearable accept=".jpg,.jpeg,.png,.webp" label="Foto Kondisi Lapangan (Opsional, maks 5MB)">
+              <q-file v-model="aduFile" outlined dense clearable accept=".jpg,.jpeg,.png,.webp" label="Foto Kondisi Lapangan (Opsional, otomatis dikompres < 1 MB)">
                 <template #prepend><q-icon name="photo_camera" /></template>
               </q-file>
               <div class="row justify-end q-gutter-sm q-mt-md">
@@ -5787,6 +6367,7 @@ window.CompKegiatan = {
     const isAdmin = computed(() => SiwargaAPI.isAdminRole(props.user));
     const canRespond = computed(() => SiwargaAPI.isFinanceStaff(props.user));
     const tab = ref('kegiatan');
+    const kegView = ref('upcoming');
     const saving = ref(false);
     const kegiatanList = ref([]);
     const pengaduanList = ref([]);
@@ -5796,11 +6377,57 @@ window.CompKegiatan = {
     const rsvpLoadingId = ref('');
     const pesertaDialog = ref(false);
     const pesertaTarget = ref({});
+    const galeriDialog = ref(false);
+    const galeriTarget = ref({});
+    const galeriCameraRef = ref(null);
+    const galeriMultiRef = ref(null);
+    const uploadingGaleri = ref(false);
+    const uploadGaleriProgressText = ref('');
+    const removingPhotoId = ref('');
+    const lightboxDialog = ref(false);
+    const lightboxPhoto = ref({});
+
     const aduDialog = ref(false);
     const aduFile = ref(null);
     const aduForm = reactive({ kategori: 'Fasilitas', prioritas: 'Sedang', judul: '', deskripsi: '' });
     const respDialog = ref(false);
     const respForm = reactive({ id: '', judul: '', status: 'Diproses', tanggapan_rt: '' });
+
+    function getLocalTodayStr() {
+      const now = new Date();
+      return now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0') + '-' + String(now.getDate()).padStart(2, '0');
+    }
+
+    function isCompletedItem(k) {
+      if (!k) return false;
+      if (String(k.status || '') === 'Dibatalkan') return false;
+      if (String(k.status || '') === 'Selesai') return true;
+      const tgl = String(k.tanggal || '').trim().substring(0, 10);
+      return /^\d{4}-\d{2}-\d{2}$/.test(tgl) && tgl < getLocalTodayStr();
+    }
+
+    const upcomingKegiatanList = computed(() => kegiatanList.value.filter(k => !isCompletedItem(k)));
+    const completedKegiatanList = computed(() => kegiatanList.value.filter(k => isCompletedItem(k)));
+    const displayedKegiatanList = computed(() => kegView.value === 'completed' ? completedKegiatanList.value : upcomingKegiatanList.value);
+
+    function extractDriveId(url) {
+      const s = String(url || '');
+      const m1 = s.match(/\/d\/([a-zA-Z0-9_-]{15,})/);
+      if (m1) return m1[1];
+      const m2 = s.match(/[?&]id=([a-zA-Z0-9_-]{15,})/);
+      if (m2) return m2[1];
+      return '';
+    }
+
+    function getPhotoPreviewUrl(foto) {
+      if (!foto) return '';
+      const raw = String(foto.preview_url || foto.url || '');
+      if (!raw) return '';
+      if (raw.startsWith('data:image/') || raw.indexOf('drive.google.com/thumbnail') !== -1) return raw;
+      const fid = foto.id && String(foto.id).indexOf('FOTO-') !== 0 ? String(foto.id) : extractDriveId(raw);
+      if (fid) return 'https://drive.google.com/thumbnail?id=' + fid + '&sz=w1200';
+      return raw;
+    }
 
     function aduanStatusColor(st) {
       if (st === 'Selesai') return 'positive';
@@ -5822,14 +6449,17 @@ window.CompKegiatan = {
         ]);
         kegiatanList.value = keg || [];
         pengaduanList.value = adu || [];
+        if (galeriDialog.value && galeriTarget.value && galeriTarget.value.id) {
+          const updated = kegiatanList.value.find(x => String(x.id) === String(galeriTarget.value.id));
+          if (updated) galeriTarget.value = updated;
+        }
       } catch (err) {
         $q.notify({ type: 'negative', message: err.message });
       }
     }
 
     function openKegDialog(row) {
-      const now = new Date();
-      const localToday = now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0') + '-' + String(now.getDate()).padStart(2, '0');
+      const localToday = getLocalTodayStr();
       Object.assign(kegForm, row ? Object.assign({}, row) : {
         id: '', judul: '', kategori: 'Kerja Bakti', tanggal: localToday,
         waktu_mulai: '07:30', waktu_selesai: '10:30', lokasi: '', deskripsi: '', penanggung_jawab: 'Pengurus RT', kuota: 40, status: 'Akan Datang'
@@ -5840,15 +6470,143 @@ window.CompKegiatan = {
     async function submitKeg() {
       saving.value = true;
       try {
-        await SiwargaAPI.call('saveKegiatan', Object.assign({}, kegForm));
-        $q.notify({ type: 'positive', message: 'Agenda kegiatan disimpan.' });
+        const res = await SiwargaAPI.call('saveKegiatan', Object.assign({}, kegForm));
+        const moved = Boolean(res && res.auto_moved_to_info);
+        $q.notify({
+          type: 'positive',
+          timeout: moved ? 6000 : 3000,
+          message: moved
+            ? 'Agenda kegiatan selesai & otomatis dipindahkan ke menu Informasi & Pengumuman RT! Anda dapat langsung menambahkan foto dokumentasinya.'
+            : 'Agenda kegiatan disimpan.'
+        });
         kegDialog.value = false;
+        if (moved) kegView.value = 'completed';
         loadData();
       } catch (err) {
         $q.notify({ type: 'negative', message: err.message });
       } finally {
         saving.value = false;
       }
+    }
+
+    function markKegiatanSelesai(k) {
+      $q.dialog({
+        title: 'Tandai Agenda Terlaksana?',
+        message: 'Kegiatan "' + k.judul + '" akan ditandai Selesai dan otomatis dipindahkan ke menu Informasi & Pengumuman RT agar foto dokumentasi bisa diunggah.',
+        cancel: { label: 'Batal', flat: true },
+        ok: { label: 'Ya, Pindahkan ke Pengumuman', color: 'teal-8', unelevated: true }
+      }).onOk(async () => {
+        try {
+          await SiwargaAPI.call('saveKegiatan', Object.assign({}, k, { status: 'Selesai' }));
+          $q.notify({
+            type: 'positive',
+            timeout: 5500,
+            message: '"' + k.judul + '" dipindahkan ke Informasi & Pengumuman RT. Silakan unggah foto kegiatannya!'
+          });
+          kegView.value = 'completed';
+          await loadData();
+        } catch (err) {
+          $q.notify({ type: 'negative', message: err.message });
+        }
+      });
+    }
+
+    function openGaleriDialog(k) {
+      galeriTarget.value = k || {};
+      galeriDialog.value = true;
+    }
+
+    function triggerGaleriCamera() {
+      if (galeriCameraRef.value) {
+        galeriCameraRef.value.value = '';
+        galeriCameraRef.value.click();
+      }
+    }
+
+    function triggerGaleriMulti() {
+      if (galeriMultiRef.value) {
+        galeriMultiRef.value.value = '';
+        galeriMultiRef.value.click();
+      }
+    }
+
+    async function onPickGaleriFiles(evt) {
+      const files = evt && evt.target && evt.target.files ? Array.from(evt.target.files) : [];
+      if (!files.length || !galeriTarget.value || !galeriTarget.value.id) return;
+      const maxBatch = Math.min(files.length, 10);
+      if (files.length > 10) {
+        $q.notify({ type: 'warning', message: 'Maksimal 10 foto per unggahan. 10 foto pertama akan diproses.' });
+      }
+      uploadingGaleri.value = true;
+      let successCount = 0;
+      try {
+        for (let i = 0; i < maxBatch; i++) {
+          const f = files[i];
+          uploadGaleriProgressText.value = 'Mengompres & mengunggah foto ' + (i + 1) + ' dari ' + maxBatch + '...';
+          const payloadFile = await SiwargaAPI.readFileAsPayload(f, { maxBytes: 950 * 1024, maxDim: 1600 });
+          const res = await SiwargaAPI.call('addGaleriFoto', {
+            target_type: 'kegiatan',
+            target_id: galeriTarget.value.id,
+            filePayload: payloadFile
+          });
+          if (res && Array.isArray(res.galeri_foto)) {
+            galeriTarget.value.galeri_foto = res.galeri_foto;
+          }
+          if (res && res.pengumuman_id) {
+            galeriTarget.value.pengumuman_id = res.pengumuman_id;
+          }
+          successCount++;
+        }
+        $q.notify({
+          type: 'positive',
+          message: successCount + ' foto kegiatan berhasil diunggah & otomatis tersinkron ke Informasi/Pengumuman!'
+        });
+        await loadData();
+      } catch (err) {
+        $q.notify({
+          type: 'negative',
+          message: (successCount > 0 ? (successCount + ' foto tersimpan, namun berhenti karena: ') : '') + (err.message || 'Gagal mengunggah foto.')
+        });
+        await loadData();
+      } finally {
+        uploadingGaleri.value = false;
+        uploadGaleriProgressText.value = '';
+      }
+    }
+
+    function removeGaleriPhoto(foto) {
+      if (!foto || !galeriTarget.value || !galeriTarget.value.id) return;
+      $q.dialog({
+        title: 'Hapus Foto Kegiatan?',
+        message: 'Foto "' + (foto.nama || 'Dokumentasi') + '" akan dihapus dari galeri kegiatan & pengumuman.',
+        cancel: { label: 'Batal', flat: true },
+        ok: { label: 'Hapus', color: 'negative', unelevated: true }
+      }).onOk(async () => {
+        const key = foto.id || foto.url;
+        removingPhotoId.value = key;
+        try {
+          const res = await SiwargaAPI.call('removeGaleriFoto', {
+            target_type: 'kegiatan',
+            target_id: galeriTarget.value.id,
+            photo_id: foto.id || '',
+            photo_url: foto.url || ''
+          });
+          if (res && Array.isArray(res.galeri_foto)) {
+            galeriTarget.value.galeri_foto = res.galeri_foto;
+          }
+          $q.notify({ type: 'info', message: 'Foto kegiatan dihapus.' });
+          loadData();
+        } catch (err) {
+          $q.notify({ type: 'negative', message: err.message });
+        } finally {
+          removingPhotoId.value = '';
+        }
+      });
+    }
+
+    function openPhotoLightbox(foto) {
+      lightboxPhoto.value = foto || {};
+      lightboxDialog.value = true;
     }
 
     function openPesertaDialog(k) {
@@ -5903,7 +6661,7 @@ window.CompKegiatan = {
       try {
         const payload = Object.assign({}, aduForm);
         if (aduFile.value) {
-          payload.filePayload = await SiwargaAPI.readFileAsPayload(aduFile.value);
+          payload.filePayload = await SiwargaAPI.readFileAsPayload(aduFile.value, { maxBytes: 950 * 1024, maxDim: 1600 });
         }
         await SiwargaAPI.call('createPengaduan', payload);
         $q.notify({ type: 'positive', message: 'Pengaduan berhasil dikirim ke pengurus RT.' });
@@ -5948,9 +6706,15 @@ window.CompKegiatan = {
     onMounted(loadData);
 
     return {
-      isAdmin, canRespond, tab, saving, kegiatanList, pengaduanList,
-      kegDialog, kegForm, rsvpLoadingId, pesertaDialog, pesertaTarget, aduDialog, aduFile, aduForm, respDialog, respForm,
-      aduanStatusColor, hasJoined, openKegDialog, submitKeg, openPesertaDialog, toggleRsvp, deleteKeg,
+      isAdmin, canRespond, tab, kegView, saving, kegiatanList, pengaduanList,
+      upcomingKegiatanList, completedKegiatanList, displayedKegiatanList,
+      kegDialog, kegForm, rsvpLoadingId, pesertaDialog, pesertaTarget,
+      galeriDialog, galeriTarget, galeriCameraRef, galeriMultiRef, uploadingGaleri, uploadGaleriProgressText, removingPhotoId,
+      lightboxDialog, lightboxPhoto,
+      aduDialog, aduFile, aduForm, respDialog, respForm,
+      isCompletedItem, getPhotoPreviewUrl, aduanStatusColor, hasJoined,
+      openKegDialog, submitKeg, markKegiatanSelesai, openGaleriDialog, triggerGaleriCamera, triggerGaleriMulti, onPickGaleriFiles, removeGaleriPhoto, openPhotoLightbox,
+      openPesertaDialog, toggleRsvp, deleteKeg,
       openAduDialog, submitAdu, openRespondDialog, submitRespond, deleteAdu,
       formatDateID: SiwargaAPI.formatDateID, formatDateTimeID: SiwargaAPI.formatDateTimeID
     };
@@ -15438,6 +16202,7 @@ window.CompProfile = {
             <comp-kegiatan
               v-else-if="activePage === 'kegiatan'"
               :user="currentUser"
+              @navigate="navigate"
             />
             <comp-finance-ipl
               v-else-if="activePage === 'finance_ipl'"
