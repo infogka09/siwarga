@@ -1879,13 +1879,26 @@
         if (u.kk_id && payload && payload.keluarga) {
           const kIdx = db.keluarga.findIndex(function (k) { return k.id === u.kk_id; });
           if (kIdx >= 0) {
+            const curKk = db.keluarga[kIdx];
+            const noHp = String(payload.keluarga.no_hp || '').trim();
+            const email = String(payload.keluarga.email || '').trim().toLowerCase();
+            const hasKk = Boolean((payload.kkFilePayload && payload.kkFilePayload.base64Data) || curKk.foto_kk_url);
+            const hasKtp = Boolean((payload.ktpFilePayload && payload.ktpFilePayload.base64Data) || curKk.foto_ktp_url);
+            const missing = [];
+            if (!noHp || noHp.replace(/[^0-9]/g, '').length < 8) missing.push('Nomor WhatsApp / HP (minimal 8 digit)');
+            if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) missing.push('Email yang valid');
+            if (!hasKk) missing.push('Upload Kartu Keluarga (KK)');
+            if (!hasKtp) missing.push('Upload KTP');
+            if (missing.length) throw new Error('Data tidak dapat disimpan. Harap lengkapi kolom wajib berikut: ' + missing.join(', ') + '.');
             Object.assign(db.keluarga[kIdx], {
               no_kk: String(payload.keluarga.no_kk || '').trim(),
               kepala_keluarga: String(payload.keluarga.kepala_keluarga || newNama).trim(),
               alamat: String(payload.keluarga.alamat || '').trim(),
-              no_hp: String(payload.keluarga.no_hp || '').trim(),
-              email: String(payload.keluarga.email || '').trim().toLowerCase(),
-              status_hunian: payload.keluarga.status_hunian === 'Kontrak' ? 'Kontrak' : 'Tetap'
+              no_hp: noHp,
+              email: email,
+              status_hunian: payload.keluarga.status_hunian === 'Kontrak' ? 'Kontrak' : 'Tetap',
+              foto_kk_url: (payload.kkFilePayload && payload.kkFilePayload.base64Data) ? payload.kkFilePayload.base64Data : (curKk.foto_kk_url || ''),
+              foto_ktp_url: (payload.ktpFilePayload && payload.ktpFilePayload.base64Data) ? payload.ktpFilePayload.base64Data : (curKk.foto_ktp_url || '')
             });
           }
         }
@@ -3644,6 +3657,26 @@ window.CompWarga = {
               <div class="col-6 col-sm-3"><div class="text-caption text-grey-6">Kontak HP</div><div class="text-weight-bold">{{ selectedKk.no_hp || '-' }}</div></div>
               <div class="col-6 col-sm-3"><div class="text-caption text-grey-6">Email Notifikasi</div><div class="text-weight-bold ellipsis">{{ selectedKk.email || '-' }}</div></div>
               <div class="col-6 col-sm-3"><div class="text-caption text-grey-6">Tarif IPL / Bulan</div><div class="text-weight-bold text-teal-9">{{ formatRupiah(selectedKk.nominal_ipl) }}</div></div>
+            </div>
+            <div class="q-mb-md q-pa-sm rounded-borders bg-grey-1" style="border: 1px solid #e2e8f0;">
+              <div class="text-caption text-weight-bold text-teal-9 q-mb-xs">Dokumen Kependudukan (KK &amp; KTP)</div>
+              <div class="row q-gutter-xs items-center">
+                <q-btn
+                  v-if="selectedKk.foto_kk_url"
+                  outline dense no-caps size="sm" color="teal-8" icon="family_restroom" label="Lihat Kartu Keluarga (KK)"
+                  class="q-px-sm bg-white"
+                  type="a" :href="selectedKk.foto_kk_id ? ('https://drive.google.com/file/d/' + selectedKk.foto_kk_id + '/view') : selectedKk.foto_kk_url" target="_blank"
+                />
+                <q-badge v-else color="grey-6" class="q-pa-xs">KK: Belum diunggah</q-badge>
+
+                <q-btn
+                  v-if="selectedKk.foto_ktp_url"
+                  outline dense no-caps size="sm" color="indigo-8" icon="badge" label="Lihat KTP"
+                  class="q-px-sm bg-white"
+                  type="a" :href="selectedKk.foto_ktp_id ? ('https://drive.google.com/file/d/' + selectedKk.foto_ktp_id + '/view') : selectedKk.foto_ktp_url" target="_blank"
+                />
+                <q-badge v-else color="grey-6" class="q-pa-xs">KTP: Belum diunggah</q-badge>
+              </div>
             </div>
             <div class="text-subtitle2 text-weight-bold q-mb-sm">Anggota Keluarga ({{ selectedKkMembers.length }} Orang)</div>
             <q-list bordered separator class="rounded-borders">
@@ -7652,24 +7685,18 @@ window.CompFinanceIpl = {
       <!-- Tabel / Daftar Kartu Tagihan (Responsif HP & Laptop) -->
       <q-card flat class="surface-card q-pa-sm q-pa-sm-md">
         <div class="row q-col-gutter-sm q-mb-md">
-          <div class="col-12 col-sm-3">
-            <q-select
+          <div class="col-12 col-sm-4">
+            <siwarga-month-picker
               v-model="filterPeriode"
-              :options="periodeFilterOptions"
-              option-value="value"
-              option-label="label"
-              emit-value
-              map-options
-              outlined
-              dense
               label="Periode Bulan"
+              :allow-all="true"
               @update:model-value="loadData"
             />
           </div>
           <div class="col-12 col-sm-3">
             <q-select v-model="filterStatus" :options="['Semua', 'Belum Bayar', 'Menunggu Verifikasi', 'Lunas', 'Ditolak']" outlined dense label="Status Pembayaran" />
           </div>
-          <div class="col-12 col-sm-6">
+          <div class="col-12 col-sm-5">
             <q-input v-model="search" outlined dense clearable placeholder="Cari No. Rumah atau Nama Kepala Keluarga...">
               <template #prepend><q-icon name="search" /></template>
             </q-input>
@@ -7902,16 +7929,10 @@ window.CompFinanceIpl = {
               Sistem akan otomatis membuat tagihan IPL untuk seluruh Kartu Keluarga berstatus <strong>Aktif</strong> (non-kosong) yang belum memiliki tagihan pada bulan terpilih.
             </div>
             <q-form @submit.prevent="submitGenerate" class="q-gutter-sm">
-              <q-select
+              <siwarga-month-picker
                 v-model="genForm.periode"
-                :options="periodeGenerateOptions"
-                option-value="value"
-                option-label="label"
-                emit-value
-                map-options
-                outlined dense
-                label="Periode Tagihan (MM-YYYY) *"
-                :rules="[v=>!!v||'Wajib']"
+                label="Periode Tagihan *"
+                :allow-all="false"
               />
               <q-input
                 :model-value="formatRibuan(genForm.nominal_default, true)"
@@ -7996,27 +8017,19 @@ window.CompFinanceIpl = {
               <template v-if="rapelForm.mode === 'range'">
                 <div class="row q-col-gutter-sm">
                   <div class="col-12 col-sm-6">
-                    <q-select
+                    <siwarga-month-picker
                       v-model="rapelForm.periode_mulai"
-                      :options="periodeRapelOptions"
-                      option-value="value"
-                      option-label="label"
-                      emit-value
-                      map-options
-                      outlined dense
-                      label="Dari Bulan (MM-YYYY) *"
+                      label="Dari Bulan *"
+                      :allow-all="false"
+                      :show-nav="false"
                     />
                   </div>
                   <div class="col-12 col-sm-6">
-                    <q-select
+                    <siwarga-month-picker
                       v-model="rapelForm.periode_selesai"
-                      :options="periodeRapelOptions"
-                      option-value="value"
-                      option-label="label"
-                      emit-value
-                      map-options
-                      outlined dense
-                      label="Sampai Bulan (MM-YYYY) *"
+                      label="Sampai Bulan *"
+                      :allow-all="false"
+                      :show-nav="false"
                     />
                   </div>
                 </div>
@@ -10026,16 +10039,10 @@ window.CompFinanceKas = {
             <q-select v-model="filterTipe" :options="['Semua', 'Masuk', 'Keluar']" outlined dense label="Tipe Transaksi" />
           </div>
           <div class="col-12 col-sm-4">
-            <q-select
+            <siwarga-month-picker
               v-model="filterBulan"
-              :options="periodeFilterOptions"
-              option-value="value"
-              option-label="label"
-              emit-value
-              map-options
-              outlined
-              dense
               label="Filter Bulan"
+              :allow-all="true"
             />
           </div>
           <div class="col-12 col-sm-5">
@@ -10521,14 +10528,11 @@ window.CompFinanceKas = {
 
                     <div class="row q-col-gutter-sm">
                       <div class="col-6">
-                        <q-select
+                        <siwarga-month-picker
                           v-model="kwForm.periode"
-                          :options="payrollPeriodeOptions"
-                          option-value="value"
-                          option-label="label"
-                          emit-value map-options
-                          outlined dense
                           label="Periode Gaji *"
+                          :allow-all="false"
+                          :show-nav="false"
                           @update:model-value="onKwAutoMetaChange"
                         />
                       </div>
@@ -10761,12 +10765,10 @@ window.CompFinanceKas = {
               <q-tab-panel name="batch" class="q-pa-none">
                 <div class="row q-col-gutter-sm items-center q-mb-md">
                   <div class="col-12 col-sm-4">
-                    <q-select
+                    <siwarga-month-picker
                       v-model="batchForm.periode"
-                      :options="payrollPeriodeOptions"
-                      option-value="value" option-label="label"
-                      emit-value map-options
-                      outlined dense label="Periode Gaji Bulanan"
+                      label="Periode Gaji Bulanan"
+                      :allow-all="false"
                       @update:model-value="initBatchItems"
                     />
                   </div>
@@ -12305,25 +12307,12 @@ window.CompFinanceReport = {
 
           <template v-if="filterMode === 'month'">
             <div class="col-12 col-sm-7 col-md-5">
-              <div class="row items-center no-wrap q-gutter-xs">
-                <q-btn outline dense round color="teal-8" icon="chevron_left" @click="shiftMonth(-1)">
-                  <q-tooltip>Bulan Sebelumnya</q-tooltip>
-                </q-btn>
-                <q-select
-                  v-model="selectedPeriode"
-                  :options="periodeOptions"
-                  option-value="value"
-                  option-label="label"
-                  emit-value map-options
-                  outlined dense
-                  class="col"
-                  label="Pilih Bulan Laporan"
-                  @update:model-value="loadReport"
-                />
-                <q-btn outline dense round color="teal-8" icon="chevron_right" @click="shiftMonth(1)">
-                  <q-tooltip>Bulan Berikutnya</q-tooltip>
-                </q-btn>
-              </div>
+              <siwarga-month-picker
+                v-model="selectedPeriode"
+                label="Pilih Bulan Laporan"
+                :allow-all="false"
+                @update:model-value="loadReport"
+              />
             </div>
             <div class="col-12 col-sm-5 col-md-auto row q-gutter-xs">
               <q-btn outline color="teal-8" icon="today" label="Bulan Ini" @click="goCurrentMonth" :loading="loading" />
@@ -15792,23 +15781,31 @@ window.CompProfile = {
                     </div>
                     <div class="col-12 col-sm-6">
                       <q-input
-                        v-model="kkForm.no_hp"
+                        v-model.trim="kkForm.no_hp"
                         outlined dense
-                        label="Nomor WhatsApp / HP Keluarga"
+                        label="Nomor WhatsApp / HP Keluarga *"
                         placeholder="0812xxxxxxxx"
-                        hint="Digunakan untuk notifikasi & pengingat IPL WhatsApp"
+                        hint="Wajib diisi — digunakan untuk notifikasi & pengingat IPL WhatsApp"
+                        :rules="[
+                          v => !!(v && String(v).trim()) || 'Nomor WhatsApp / HP wajib diisi',
+                          v => String(v || '').replace(/[^0-9]/g, '').length >= 8 || 'Nomor HP minimal 8 digit angka'
+                        ]"
                       >
                         <template #prepend><q-icon name="chat" color="green-7" /></template>
                       </q-input>
                     </div>
                     <div class="col-12 col-sm-6">
                       <q-input
-                        v-model="kkForm.email"
+                        v-model.trim="kkForm.email"
                         type="email"
                         outlined dense
-                        label="Email Warga (Notifikasi Bukti Lunas)"
+                        label="Email Warga (Notifikasi Bukti Lunas) *"
                         placeholder="nama@gmail.com"
-                        hint="Menerima email otomatis saat pembayaran IPL diverifikasi"
+                        hint="Wajib diisi — menerima email otomatis saat pembayaran IPL diverifikasi"
+                        :rules="[
+                          v => !!(v && String(v).trim()) || 'Alamat email wajib diisi',
+                          v => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(v || '').trim()) || 'Format alamat email tidak valid'
+                        ]"
                       >
                         <template #prepend><q-icon name="mail" color="teal-8" /></template>
                       </q-input>
@@ -15816,12 +15813,172 @@ window.CompProfile = {
                     <div class="col-12 col-sm-6">
                       <q-input v-model="kkForm.alamat" outlined dense label="Alamat Lengkap" />
                     </div>
+
+                    <!-- Dokumen Wajib: Upload Kartu Keluarga (KK) & KTP -->
+                    <div class="col-12 q-mt-sm">
+                      <div class="text-subtitle2 text-weight-bold text-teal-9 q-mb-xs">
+                        Dokumen Kependudukan Wajib (Kartu Keluarga &amp; KTP) <span class="text-negative">*</span>
+                      </div>
+                      <div class="text-caption text-grey-6 q-mb-sm">
+                        Foto otomatis dikompres &lt; 1 MB sebelum disimpan ke Google Drive RT. Format yang diterima: JPG, PNG, WEBP, atau PDF.
+                      </div>
+
+                      <!-- Hidden File Inputs untuk Kamera & Galeri/PDF -->
+                      <input ref="kkCameraRef" type="file" accept="image/*" capture="environment" style="display:none;" @change="e => onPickDocFile('kk', e)" />
+                      <input ref="kkFileRef" type="file" accept="image/*,.pdf" style="display:none;" @change="e => onPickDocFile('kk', e)" />
+                      <input ref="ktpCameraRef" type="file" accept="image/*" capture="environment" style="display:none;" @change="e => onPickDocFile('ktp', e)" />
+                      <input ref="ktpFileRef" type="file" accept="image/*,.pdf" style="display:none;" @change="e => onPickDocFile('ktp', e)" />
+
+                      <div class="row q-col-gutter-md">
+                        <!-- Kartu Upload KK -->
+                        <div class="col-12 col-md-6">
+                          <div
+                            class="q-pa-sm rounded-borders full-height column justify-between"
+                            :style="hasKkDoc ? 'border: 1.5px solid #0f766e; background: #f0fdfa;' : 'border: 1.5px dashed #dc2626; background: #fef2f2;'"
+                          >
+                            <div>
+                              <div class="row items-center justify-between q-mb-xs q-gutter-xs">
+                                <div class="text-body2 text-weight-bold text-grey-9 row items-center q-gutter-xs">
+                                  <q-icon name="family_restroom" color="teal-8" size="19px" />
+                                  <span>Kartu Keluarga (KK) <span class="text-negative">*</span></span>
+                                </div>
+                                <q-badge v-if="pendingKkPayload" color="teal-8">Siap Disimpan</q-badge>
+                                <q-badge v-else-if="kkForm.foto_kk_url" color="positive">Sudah Diunggah</q-badge>
+                                <q-badge v-else color="negative">Wajib Diunggah</q-badge>
+                              </div>
+
+                              <div v-if="kkPreviewSrc" class="q-my-xs text-center">
+                                <div v-if="isDocImage('kk')" class="cursor-pointer" @click="openDocPreview('Kartu Keluarga (KK)', kkPreviewSrc, kkForm.foto_kk_url)">
+                                  <img
+                                    :src="kkPreviewSrc"
+                                    alt="Preview Kartu Keluarga"
+                                    style="max-width: 100%; max-height: 150px; object-fit: contain; border-radius: 8px; border: 1px solid #cbd5e1; background: #ffffff;"
+                                  />
+                                  <div class="text-caption text-teal-9 q-mt-xs">Klik gambar untuk perbesar</div>
+                                </div>
+                                <div v-else class="row items-center q-gutter-xs q-pa-xs bg-white rounded-borders" style="border: 1px solid #cbd5e1;">
+                                  <q-icon name="picture_as_pdf" color="red-7" size="24px" />
+                                  <div class="col text-left text-caption text-weight-bold ellipsis">{{ pendingKkPayload ? pendingKkPayload.fileName : 'Dokumen KK (PDF)' }}</div>
+                                  <q-btn v-if="kkForm.foto_kk_url && !pendingKkPayload" flat dense no-caps size="sm" color="indigo-8" icon="open_in_new" label="Buka" type="a" :href="kkForm.foto_kk_url" target="_blank" />
+                                </div>
+                              </div>
+                              <div v-else class="text-caption text-red-9 q-my-xs">
+                                Belum ada file Kartu Keluarga. Unggah foto/scan KK terlebih dahulu agar data bisa disimpan.
+                              </div>
+                              <div v-if="kkSizeInfo" class="text-caption text-teal-9 q-mb-xs">{{ kkSizeInfo }}</div>
+                            </div>
+
+                            <div class="row q-gutter-xs q-mt-xs">
+                              <q-btn unelevated dense no-caps size="sm" color="teal-8" icon="photo_camera" label="Foto KK (Kamera)" class="q-px-sm" :loading="compressingDoc === 'kk'" @click="triggerDocPick('kk', true)" />
+                              <q-btn outline dense no-caps size="sm" color="indigo-8" icon="upload_file" label="Galeri / PDF" class="q-px-sm bg-white" :loading="compressingDoc === 'kk'" @click="triggerDocPick('kk', false)" />
+                              <q-btn v-if="pendingKkPayload" flat dense no-caps size="sm" color="grey-7" label="Batal" @click="clearPendingDoc('kk')" />
+                            </div>
+                          </div>
+                        </div>
+
+                        <!-- Kartu Upload KTP -->
+                        <div class="col-12 col-md-6">
+                          <div
+                            class="q-pa-sm rounded-borders full-height column justify-between"
+                            :style="hasKtpDoc ? 'border: 1.5px solid #0f766e; background: #f0fdfa;' : 'border: 1.5px dashed #dc2626; background: #fef2f2;'"
+                          >
+                            <div>
+                              <div class="row items-center justify-between q-mb-xs q-gutter-xs">
+                                <div class="text-body2 text-weight-bold text-grey-9 row items-center q-gutter-xs">
+                                  <q-icon name="badge" color="teal-8" size="19px" />
+                                  <span>KTP Kepala Keluarga <span class="text-negative">*</span></span>
+                                </div>
+                                <q-badge v-if="pendingKtpPayload" color="teal-8">Siap Disimpan</q-badge>
+                                <q-badge v-else-if="kkForm.foto_ktp_url" color="positive">Sudah Diunggah</q-badge>
+                                <q-badge v-else color="negative">Wajib Diunggah</q-badge>
+                              </div>
+
+                              <div v-if="ktpPreviewSrc" class="q-my-xs text-center">
+                                <div v-if="isDocImage('ktp')" class="cursor-pointer" @click="openDocPreview('KTP Kepala Keluarga', ktpPreviewSrc, kkForm.foto_ktp_url)">
+                                  <img
+                                    :src="ktpPreviewSrc"
+                                    alt="Preview KTP"
+                                    style="max-width: 100%; max-height: 150px; object-fit: contain; border-radius: 8px; border: 1px solid #cbd5e1; background: #ffffff;"
+                                  />
+                                  <div class="text-caption text-teal-9 q-mt-xs">Klik gambar untuk perbesar</div>
+                                </div>
+                                <div v-else class="row items-center q-gutter-xs q-pa-xs bg-white rounded-borders" style="border: 1px solid #cbd5e1;">
+                                  <q-icon name="picture_as_pdf" color="red-7" size="24px" />
+                                  <div class="col text-left text-caption text-weight-bold ellipsis">{{ pendingKtpPayload ? pendingKtpPayload.fileName : 'Dokumen KTP (PDF)' }}</div>
+                                  <q-btn v-if="kkForm.foto_ktp_url && !pendingKtpPayload" flat dense no-caps size="sm" color="indigo-8" icon="open_in_new" label="Buka" type="a" :href="kkForm.foto_ktp_url" target="_blank" />
+                                </div>
+                              </div>
+                              <div v-else class="text-caption text-red-9 q-my-xs">
+                                Belum ada file KTP. Unggah foto/scan KTP terlebih dahulu agar data bisa disimpan.
+                              </div>
+                              <div v-if="ktpSizeInfo" class="text-caption text-teal-9 q-mb-xs">{{ ktpSizeInfo }}</div>
+                            </div>
+
+                            <div class="row q-gutter-xs q-mt-xs">
+                              <q-btn unelevated dense no-caps size="sm" color="teal-8" icon="photo_camera" label="Foto KTP (Kamera)" class="q-px-sm" :loading="compressingDoc === 'ktp'" @click="triggerDocPick('ktp', true)" />
+                              <q-btn outline dense no-caps size="sm" color="indigo-8" icon="upload_file" label="Galeri / PDF" class="q-px-sm bg-white" :loading="compressingDoc === 'ktp'" @click="triggerDocPick('ktp', false)" />
+                              <q-btn v-if="pendingKtpPayload" flat dense no-caps size="sm" color="grey-7" label="Batal" @click="clearPendingDoc('ktp')" />
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+
+                      <!-- Status Validasi 4 Kolom Wajib -->
+                      <q-banner
+                        v-if="missingRequiredFields.length > 0"
+                        dense rounded
+                        class="bg-red-1 text-red-10 q-mt-sm"
+                        style="border: 1px solid #fca5a5;"
+                      >
+                        <template #avatar><q-icon name="error_outline" color="negative" /></template>
+                        <div class="text-caption">
+                          <strong>Data belum dapat disimpan.</strong> Harap lengkapi kolom wajib berikut:
+                          <strong>{{ missingRequiredFields.join(', ') }}</strong>.
+                        </div>
+                      </q-banner>
+                      <q-banner
+                        v-else
+                        dense rounded
+                        class="bg-green-1 text-green-10 q-mt-sm"
+                        style="border: 1px solid #86efac;"
+                      >
+                        <template #avatar><q-icon name="check_circle" color="positive" /></template>
+                        <div class="text-caption">
+                          Semua kolom wajib (<strong>No. HP</strong>, <strong>Email</strong>, <strong>Kartu Keluarga</strong>, dan <strong>KTP</strong>) sudah lengkap dan siap disimpan.
+                        </div>
+                      </q-banner>
+                    </div>
                   </template>
                 </div>
                 <div class="row justify-end q-mt-md">
-                  <q-btn type="submit" unelevated color="teal-8" icon="save" label="Simpan Perubahan Akun &amp; KK" :loading="savingProfile" />
+                  <q-btn
+                    type="submit"
+                    unelevated
+                    color="teal-8"
+                    icon="save"
+                    label="Simpan Perubahan Akun &amp; KK"
+                    :loading="savingProfile"
+                    :disable="savingProfile || Boolean(compressingDoc) || (Boolean(keluarga) && missingRequiredFields.length > 0)"
+                  />
                 </div>
               </div>
+
+              <!-- Dialog Preview Dokumen KK / KTP -->
+              <q-dialog v-model="docPreviewDialog">
+                <q-card style="width: 720px; max-width: 96vw;">
+                  <q-bar class="bg-teal-9 text-white">
+                    <div class="text-caption text-weight-bold ellipsis">{{ docPreviewTitle }}</div>
+                    <q-space />
+                    <q-btn v-if="docPreviewOriginalUrl" flat dense size="sm" icon="open_in_new" type="a" :href="docPreviewOriginalUrl" target="_blank">
+                      <q-tooltip>Buka Asli di Google Drive</q-tooltip>
+                    </q-btn>
+                    <q-btn flat dense icon="close" v-close-popup />
+                  </q-bar>
+                  <q-card-section class="bg-grey-10 text-center q-pa-sm">
+                    <img :src="docPreviewUrl" alt="Preview Dokumen" style="max-width: 100%; max-height: 76vh; object-fit: contain; border-radius: 6px;" />
+                  </q-card-section>
+                </q-card>
+              </q-dialog>
 
               <!-- Bagian 2: Daftar Anggota Keluarga (Edit & Hapus Langsung Tersinkron ke Google Sheets) -->
               <template v-if="keluarga">
@@ -16125,7 +16282,126 @@ window.CompProfile = {
     ];
 
     const accountForm = reactive({ nama_akun: props.user.nama || '' });
-    const kkForm = reactive({ no_kk: '', kepala_keluarga: '', no_hp: '', email: '', alamat: '', status_hunian: 'Tetap' });
+    const kkForm = reactive({
+      no_kk: '', kepala_keluarga: '', no_hp: '', email: '', alamat: '', status_hunian: 'Tetap',
+      foto_kk_url: '', foto_kk_id: '', foto_ktp_url: '', foto_ktp_id: ''
+    });
+
+    const kkCameraRef = ref(null);
+    const kkFileRef = ref(null);
+    const ktpCameraRef = ref(null);
+    const ktpFileRef = ref(null);
+    const pendingKkPayload = ref(null);
+    const pendingKtpPayload = ref(null);
+    const kkSizeInfo = ref('');
+    const ktpSizeInfo = ref('');
+    const compressingDoc = ref('');
+    const docPreviewDialog = ref(false);
+    const docPreviewTitle = ref('');
+    const docPreviewUrl = ref('');
+    const docPreviewOriginalUrl = ref('');
+
+    function formatKb(bytes) {
+      if (!bytes) return '';
+      if (bytes >= 1024 * 1024) return (bytes / (1024 * 1024)).toFixed(2) + ' MB';
+      return Math.max(1, Math.round(bytes / 1024)) + ' KB';
+    }
+
+    function resolveDocPreviewUrl(url, fileId) {
+      const s = String(url || '').trim();
+      if (!s) return '';
+      if (s.startsWith('data:') || s.indexOf('drive.google.com/thumbnail') !== -1) return s;
+      if (s.indexOf('/preview') !== -1) return s;
+      const fid = String(fileId || '').trim();
+      if (fid) return 'https://drive.google.com/thumbnail?id=' + fid + '&sz=w1200';
+      return s;
+    }
+
+    const kkPreviewSrc = computed(() => {
+      if (pendingKkPayload.value && pendingKkPayload.value.base64Data) return pendingKkPayload.value.base64Data;
+      return resolveDocPreviewUrl(kkForm.foto_kk_url, kkForm.foto_kk_id);
+    });
+
+    const ktpPreviewSrc = computed(() => {
+      if (pendingKtpPayload.value && pendingKtpPayload.value.base64Data) return pendingKtpPayload.value.base64Data;
+      return resolveDocPreviewUrl(kkForm.foto_ktp_url, kkForm.foto_ktp_id);
+    });
+
+    const hasKkDoc = computed(() => Boolean((pendingKkPayload.value && pendingKkPayload.value.base64Data) || String(kkForm.foto_kk_url || '').trim()));
+    const hasKtpDoc = computed(() => Boolean((pendingKtpPayload.value && pendingKtpPayload.value.base64Data) || String(kkForm.foto_ktp_url || '').trim()));
+
+    function isDocImage(kind) {
+      const pend = kind === 'kk' ? pendingKkPayload.value : pendingKtpPayload.value;
+      if (pend) return String(pend.mimeType || '').toLowerCase().startsWith('image/');
+      const url = String(kind === 'kk' ? kkForm.foto_kk_url : kkForm.foto_ktp_url || '').toLowerCase();
+      if (!url) return false;
+      if (url.startsWith('data:application/pdf') || url.indexOf('/preview') !== -1 || /\.pdf(\?|$)/i.test(url)) return false;
+      return true;
+    }
+
+    const missingRequiredFields = computed(() => {
+      if (!keluarga.value) return [];
+      const miss = [];
+      const hpDigits = String(kkForm.no_hp || '').replace(/[^0-9]/g, '');
+      const em = String(kkForm.email || '').trim();
+      if (!hpDigits || hpDigits.length < 8) miss.push('Nomor HP / WhatsApp');
+      if (!em || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(em)) miss.push('Email');
+      if (!hasKkDoc.value) miss.push('Upload Kartu Keluarga (KK)');
+      if (!hasKtpDoc.value) miss.push('Upload KTP');
+      return miss;
+    });
+
+    function triggerDocPick(kind, useCamera) {
+      const refEl = kind === 'kk'
+        ? (useCamera ? kkCameraRef.value : kkFileRef.value)
+        : (useCamera ? ktpCameraRef.value : ktpFileRef.value);
+      if (refEl) {
+        refEl.value = '';
+        refEl.click();
+      }
+    }
+
+    async function onPickDocFile(kind, evt) {
+      const files = evt && evt.target && evt.target.files;
+      const file = files && files[0];
+      if (!file) return;
+      compressingDoc.value = kind;
+      try {
+        const prepared = await SiwargaAPI.readFileAsPayload(file, { maxBytes: 950 * 1024, maxDim: 1600 });
+        const info = prepared.compressed
+          ? ('Terkompres: ' + formatKb(prepared.originalSize) + ' → ' + formatKb(prepared.finalSize) + ' (siap simpan)')
+          : ('Ukuran file: ' + formatKb(prepared.finalSize || file.size) + ' (siap simpan)');
+        if (kind === 'kk') {
+          pendingKkPayload.value = prepared;
+          kkSizeInfo.value = info;
+        } else {
+          pendingKtpPayload.value = prepared;
+          ktpSizeInfo.value = info;
+        }
+        $q.notify({ type: 'positive', message: (kind === 'kk' ? 'File Kartu Keluarga' : 'File KTP') + ' siap disimpan. Klik "Simpan Perubahan Akun & KK".' });
+      } catch (err) {
+        $q.notify({ type: 'negative', message: err.message || 'Gagal memproses file dokumen.' });
+      } finally {
+        compressingDoc.value = '';
+      }
+    }
+
+    function clearPendingDoc(kind) {
+      if (kind === 'kk') {
+        pendingKkPayload.value = null;
+        kkSizeInfo.value = '';
+      } else {
+        pendingKtpPayload.value = null;
+        ktpSizeInfo.value = '';
+      }
+    }
+
+    function openDocPreview(title, previewUrl, originalUrl) {
+      docPreviewTitle.value = title;
+      docPreviewUrl.value = previewUrl;
+      docPreviewOriginalUrl.value = originalUrl || '';
+      docPreviewDialog.value = true;
+    }
     const wargaForm = reactive({
       id: '', _row_num: 0, nik: '', nama_lengkap: '', jenis_kelamin: 'L', tempat_lahir: '', tanggal_lahir: '',
       hubungan_keluarga: 'Anggota', agama: 'Islam', status_perkawinan: 'Belum Kawin', pekerjaan: '', no_hp: ''
@@ -16307,7 +16583,11 @@ window.CompProfile = {
           no_hp: keluarga.value.no_hp || '',
           email: keluarga.value.email || '',
           alamat: keluarga.value.alamat || '',
-          status_hunian: keluarga.value.status_hunian === 'Kontrak' ? 'Kontrak' : 'Tetap'
+          status_hunian: keluarga.value.status_hunian === 'Kontrak' ? 'Kontrak' : 'Tetap',
+          foto_kk_url: keluarga.value.foto_kk_url || '',
+          foto_kk_id: keluarga.value.foto_kk_id || '',
+          foto_ktp_url: keluarga.value.foto_ktp_url || '',
+          foto_ktp_id: keluarga.value.foto_ktp_id || ''
         });
       }
     }
@@ -16403,6 +16683,14 @@ window.CompProfile = {
     }
 
     async function submitProfile() {
+      if (keluarga.value && missingRequiredFields.value.length > 0) {
+        $q.notify({
+          type: 'negative',
+          timeout: 5000,
+          message: 'Data tidak dapat disimpan. Harap lengkapi kolom wajib: ' + missingRequiredFields.value.join(', ') + '.'
+        });
+        return;
+      }
       savingProfile.value = true;
       try {
         const payload = {
@@ -16412,13 +16700,23 @@ window.CompProfile = {
         if (pendingFotoPayload.value) {
           payload.fotoFilePayload = pendingFotoPayload.value;
         }
+        if (pendingKkPayload.value) {
+          payload.kkFilePayload = pendingKkPayload.value;
+        }
+        if (pendingKtpPayload.value) {
+          payload.ktpFilePayload = pendingKtpPayload.value;
+        }
         const res = await SiwargaAPI.call('updateMyProfile', payload);
         pendingFotoPayload.value = null;
         fotoPreviewDataUrl.value = '';
         avatarLoadError.value = false;
+        pendingKkPayload.value = null;
+        pendingKtpPayload.value = null;
+        kkSizeInfo.value = '';
+        ktpSizeInfo.value = '';
         applyProfileResponse(res);
         emit('user-updated', res.user);
-        $q.notify({ type: 'positive', message: 'Informasi akun & Kartu Keluarga berhasil diperbarui!' });
+        $q.notify({ type: 'positive', message: 'Informasi akun, Kartu Keluarga & dokumen KK/KTP berhasil disimpan!' });
       } catch (err) {
         $q.notify({ type: 'negative', message: err.message });
       } finally {
@@ -16449,8 +16747,12 @@ window.CompProfile = {
     return {
       tab, loading, savingProfile, savingFoto, savingAnggota, deletingAnggotaKey, savingPwd, showCur, showNew, showConf,
       fotoInputRef, pendingFotoPayload, fotoPreviewDataUrl, avatarLoadError, fotoPreviewDialog, avatarSrc,
+      kkCameraRef, kkFileRef, ktpCameraRef, ktpFileRef, pendingKkPayload, pendingKtpPayload, kkSizeInfo, ktpSizeInfo, compressingDoc,
+      kkPreviewSrc, ktpPreviewSrc, hasKkDoc, hasKtpDoc, missingRequiredFields,
+      docPreviewDialog, docPreviewTitle, docPreviewUrl, docPreviewOriginalUrl,
       profileUser, keluarga, anggotaList, anggotaDialog, anggotaColumns,
       accountForm, kkForm, wargaForm, pwdForm, initials, roleMeta,
+      isDocImage, triggerDocPick, onPickDocFile, clearPendingDoc, openDocPreview,
       triggerPickFoto, onAvatarClick, onPickFotoNative, cancelPendingFoto, saveFotoOnly, confirmRemoveFoto,
       openNewAnggotaDialog, openEditAnggotaDialog, submitAnggota, confirmDeleteAnggota, submitProfile, submitPassword,
       formatRupiah: SiwargaAPI.formatRupiah, formatDateID: SiwargaAPI.formatDateID
@@ -17909,6 +18211,172 @@ window.CompProfile = {
             >GKA</text>
           </svg>
         </div>
+      `
+    });
+
+    // Komponen Pemilih Bulan & Tahun Interaktif (Grid 12 Bulan + Navigasi Tahun + Pintasan Cepat)
+    app.component('siwarga-month-picker', {
+      props: {
+        modelValue: { type: String, default: '' },
+        label: { type: String, default: 'Periode Bulan' },
+        allowAll: { type: Boolean, default: true },
+        allLabel: { type: String, default: 'Semua Periode' },
+        showNav: { type: Boolean, default: true }
+      },
+      emits: ['update:modelValue'],
+      setup(props, { emit }) {
+        const MONTHS_FULL = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
+        const MONTHS_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+        const popupRef = ref(null);
+
+        function getTodayYm() {
+          const d = new Date();
+          return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0');
+        }
+
+        function parseYm(val) {
+          const s = String(val || '').trim();
+          const m = s.match(/^(\d{4})-(\d{2})$/);
+          if (!m) return null;
+          return { year: parseInt(m[1], 10), month: parseInt(m[2], 10) };
+        }
+
+        const todayYm = getTodayYm();
+        const initialParsed = parseYm(props.modelValue);
+        const viewYear = ref(initialParsed ? initialParsed.year : new Date().getFullYear());
+
+        watch(() => props.modelValue, (val) => {
+          const p = parseYm(val);
+          if (p) viewYear.value = p.year;
+        });
+
+        const displayText = computed(() => {
+          const p = parseYm(props.modelValue);
+          if (!p) return props.allowAll ? props.allLabel : '-';
+          return (MONTHS_FULL[p.month - 1] || p.month) + ' ' + p.year;
+        });
+
+        function isSelected(monthIdx) {
+          const ym = viewYear.value + '-' + String(monthIdx + 1).padStart(2, '0');
+          return String(props.modelValue || '') === ym;
+        }
+
+        function isCurrentMonth(monthIdx) {
+          const ym = viewYear.value + '-' + String(monthIdx + 1).padStart(2, '0');
+          return todayYm === ym;
+        }
+
+        function selectMonth(monthIdx) {
+          const ym = viewYear.value + '-' + String(monthIdx + 1).padStart(2, '0');
+          emit('update:modelValue', ym);
+          if (popupRef.value) popupRef.value.hide();
+        }
+
+        function selectThisMonth() {
+          const p = parseYm(todayYm);
+          if (p) viewYear.value = p.year;
+          emit('update:modelValue', todayYm);
+          if (popupRef.value) popupRef.value.hide();
+        }
+
+        function selectAll() {
+          emit('update:modelValue', '');
+          if (popupRef.value) popupRef.value.hide();
+        }
+
+        function shiftMonth(delta) {
+          const base = parseYm(props.modelValue) || parseYm(todayYm);
+          const d = new Date(base.year, base.month - 1 + delta, 1);
+          const nextYm = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0');
+          viewYear.value = d.getFullYear();
+          emit('update:modelValue', nextYm);
+        }
+
+        function syncYearOnShow() {
+          const p = parseYm(props.modelValue);
+          viewYear.value = p ? p.year : new Date().getFullYear();
+        }
+
+        return {
+          MONTHS_SHORT, popupRef, viewYear, displayText,
+          isSelected, isCurrentMonth, selectMonth, selectThisMonth, selectAll, shiftMonth, syncYearOnShow
+        };
+      },
+      template: `
+        <q-field
+          outlined
+          dense
+          :label="label"
+          stack-label
+          bg-color="white"
+          class="cursor-pointer"
+        >
+          <template #prepend>
+            <q-icon name="calendar_month" color="teal-8" size="19px" />
+          </template>
+          <template #control>
+            <div class="self-center full-width no-outline text-weight-medium text-grey-9 ellipsis">
+              {{ displayText }}
+            </div>
+          </template>
+          <template #append>
+            <div class="row items-center no-wrap" @click.stop>
+              <template v-if="showNav">
+                <q-btn flat dense round size="sm" icon="chevron_left" color="teal-8" @click.stop="shiftMonth(-1)">
+                  <q-tooltip>Bulan Sebelumnya</q-tooltip>
+                </q-btn>
+                <q-btn flat dense round size="sm" icon="chevron_right" color="teal-8" @click.stop="shiftMonth(1)">
+                  <q-tooltip>Bulan Berikutnya</q-tooltip>
+                </q-btn>
+              </template>
+              <q-icon v-else name="arrow_drop_down" color="grey-7" />
+            </div>
+          </template>
+
+          <q-popup-proxy ref="popupRef" cover transition-show="scale" transition-hide="scale" @before-show="syncYearOnShow">
+            <q-card style="width: 296px; max-width: 92vw; border-radius: 14px; overflow: hidden;">
+              <!-- Header Navigasi Tahun -->
+              <div class="bg-teal-8 text-white q-px-sm q-py-xs row items-center justify-between">
+                <q-btn flat round dense color="white" icon="chevron_left" @click="viewYear--">
+                  <q-tooltip>Tahun Sebelumnya</q-tooltip>
+                </q-btn>
+                <div class="text-subtitle1 text-weight-bolder" style="letter-spacing: 0.04em;">{{ viewYear }}</div>
+                <q-btn flat round dense color="white" icon="chevron_right" @click="viewYear++">
+                  <q-tooltip>Tahun Berikutnya</q-tooltip>
+                </q-btn>
+              </div>
+
+              <!-- Grid 12 Bulan (3 x 4) -->
+              <div class="q-pa-sm">
+                <div class="row q-col-gutter-xs">
+                  <div v-for="(mLabel, mIdx) in MONTHS_SHORT" :key="mIdx" class="col-4">
+                    <q-btn
+                      :unelevated="isSelected(mIdx)"
+                      :outline="!isSelected(mIdx) && isCurrentMonth(mIdx)"
+                      :flat="!isSelected(mIdx) && !isCurrentMonth(mIdx)"
+                      dense
+                      no-caps
+                      :color="isSelected(mIdx) ? 'teal-8' : (isCurrentMonth(mIdx) ? 'teal-8' : 'grey-9')"
+                      class="full-width q-py-xs"
+                      :class="isSelected(mIdx) ? 'text-weight-bold' : (isCurrentMonth(mIdx) ? 'text-weight-bold bg-teal-1' : '')"
+                      style="border-radius: 8px;"
+                      :label="mLabel"
+                      @click="selectMonth(mIdx)"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              <q-separator />
+              <!-- Pintasan Cepat -->
+              <div class="q-pa-xs q-px-sm row items-center justify-between bg-grey-1">
+                <q-btn flat dense no-caps size="sm" color="teal-9" icon="today" label="Bulan Ini" @click="selectThisMonth" />
+                <q-btn v-if="allowAll" flat dense no-caps size="sm" color="indigo-8" icon="all_inclusive" :label="allLabel" @click="selectAll" />
+                <q-btn v-else flat dense no-caps size="sm" color="grey-7" label="Tutup" v-close-popup />
+              </div>
+            </q-card>
+          </q-popup-proxy>
+        </q-field>
       `
     });
 
