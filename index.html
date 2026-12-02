@@ -568,6 +568,125 @@
     box-shadow: 0 2px 6px rgba(15, 23, 42, 0.03);
   }
 
+  /* Bagan Struktur Organisasi RT */
+  .org-chart-canvas {
+    background-color: #f8fafc;
+    background-image: radial-gradient(rgba(15, 118, 110, 0.08) 1px, transparent 1px);
+    background-size: 20px 20px;
+    border: 1px solid #e2e8f0;
+    border-radius: 16px;
+    padding: 20px 16px;
+  }
+
+  .org-tier-label {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 11px;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    padding: 3px 12px;
+    border-radius: 999px;
+    margin-bottom: 10px;
+  }
+
+  .org-connector-v {
+    width: 2.5px;
+    height: 26px;
+    margin: 0 auto;
+    background: #0f766e;
+    border-radius: 2px;
+  }
+
+  .org-connector-dashed {
+    width: 0;
+    height: 24px;
+    margin: 0 auto;
+    border-left: 2.5px dashed #64748b;
+  }
+
+  .org-branch-wrap {
+    position: relative;
+    padding-top: 18px;
+  }
+
+  .org-branch-wrap::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: 14%;
+    right: 14%;
+    height: 2.5px;
+    background: #0f766e;
+    border-radius: 2px;
+  }
+
+  .org-branch-item {
+    position: relative;
+  }
+
+  .org-branch-item::before {
+    content: '';
+    position: absolute;
+    top: -18px;
+    left: 50%;
+    transform: translateX(-50%);
+    width: 2.5px;
+    height: 18px;
+    background: #0f766e;
+  }
+
+  .org-node-card {
+    background: #ffffff;
+    border: 1px solid #e2e8f0;
+    border-radius: 14px;
+    padding: 14px 14px 12px;
+    box-shadow: 0 4px 14px rgba(15, 23, 42, 0.05);
+    transition: transform 0.16s ease, box-shadow 0.16s ease;
+    position: relative;
+    overflow: hidden;
+  }
+
+  .org-node-card:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 10px 22px rgba(15, 23, 42, 0.09);
+  }
+
+  .org-node-penasehat {
+    border: 1.5px dashed #94a3b8;
+    border-top: 4px solid #475569;
+    background: linear-gradient(180deg, #f8fafc 0%, #ffffff 42%);
+  }
+
+  .org-node-ketua {
+    border: 1.5px solid #0f766e;
+    border-top: 5px solid #0f766e;
+    background: linear-gradient(180deg, #f0fdfa 0%, #ffffff 48%);
+    box-shadow: 0 10px 26px rgba(15, 118, 110, 0.14);
+  }
+
+  .org-node-inti {
+    border-top: 4px solid #3730a3;
+  }
+
+  .org-node-seksi {
+    border-top: 4px solid #0d9488;
+  }
+
+  @media (max-width: 767px) {
+    .org-chart-canvas {
+      padding: 14px 10px;
+    }
+    .org-branch-wrap {
+      padding-top: 0;
+    }
+    .org-branch-wrap::before,
+    .org-branch-item::before {
+      display: none;
+    }
+  }
+
   @media (max-width: 599px) {
     .stat-card {
       border-radius: 12px;
@@ -2087,6 +2206,48 @@
         if (other) other.galeri_foto = target.galeri_foto.slice();
         saveMockDb(db);
         return { success: true, galeri_foto: target.galeri_foto };
+      }
+      case 'getOrgStructure': {
+        const u = needAuth();
+        const roleCode = String((u && u.role) || '').toLowerCase();
+        const canEdit = roleCode === 'superadmin' || roleCode === 'ketua_rt';
+        let st = null;
+        try { if (db.settings.org_structure_json) st = JSON.parse(db.settings.org_structure_json); } catch (e) {}
+        if (!st || !Array.isArray(st.members)) {
+          st = {
+            periode: '2026 - 2029',
+            judul: 'Struktur Organisasi Pengurus RT',
+            subjudul: [db.settings.nama_rt, db.settings.nama_lingkungan].filter(Boolean).join(' · '),
+            catatan: '',
+            members: [
+              { id: 'ORG-1', level: 'penasehat', jabatan: 'Penasehat RT', nama: '-', no_rumah: '', no_hp: '', tugas: 'Memberikan arahan kepada pengurus RT', foto_url: '', foto_id: '', order: 1 },
+              { id: 'ORG-2', level: 'ketua', jabatan: 'Ketua RT', nama: db.settings.ketua_rt || 'Ketua RT', no_rumah: '', no_hp: '', tugas: 'Memimpin penyelenggaraan RT', foto_url: '', foto_id: '', order: 1 },
+              { id: 'ORG-3', level: 'inti', jabatan: 'Sekretaris', nama: db.settings.sekretaris_rt || '-', no_rumah: '', no_hp: '', tugas: 'Administrasi surat & data warga', foto_url: '', foto_id: '', order: 1 },
+              { id: 'ORG-4', level: 'inti', jabatan: 'Bendahara', nama: db.settings.bendahara_rt || '-', no_rumah: '', no_hp: '', tugas: 'Pengelolaan IPL & kas RT', foto_url: '', foto_id: '', order: 2 },
+              { id: 'ORG-5', level: 'seksi', jabatan: 'Seksi Keamanan & Ketertiban', nama: '-', no_rumah: '', no_hp: '', tugas: 'Keamanan & ketertiban lingkungan', foto_url: '', foto_id: '', order: 1 }
+            ]
+          };
+        }
+        return { structure: st, is_default: !db.settings.org_structure_json, can_edit: canEdit };
+      }
+      case 'saveOrgStructure': {
+        const u = needAuth();
+        const roleCode = String((u && u.role) || '').toLowerCase();
+        if (roleCode !== 'superadmin' && roleCode !== 'ketua_rt') {
+          throw new Error('Akses ditolak. Perubahan Bagan Struktur Organisasi RT hanya dapat dilakukan oleh Superadmin dan Ketua RT.');
+        }
+        const st = Object.assign({}, (payload && payload.structure) ? payload.structure : payload, { updated_at: now, updated_by: u.nama });
+        db.settings.org_structure_json = JSON.stringify(st);
+        saveMockDb(db);
+        return { success: true, structure: st, can_edit: true };
+      }
+      case 'uploadOrgMemberPhoto': {
+        const u = needAuth();
+        const roleCode = String((u && u.role) || '').toLowerCase();
+        if (roleCode !== 'superadmin' && roleCode !== 'ketua_rt') {
+          throw new Error('Akses ditolak. Hanya Superadmin dan Ketua RT yang dapat mengunggah foto pengurus.');
+        }
+        return { success: true, foto_url: payload.filePayload.base64Data, foto_id: mockId('ORGIMG'), file_name: payload.filePayload.fileName };
       }
       case 'deletePengumuman':
         needAuth(['admin']);
@@ -5061,26 +5222,30 @@ window.CompSurat = {
 
   <script>
 window.CompInfo = {
-  props: ['user'],
+  props: ['user', 'settings'],
   template: `
     <div>
-      <div class="row items-center justify-between q-mb-md q-col-gutter-sm">
+      <div class="row items-center justify-between q-mb-md q-col-gutter-sm no-print">
         <div class="col-12 col-sm">
           <div class="text-subtitle1 text-sm-h6 text-weight-bold text-grey-9">Informasi &amp; Pengumuman RT</div>
-          <div class="text-caption text-grey-6">Klik pengumuman untuk membaca detail lengkap, melihat galeri foto kegiatan &amp; dokumen lampiran</div>
+          <div class="text-caption text-grey-6">Pengumuman warga, dokumentasi kegiatan, arsip berita lama, dan bagan struktur organisasi RT</div>
         </div>
-        <div v-if="canManage" class="col-12 col-sm-auto">
+        <div v-if="canManage && activeTab !== 'struktur'" class="col-12 col-sm-auto">
           <q-btn unelevated no-caps color="teal-8" icon="campaign" label="Buat Pengumuman" :class="$q.screen.lt.sm ? 'full-width' : ''" @click="openForm()" />
+        </div>
+        <div v-else-if="canEditOrg && activeTab === 'struktur'" class="col-12 col-sm-auto">
+          <q-btn unelevated no-caps color="teal-8" icon="person_add" label="Tambah Pengurus" :class="$q.screen.lt.sm ? 'full-width' : ''" @click="openOrgMemberDialog()" />
         </div>
       </div>
 
-      <!-- Tab Berita Terbaru vs Arsip Berita Lama -->
-      <q-card flat class="surface-card q-mb-md">
+      <!-- Tab Berita Terbaru vs Arsip Berita Lama vs Struktur Organisasi RT -->
+      <q-card flat class="surface-card q-mb-md no-print">
         <q-tabs
           v-model="activeTab"
           dense align="left"
           active-color="teal-8" indicator-color="teal-8"
           class="text-grey-7 q-px-sm q-pt-xs"
+          mobile-arrows outside-arrows
         >
           <q-tab name="aktif" icon="campaign" no-caps>
             <div class="row items-center q-gutter-xs">
@@ -5089,10 +5254,11 @@ window.CompInfo = {
             </div>
           </q-tab>
           <q-tab name="arsip" icon="inventory_2" no-caps :label="'Arsip Berita Lama (' + archivedNewsList.length + ')'" />
+          <q-tab name="struktur" icon="account_tree" no-caps label="Struktur Organisasi RT" />
         </q-tabs>
-        <q-separator />
+        <q-separator v-if="activeTab !== 'struktur'" />
 
-        <div class="q-pa-sm q-pa-sm-md">
+        <div v-if="activeTab !== 'struktur'" class="q-pa-sm q-pa-sm-md">
           <div class="row q-col-gutter-sm items-center">
             <div class="col-12 col-sm-6 col-md-5">
               <q-input v-model="search" outlined dense clearable bg-color="white" placeholder="Cari judul atau isi pengumuman...">
@@ -5114,131 +5280,474 @@ window.CompInfo = {
         </div>
       </q-card>
 
-      <div v-if="loading" class="text-center q-pa-xl"><q-spinner color="teal-8" size="36px" /></div>
+      <!-- ===================== KONTEN TAB 1 & 2: BERITA & ARSIP ===================== -->
+      <template v-if="activeTab !== 'struktur'">
+        <div v-if="loading" class="text-center q-pa-xl"><q-spinner color="teal-8" size="36px" /></div>
 
-      <div v-else class="row q-col-gutter-md">
-        <div v-for="item in filteredList" :key="item.id" class="col-12 col-md-6">
-          <q-card
-            flat
-            v-ripple
-            class="surface-card full-height column justify-between cursor-pointer"
-            :style="cardAccentStyle(item)"
-            @click="openReadDialog(item)"
-          >
-            <q-card-section class="q-pb-sm">
-              <div class="row items-center justify-between no-wrap q-gutter-xs q-mb-sm">
-                <div class="row wrap items-center q-gutter-xs">
-                  <q-badge v-if="isNewBadgeVisible(item)" color="deep-orange-7" class="text-weight-bold">
-                    <q-icon name="fiber_new" size="14px" class="q-mr-xs" />BARU
-                  </q-badge>
-                  <q-badge v-if="item.sumber_kegiatan_id" color="indigo-7">
-                    <q-icon name="event_available" size="12px" class="q-mr-xs" />Dokumentasi Kegiatan
-                  </q-badge>
-                  <q-badge v-if="isArchivedItem(item)" color="blue-grey-6">
-                    <q-icon name="inventory_2" size="12px" class="q-mr-xs" />{{ item.status === 'Arsip' ? 'Arsip' : 'Arsip Otomatis' }}
-                  </q-badge>
-                  <q-badge v-if="isPinned(item)" color="teal-8">
-                    <q-icon name="push_pin" size="12px" class="q-mr-xs" />Disematkan
-                  </q-badge>
-                  <q-badge :color="priorityColor(item.prioritas)">{{ item.prioritas }}</q-badge>
-                  <q-chip dense size="sm" color="grey-2" text-color="grey-8" class="q-ma-none">{{ item.kategori }}</q-chip>
-                </div>
-                <div class="text-right" style="white-space: nowrap;">
-                  <div class="text-caption text-grey-7 text-weight-medium">{{ formatDateID(item.tanggal_publish) }}</div>
-                  <div class="text-caption" :class="isRecentInfo(item) ? 'text-deep-orange-8 text-weight-bold' : 'text-grey-5'" style="font-size: 10.5px;">
-                    {{ formatRelativeAge(item.tanggal_publish) }}
+        <div v-else class="row q-col-gutter-md">
+          <div v-for="item in filteredList" :key="item.id" class="col-12 col-md-6">
+            <q-card
+              flat
+              v-ripple
+              class="surface-card full-height column justify-between cursor-pointer"
+              :style="cardAccentStyle(item)"
+              @click="openReadDialog(item)"
+            >
+              <q-card-section class="q-pb-sm">
+                <div class="row items-center justify-between no-wrap q-gutter-xs q-mb-sm">
+                  <div class="row wrap items-center q-gutter-xs">
+                    <q-badge v-if="isNewBadgeVisible(item)" color="deep-orange-7" class="text-weight-bold">
+                      <q-icon name="fiber_new" size="14px" class="q-mr-xs" />BARU
+                    </q-badge>
+                    <q-badge v-if="item.sumber_kegiatan_id" color="indigo-7">
+                      <q-icon name="event_available" size="12px" class="q-mr-xs" />Dokumentasi Kegiatan
+                    </q-badge>
+                    <q-badge v-if="isArchivedItem(item)" color="blue-grey-6">
+                      <q-icon name="inventory_2" size="12px" class="q-mr-xs" />{{ item.status === 'Arsip' ? 'Arsip' : 'Arsip Otomatis' }}
+                    </q-badge>
+                    <q-badge v-if="isPinned(item)" color="teal-8">
+                      <q-icon name="push_pin" size="12px" class="q-mr-xs" />Disematkan
+                    </q-badge>
+                    <q-badge :color="priorityColor(item.prioritas)">{{ item.prioritas }}</q-badge>
+                    <q-chip dense size="sm" color="grey-2" text-color="grey-8" class="q-ma-none">{{ item.kategori }}</q-chip>
+                  </div>
+                  <div class="text-right" style="white-space: nowrap;">
+                    <div class="text-caption text-grey-7 text-weight-medium">{{ formatDateID(item.tanggal_publish) }}</div>
+                    <div class="text-caption" :class="isRecentInfo(item) ? 'text-deep-orange-8 text-weight-bold' : 'text-grey-5'" style="font-size: 10.5px;">
+                      {{ formatRelativeAge(item.tanggal_publish) }}
+                    </div>
                   </div>
                 </div>
-              </div>
 
-              <div class="row items-start no-wrap q-gutter-sm">
-                <div class="col">
-                  <div class="text-subtitle1 text-weight-bold text-grey-9 q-mb-xs" style="line-height: 1.3;">
-                    <span v-if="isUnreadNews(item) && !isArchivedItem(item)" style="display:inline-block;width:8px;height:8px;border-radius:50%;background:#ea580c;margin-right:6px;vertical-align:middle;"></span>
-                    {{ item.judul }}
+                <div class="row items-start no-wrap q-gutter-sm">
+                  <div class="col">
+                    <div class="text-subtitle1 text-weight-bold text-grey-9 q-mb-xs" style="line-height: 1.3;">
+                      <span v-if="isUnreadNews(item) && !isArchivedItem(item)" style="display:inline-block;width:8px;height:8px;border-radius:50%;background:#ea580c;margin-right:6px;vertical-align:middle;"></span>
+                      {{ item.judul }}
+                    </div>
+                    <div
+                      class="text-body2 text-grey-8"
+                      style="white-space: pre-line; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; line-height: 1.5;"
+                    >{{ item.isi }}</div>
                   </div>
-                  <div
-                    class="text-body2 text-grey-8"
-                    style="white-space: pre-line; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; line-height: 1.5;"
-                  >{{ item.isi }}</div>
+                  <div v-if="getCardCoverUrl(item)" class="col-auto relative-position">
+                    <img
+                      :src="getCardCoverUrl(item)"
+                      alt="Foto pengumuman"
+                      style="width: 76px; height: 76px; object-fit: cover; border-radius: 8px; border: 1px solid #e2e8f0; background: #f8fafc;"
+                    />
+                    <q-badge
+                      v-if="(item.galeri_foto || []).length > 1"
+                      color="indigo-9"
+                      style="position: absolute; right: 4px; bottom: 4px; font-size: 10px;"
+                    >
+                      +{{ item.galeri_foto.length - 1 }}
+                    </q-badge>
+                  </div>
                 </div>
-                <div v-if="getCardCoverUrl(item)" class="col-auto relative-position">
-                  <img
-                    :src="getCardCoverUrl(item)"
-                    alt="Foto pengumuman"
-                    style="width: 76px; height: 76px; object-fit: cover; border-radius: 8px; border: 1px solid #e2e8f0; background: #f8fafc;"
-                  />
-                  <q-badge
-                    v-if="(item.galeri_foto || []).length > 1"
-                    color="indigo-9"
-                    style="position: absolute; right: 4px; bottom: 4px; font-size: 10px;"
-                  >
-                    +{{ item.galeri_foto.length - 1 }}
-                  </q-badge>
+
+                <div v-if="(item.galeri_foto || []).length" class="q-mt-sm row items-center q-gutter-xs text-caption text-indigo-9 text-weight-medium">
+                  <q-icon name="photo_library" size="15px" />
+                  <span>{{ item.galeri_foto.length }} foto dokumentasi kegiatan (klik untuk lihat galeri)</span>
                 </div>
-              </div>
+                <div v-else-if="item.lampiran_url" class="q-mt-sm row items-center q-gutter-xs text-caption text-teal-9">
+                  <q-icon :name="isImageLampiran(item) ? 'image' : 'attach_file'" size="15px" />
+                  <span class="ellipsis">{{ item.lampiran_nama || 'Lampiran tersedia (klik untuk lihat)' }}</span>
+                </div>
+                <div v-else-if="item.sumber_kegiatan_id && canManage" class="q-mt-sm row items-center q-gutter-xs text-caption text-amber-10">
+                  <q-icon name="add_a_photo" size="15px" />
+                  <span>Belum ada foto dokumentasi — klik untuk menambahkan foto kegiatan</span>
+                </div>
+              </q-card-section>
 
-              <div v-if="(item.galeri_foto || []).length" class="q-mt-sm row items-center q-gutter-xs text-caption text-indigo-9 text-weight-medium">
-                <q-icon name="photo_library" size="15px" />
-                <span>{{ item.galeri_foto.length }} foto dokumentasi kegiatan (klik untuk lihat galeri)</span>
-              </div>
-              <div v-else-if="item.lampiran_url" class="q-mt-sm row items-center q-gutter-xs text-caption text-teal-9">
-                <q-icon :name="isImageLampiran(item) ? 'image' : 'attach_file'" size="15px" />
-                <span class="ellipsis">{{ item.lampiran_nama || 'Lampiran tersedia (klik untuk lihat)' }}</span>
-              </div>
-              <div v-else-if="item.sumber_kegiatan_id && canManage" class="q-mt-sm row items-center q-gutter-xs text-caption text-amber-10">
-                <q-icon name="add_a_photo" size="15px" />
-                <span>Belum ada foto dokumentasi — klik untuk menambahkan foto kegiatan</span>
-              </div>
-            </q-card-section>
+              <q-separator />
+              <q-card-actions class="q-px-md q-py-xs justify-between">
+                <div class="text-caption text-grey-6 ellipsis">
+                  Oleh: <strong>{{ item.penulis }}</strong>
+                  <span v-if="isReadByMe(item) && !isArchivedItem(item)" class="text-teal-7 q-ml-xs">· Dibaca</span>
+                </div>
+                <div class="row items-center q-gutter-xs no-wrap">
+                  <q-btn flat dense no-caps size="sm" color="teal-8" label="Baca" icon-right="chevron_right" @click.stop="openReadDialog(item)" />
+                  <template v-if="canManage">
+                    <q-btn flat dense round size="sm" icon="add_a_photo" color="teal-9" @click.stop="openReadDialog(item)">
+                      <q-tooltip>Tambah / Kelola Foto Kegiatan</q-tooltip>
+                    </q-btn>
+                    <q-btn
+                      v-if="!isManuallyArchived(item)"
+                      flat dense round size="sm" icon="archive" color="blue-grey-7"
+                      @click.stop="toggleArchiveItem(item, true)"
+                    >
+                      <q-tooltip>Pindahkan ke Arsip</q-tooltip>
+                    </q-btn>
+                    <q-btn
+                      v-else
+                      flat dense round size="sm" icon="unarchive" color="teal-8"
+                      @click.stop="toggleArchiveItem(item, false)"
+                    >
+                      <q-tooltip>Pulihkan ke Berita Aktif</q-tooltip>
+                    </q-btn>
+                    <q-btn flat dense round size="sm" icon="edit" color="indigo-7" @click.stop="openForm(item)">
+                      <q-tooltip>Edit Pengumuman</q-tooltip>
+                    </q-btn>
+                    <q-btn v-if="isAdmin" flat dense round size="sm" icon="delete" color="negative" @click.stop="deleteItem(item)">
+                      <q-tooltip>Hapus Pengumuman</q-tooltip>
+                    </q-btn>
+                  </template>
+                </div>
+              </q-card-actions>
+            </q-card>
+          </div>
 
-            <q-separator />
-            <q-card-actions class="q-px-md q-py-xs justify-between">
-              <div class="text-caption text-grey-6 ellipsis">
-                Oleh: <strong>{{ item.penulis }}</strong>
-                <span v-if="isReadByMe(item) && !isArchivedItem(item)" class="text-teal-7 q-ml-xs">· Dibaca</span>
+          <div v-if="!filteredList.length" class="col-12">
+            <q-card flat class="surface-card q-pa-xl text-center text-grey-6">
+              <q-icon :name="activeTab === 'arsip' ? 'inventory_2' : 'campaign'" size="44px" color="grey-4" />
+              <div class="q-mt-sm">
+                {{ activeTab === 'arsip' ? 'Belum ada berita lama di dalam Arsip.' : 'Belum ada pengumuman terbaru yang sesuai filter.' }}
               </div>
-              <div class="row items-center q-gutter-xs no-wrap">
-                <q-btn flat dense no-caps size="sm" color="teal-8" label="Baca" icon-right="chevron_right" @click.stop="openReadDialog(item)" />
-                <template v-if="canManage">
-                  <q-btn flat dense round size="sm" icon="add_a_photo" color="teal-9" @click.stop="openReadDialog(item)">
-                    <q-tooltip>Tambah / Kelola Foto Kegiatan</q-tooltip>
-                  </q-btn>
-                  <q-btn
-                    v-if="!isManuallyArchived(item)"
-                    flat dense round size="sm" icon="archive" color="blue-grey-7"
-                    @click.stop="toggleArchiveItem(item, true)"
-                  >
-                    <q-tooltip>Pindahkan ke Arsip</q-tooltip>
-                  </q-btn>
-                  <q-btn
-                    v-else
-                    flat dense round size="sm" icon="unarchive" color="teal-8"
-                    @click.stop="toggleArchiveItem(item, false)"
-                  >
-                    <q-tooltip>Pulihkan ke Berita Aktif</q-tooltip>
-                  </q-btn>
-                  <q-btn flat dense round size="sm" icon="edit" color="indigo-7" @click.stop="openForm(item)">
-                    <q-tooltip>Edit Pengumuman</q-tooltip>
-                  </q-btn>
-                  <q-btn v-if="isAdmin" flat dense round size="sm" icon="delete" color="negative" @click.stop="deleteItem(item)">
-                    <q-tooltip>Hapus Pengumuman</q-tooltip>
-                  </q-btn>
-                </template>
-              </div>
-            </q-card-actions>
-          </q-card>
+            </q-card>
+          </div>
         </div>
+      </template>
 
-        <div v-if="!filteredList.length" class="col-12">
-          <q-card flat class="surface-card q-pa-xl text-center text-grey-6">
-            <q-icon :name="activeTab === 'arsip' ? 'inventory_2' : 'campaign'" size="44px" color="grey-4" />
-            <div class="q-mt-sm">
-              {{ activeTab === 'arsip' ? 'Belum ada berita lama di dalam Arsip.' : 'Belum ada pengumuman terbaru yang sesuai filter.' }}
+      <!-- ===================== KONTEN TAB 3: BAGAN STRUKTUR ORGANISASI RT ===================== -->
+      <template v-else>
+        <div v-if="orgLoading" class="text-center q-pa-xl"><q-spinner color="teal-8" size="36px" /></div>
+
+        <q-card v-else flat class="surface-card q-pa-md q-pa-sm-lg">
+          <!-- Header Bagan & Tombol Aksi -->
+          <div class="row items-center justify-between q-col-gutter-md q-mb-md">
+            <div class="col-12 col-md row items-center no-wrap" style="gap: 14px;">
+              <siwarga-logo :src="settings && settings.logo_url" :size="54" variant="color" />
+              <div style="min-width: 0;">
+                <div class="row items-center q-gutter-xs">
+                  <div class="text-subtitle1 text-sm-h6 text-weight-bolder text-teal-10 leading-tight">{{ orgData.judul || 'Struktur Organisasi Pengurus RT' }}</div>
+                  <q-badge v-if="orgData.periode" color="teal-8" class="q-px-sm q-py-xs">Periode {{ orgData.periode }}</q-badge>
+                </div>
+                <div class="text-caption text-grey-7 q-mt-xs">
+                  {{ orgData.subjudul || [settings && settings.nama_rt, settings && settings.nama_lingkungan].filter(Boolean).join(' · ') }}
+                </div>
+              </div>
             </div>
-          </q-card>
-        </div>
-      </div>
+            <div class="col-12 col-md-auto row wrap items-center q-gutter-xs no-print">
+              <q-btn outline dense no-caps size="sm" color="teal-9" icon="print" label="Cetak Bagan" class="q-px-sm" @click="printOrgChart" />
+              <template v-if="canEditOrg">
+                <q-btn outline dense no-caps size="sm" color="indigo-8" icon="edit_note" label="Edit Info &amp; Periode" class="q-px-sm" @click="openOrgMetaDialog" />
+                <q-btn outline dense no-caps size="sm" color="blue-grey-8" icon="sync" label="Sinkron Default" class="q-px-sm" :loading="orgSaving" @click="confirmResetOrgDefault">
+                  <q-tooltip>Isi cepat struktur dari Pengaturan RT &amp; daftar akun Pengurus aktif</q-tooltip>
+                </q-btn>
+              </template>
+            </div>
+          </div>
+
+          <div v-if="canEditOrg" class="q-mb-md q-pa-xs q-px-sm rounded-borders bg-teal-1 text-teal-10 text-caption row items-center justify-between q-gutter-xs no-print">
+            <div>
+              <q-icon name="admin_panel_settings" size="16px" class="q-mr-xs" />
+              <strong>Akses Edit Aktif (Superadmin / Ketua RT):</strong> Klik tombol edit/hapus/geser pada tiap kartu pengurus, atau klik <strong>Tambah Pengurus</strong> untuk menambah jabatan baru.
+            </div>
+          </div>
+
+          <!-- Canvas Bagan Hierarki -->
+          <div class="org-chart-canvas">
+            <!-- TINGKAT 1: PENASEHAT / PEMBINA -->
+            <template v-if="orgPenasehat.length">
+              <div class="text-center">
+                <div class="org-tier-label bg-blue-grey-1 text-blue-grey-9">
+                  <q-icon name="shield" size="13px" /> Penasehat / Pembina
+                </div>
+              </div>
+              <div class="row justify-center q-col-gutter-md">
+                <div v-for="(m, idx) in orgPenasehat" :key="m.id" class="col-12 col-sm-6 col-md-4" style="max-width: 340px;">
+                  <div class="org-node-card org-node-penasehat cursor-pointer text-center" @click="openOrgDetail(m)">
+                    <div v-if="canEditOrg" class="row justify-end q-gutter-xs no-print" style="margin: -4px -4px 4px 0;" @click.stop>
+                      <q-btn v-if="idx > 0" flat dense round size="xs" icon="chevron_left" color="grey-7" @click="moveOrgMember(m, -1)"><q-tooltip>Geser Kiri</q-tooltip></q-btn>
+                      <q-btn v-if="idx < orgPenasehat.length - 1" flat dense round size="xs" icon="chevron_right" color="grey-7" @click="moveOrgMember(m, 1)"><q-tooltip>Geser Kanan</q-tooltip></q-btn>
+                      <q-btn flat dense round size="xs" icon="edit" color="indigo-7" @click="openOrgMemberDialog(m)"><q-tooltip>Edit Pengurus</q-tooltip></q-btn>
+                      <q-btn flat dense round size="xs" icon="delete" color="negative" @click="deleteOrgMember(m)"><q-tooltip>Hapus</q-tooltip></q-btn>
+                    </div>
+                    <q-avatar size="58px" color="blue-grey-7" text-color="white" class="text-subtitle1 text-weight-bold shadow-1 overflow-hidden q-mb-xs">
+                      <img v-if="m.foto_url" :src="getPhotoPreviewUrl({ url: m.foto_url, id: m.foto_id })" alt="Foto pengurus" style="width:100%;height:100%;object-fit:cover;" />
+                      <span v-else>{{ getInitials(m.nama) }}</span>
+                    </q-avatar>
+                    <div><q-badge color="blue-grey-7" class="q-px-sm">{{ m.jabatan }}</q-badge></div>
+                    <div class="text-subtitle1 text-weight-bold text-grey-9 q-mt-xs leading-tight">{{ m.nama || '-' }}</div>
+                    <div v-if="m.no_rumah" class="text-caption text-grey-6">Rumah {{ m.no_rumah }}</div>
+                    <div v-if="m.tugas" class="text-caption text-grey-7 q-mt-xs" style="display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;">{{ m.tugas }}</div>
+                    <div v-if="m.no_hp" class="q-mt-xs no-print" @click.stop>
+                      <q-btn flat dense no-caps size="xs" color="green-8" icon="chat" :label="m.no_hp" type="a" :href="buildWaUrl(m.no_hp)" target="_blank" />
+                    </div>
+                  </div>
+                </div>
+              </div>
+              <div v-if="orgKetua.length || orgInti.length || orgSeksi.length" class="org-connector-dashed"></div>
+            </template>
+
+            <!-- TINGKAT 2: KETUA RT -->
+            <template v-if="orgKetua.length">
+              <div class="text-center">
+                <div class="org-tier-label bg-teal-1 text-teal-10">
+                  <q-icon name="workspace_premium" size="14px" /> Pimpinan RT
+                </div>
+              </div>
+              <div class="row justify-center q-col-gutter-md">
+                <div v-for="(m, idx) in orgKetua" :key="m.id" class="col-12 col-sm-8 col-md-5" style="max-width: 380px;">
+                  <div class="org-node-card org-node-ketua cursor-pointer text-center" @click="openOrgDetail(m)">
+                    <div v-if="canEditOrg" class="row justify-end q-gutter-xs no-print" style="margin: -4px -4px 4px 0;" @click.stop>
+                      <q-btn v-if="idx > 0" flat dense round size="xs" icon="chevron_left" color="grey-7" @click="moveOrgMember(m, -1)"><q-tooltip>Geser Kiri</q-tooltip></q-btn>
+                      <q-btn v-if="idx < orgKetua.length - 1" flat dense round size="xs" icon="chevron_right" color="grey-7" @click="moveOrgMember(m, 1)"><q-tooltip>Geser Kanan</q-tooltip></q-btn>
+                      <q-btn flat dense round size="xs" icon="edit" color="indigo-7" @click="openOrgMemberDialog(m)"><q-tooltip>Edit Pengurus</q-tooltip></q-btn>
+                      <q-btn flat dense round size="xs" icon="delete" color="negative" @click="deleteOrgMember(m)"><q-tooltip>Hapus</q-tooltip></q-btn>
+                    </div>
+                    <q-avatar size="72px" color="teal-8" text-color="white" class="text-h6 text-weight-bold shadow-2 overflow-hidden q-mb-xs" style="border: 3px solid #ffffff;">
+                      <img v-if="m.foto_url" :src="getPhotoPreviewUrl({ url: m.foto_url, id: m.foto_id })" alt="Foto Ketua RT" style="width:100%;height:100%;object-fit:cover;" />
+                      <span v-else>{{ getInitials(m.nama) }}</span>
+                    </q-avatar>
+                    <div><q-badge color="teal-9" class="q-px-md q-py-xs text-weight-bold">{{ m.jabatan }}</q-badge></div>
+                    <div class="text-h6 text-weight-bolder text-grey-9 q-mt-xs leading-tight">{{ m.nama || '-' }}</div>
+                    <div v-if="m.no_rumah" class="text-caption text-teal-9 text-weight-medium">Rumah {{ m.no_rumah }}</div>
+                    <div v-if="m.tugas" class="text-caption text-grey-7 q-mt-xs" style="display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;">{{ m.tugas }}</div>
+                    <div v-if="m.no_hp" class="q-mt-xs no-print" @click.stop>
+                      <q-btn outline dense no-caps size="xs" color="green-8" icon="chat" :label="'WA: ' + m.no_hp" class="q-px-sm" type="a" :href="buildWaUrl(m.no_hp)" target="_blank" />
+                    </div>
+                  </div>
+                </div>
+              </div>
+              <div v-if="orgInti.length || orgSeksi.length" class="org-connector-v"></div>
+            </template>
+
+            <!-- TINGKAT 3: PENGURUS INTI (WAKIL / SEKRETARIS / BENDAHARA) -->
+            <template v-if="orgInti.length">
+              <div class="text-center">
+                <div class="org-tier-label bg-indigo-1 text-indigo-10">
+                  <q-icon name="groups" size="14px" /> Pengurus Inti (Sekretaris &amp; Bendahara)
+                </div>
+              </div>
+              <div :class="orgInti.length > 1 ? 'org-branch-wrap' : ''">
+                <div class="row justify-center q-col-gutter-md">
+                  <div
+                    v-for="(m, idx) in orgInti"
+                    :key="m.id"
+                    class="col-12 col-sm-6 col-md-4 col-lg-3"
+                    :class="orgInti.length > 1 ? 'org-branch-item' : ''"
+                  >
+                    <div class="org-node-card org-node-inti full-height column justify-between cursor-pointer text-center" @click="openOrgDetail(m)">
+                      <div>
+                        <div v-if="canEditOrg" class="row justify-end q-gutter-xs no-print" style="margin: -4px -4px 4px 0;" @click.stop>
+                          <q-btn v-if="idx > 0" flat dense round size="xs" icon="chevron_left" color="grey-7" @click="moveOrgMember(m, -1)"><q-tooltip>Geser Kiri</q-tooltip></q-btn>
+                          <q-btn v-if="idx < orgInti.length - 1" flat dense round size="xs" icon="chevron_right" color="grey-7" @click="moveOrgMember(m, 1)"><q-tooltip>Geser Kanan</q-tooltip></q-btn>
+                          <q-btn flat dense round size="xs" icon="edit" color="indigo-7" @click="openOrgMemberDialog(m)"><q-tooltip>Edit Pengurus</q-tooltip></q-btn>
+                          <q-btn flat dense round size="xs" icon="delete" color="negative" @click="deleteOrgMember(m)"><q-tooltip>Hapus</q-tooltip></q-btn>
+                        </div>
+                        <q-avatar size="58px" color="indigo-8" text-color="white" class="text-subtitle1 text-weight-bold shadow-1 overflow-hidden q-mb-xs">
+                          <img v-if="m.foto_url" :src="getPhotoPreviewUrl({ url: m.foto_url, id: m.foto_id })" alt="Foto pengurus" style="width:100%;height:100%;object-fit:cover;" />
+                          <span v-else>{{ getInitials(m.nama) }}</span>
+                        </q-avatar>
+                        <div><q-badge color="indigo-8" class="q-px-sm">{{ m.jabatan }}</q-badge></div>
+                        <div class="text-subtitle1 text-weight-bold text-grey-9 q-mt-xs leading-tight">{{ m.nama || '-' }}</div>
+                        <div v-if="m.no_rumah" class="text-caption text-grey-6">Rumah {{ m.no_rumah }}</div>
+                        <div v-if="m.tugas" class="text-caption text-grey-7 q-mt-xs" style="display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;">{{ m.tugas }}</div>
+                      </div>
+                      <div v-if="m.no_hp" class="q-mt-xs no-print" @click.stop>
+                        <q-btn flat dense no-caps size="xs" color="green-8" icon="chat" :label="m.no_hp" type="a" :href="buildWaUrl(m.no_hp)" target="_blank" />
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+              <div v-if="orgSeksi.length" class="org-connector-v"></div>
+            </template>
+
+            <!-- TINGKAT 4: SEKSI / BIDANG -->
+            <template v-if="orgSeksi.length">
+              <div class="text-center">
+                <div class="org-tier-label bg-teal-1 text-teal-9">
+                  <q-icon name="diversity_3" size="14px" /> Koordinator Seksi / Bidang
+                </div>
+              </div>
+              <div :class="orgSeksi.length > 1 ? 'org-branch-wrap' : ''">
+                <div class="row justify-center q-col-gutter-md">
+                  <div
+                    v-for="(m, idx) in orgSeksi"
+                    :key="m.id"
+                    class="col-12 col-sm-6 col-md-4"
+                    :class="orgSeksi.length > 1 && idx < 3 ? 'org-branch-item' : ''"
+                  >
+                    <div class="org-node-card org-node-seksi full-height column justify-between cursor-pointer" @click="openOrgDetail(m)">
+                      <div>
+                        <div class="row items-start no-wrap q-gutter-sm">
+                          <q-avatar size="48px" color="teal-7" text-color="white" class="text-body2 text-weight-bold shadow-1 overflow-hidden">
+                            <img v-if="m.foto_url" :src="getPhotoPreviewUrl({ url: m.foto_url, id: m.foto_id })" alt="Foto seksi" style="width:100%;height:100%;object-fit:cover;" />
+                            <span v-else>{{ getInitials(m.nama) }}</span>
+                          </q-avatar>
+                          <div class="col" style="min-width: 0;">
+                            <div class="row items-start justify-between no-wrap">
+                              <q-badge color="teal-8" class="q-mb-xs" style="white-space: normal;">{{ m.jabatan }}</q-badge>
+                              <div v-if="canEditOrg" class="row no-wrap no-print" @click.stop>
+                                <q-btn v-if="idx > 0" flat dense round size="xs" icon="chevron_left" color="grey-7" @click="moveOrgMember(m, -1)"><q-tooltip>Geser Kiri</q-tooltip></q-btn>
+                                <q-btn v-if="idx < orgSeksi.length - 1" flat dense round size="xs" icon="chevron_right" color="grey-7" @click="moveOrgMember(m, 1)"><q-tooltip>Geser Kanan</q-tooltip></q-btn>
+                                <q-btn flat dense round size="xs" icon="edit" color="indigo-7" @click="openOrgMemberDialog(m)"><q-tooltip>Edit</q-tooltip></q-btn>
+                                <q-btn flat dense round size="xs" icon="delete" color="negative" @click="deleteOrgMember(m)"><q-tooltip>Hapus</q-tooltip></q-btn>
+                              </div>
+                            </div>
+                            <div class="text-body1 text-weight-bold text-grey-9 leading-tight">{{ m.nama || '-' }}</div>
+                            <div v-if="m.no_rumah" class="text-caption text-grey-6">Rumah {{ m.no_rumah }}</div>
+                          </div>
+                        </div>
+                        <div v-if="m.tugas" class="text-caption text-grey-7 q-mt-sm" style="display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;">{{ m.tugas }}</div>
+                      </div>
+                      <div v-if="m.no_hp" class="q-mt-xs no-print" @click.stop>
+                        <q-btn flat dense no-caps size="xs" color="green-8" icon="chat" :label="m.no_hp" type="a" :href="buildWaUrl(m.no_hp)" target="_blank" />
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </template>
+
+            <div v-if="!(orgData.members || []).length" class="text-center text-grey-6 q-py-xl">
+              <q-icon name="account_tree" size="48px" color="grey-4" />
+              <div class="q-mt-sm">Belum ada data pengurus pada struktur organisasi RT.</div>
+              <q-btn v-if="canEditOrg" unelevated no-caps color="teal-8" icon="person_add" label="Tambah Pengurus Pertama" class="q-mt-md" @click="openOrgMemberDialog()" />
+            </div>
+          </div>
+
+          <!-- Catatan Kaki & Info Pembaruan -->
+          <div v-if="orgData.catatan || orgData.updated_by" class="q-mt-md q-pt-sm row items-center justify-between q-gutter-xs text-caption text-grey-6" style="border-top: 1px dashed #cbd5e1;">
+            <div v-if="orgData.catatan" class="text-grey-8">{{ orgData.catatan }}</div>
+            <div v-if="orgData.updated_by">
+              Terakhir diperbarui oleh <strong>{{ orgData.updated_by }}</strong>
+              <span v-if="orgData.updated_at"> ({{ formatDateID(orgData.updated_at) }})</span>
+            </div>
+          </div>
+        </q-card>
+      </template>
+
+      <!-- Dialog Detail Pengurus (Saat Warga Klik Kartu di Bagan) -->
+      <q-dialog v-model="orgDetailDialog">
+        <q-card style="width: 420px; max-width: 94vw; border-radius: 16px;">
+          <q-card-section class="bg-teal-8 text-white row items-center justify-between">
+            <div class="text-subtitle1 text-weight-bold">Profil Pengurus RT</div>
+            <q-btn flat round dense icon="close" v-close-popup />
+          </q-card-section>
+          <q-card-section class="text-center q-pt-lg">
+            <q-avatar size="92px" color="teal-8" text-color="white" class="text-h4 text-weight-bold shadow-2 overflow-hidden q-mb-sm" style="border: 3px solid #f0fdfa;">
+              <img v-if="orgDetailItem.foto_url" :src="getPhotoPreviewUrl({ url: orgDetailItem.foto_url, id: orgDetailItem.foto_id })" alt="Foto pengurus" style="width:100%;height:100%;object-fit:cover;" />
+              <span v-else>{{ getInitials(orgDetailItem.nama) }}</span>
+            </q-avatar>
+            <div><q-badge color="teal-9" class="q-px-md q-py-xs">{{ orgDetailItem.jabatan }}</q-badge></div>
+            <div class="text-h6 text-weight-bolder text-grey-9 q-mt-xs">{{ orgDetailItem.nama || '-' }}</div>
+            <div v-if="orgDetailItem.no_rumah" class="text-body2 text-grey-7">Rumah {{ orgDetailItem.no_rumah }}</div>
+            <div v-if="orgDetailItem.tugas" class="q-mt-md q-pa-sm rounded-borders bg-grey-1 text-body2 text-grey-8 text-left" style="border: 1px solid #e2e8f0;">
+              <div class="text-caption text-weight-bold text-teal-9 q-mb-xs">Bidang Tugas &amp; Tanggung Jawab</div>
+              <div style="white-space: pre-line;">{{ orgDetailItem.tugas }}</div>
+            </div>
+            <div v-if="orgDetailItem.no_hp" class="q-mt-md">
+              <q-btn
+                unelevated no-caps color="green-7" icon="chat"
+                :label="'Hubungi via WhatsApp (' + orgDetailItem.no_hp + ')'"
+                class="full-width"
+                type="a" :href="buildWaUrl(orgDetailItem.no_hp)" target="_blank"
+              />
+            </div>
+          </q-card-section>
+          <q-card-actions align="right" class="q-px-md q-pb-md">
+            <q-btn v-if="canEditOrg" outline dense no-caps color="indigo-8" icon="edit" label="Edit Data" class="q-px-sm" @click="orgDetailDialog = false; openOrgMemberDialog(orgDetailItem);" />
+            <q-btn flat no-caps color="grey-8" label="Tutup" v-close-popup />
+          </q-card-actions>
+        </q-card>
+      </q-dialog>
+
+      <!-- Dialog Tambah / Edit Pengurus Struktur Organisasi (Superadmin & Ketua RT) -->
+      <q-dialog v-model="orgMemberDialog" persistent>
+        <q-card style="width: 540px; max-width: 96vw;">
+          <q-card-section class="bg-teal-8 text-white row items-center justify-between">
+            <div class="text-subtitle1 text-weight-bold">{{ orgMemberForm.id ? 'Edit Pengurus RT' : 'Tambah Pengurus ke Bagan RT' }}</div>
+            <q-btn flat round dense icon="close" v-close-popup />
+          </q-card-section>
+          <q-card-section style="max-height: 78vh; overflow-y: auto;">
+            <q-form @submit.prevent="submitOrgMember" class="q-gutter-sm">
+              <!-- Foto Pengurus -->
+              <div class="row items-center q-gutter-md q-pa-sm rounded-borders bg-grey-1" style="border: 1px solid #e2e8f0;">
+                <input ref="orgPhotoCamRef" type="file" accept="image/*" capture="user" style="display:none;" @change="onPickOrgMemberPhoto" />
+                <input ref="orgPhotoFileRef" type="file" accept="image/*" style="display:none;" @change="onPickOrgMemberPhoto" />
+                <q-avatar size="64px" color="teal-8" text-color="white" class="text-h6 text-weight-bold overflow-hidden">
+                  <img v-if="orgMemberForm.foto_url" :src="getPhotoPreviewUrl({ url: orgMemberForm.foto_url, id: orgMemberForm.foto_id })" alt="Foto pengurus" style="width:100%;height:100%;object-fit:cover;" />
+                  <span v-else>{{ getInitials(orgMemberForm.nama) }}</span>
+                </q-avatar>
+                <div class="col">
+                  <div class="text-caption text-weight-bold text-grey-8 q-mb-xs">Foto Profil Pengurus (Opsional, &lt; 1 MB)</div>
+                  <div class="row q-gutter-xs">
+                    <q-btn outline dense no-caps size="sm" color="teal-8" icon="photo_camera" label="Kamera" :loading="orgPhotoUploading" @click="triggerOrgPhotoCam" />
+                    <q-btn outline dense no-caps size="sm" color="indigo-8" icon="photo_library" label="Pilih Foto" :loading="orgPhotoUploading" @click="triggerOrgPhotoFile" />
+                    <q-btn v-if="orgMemberForm.foto_url" flat dense no-caps size="sm" color="negative" icon="delete" label="Hapus" @click="orgMemberForm.foto_url = ''; orgMemberForm.foto_id = '';" />
+                  </div>
+                </div>
+              </div>
+
+              <q-select
+                v-model="orgMemberForm.level"
+                :options="orgLevelOptions"
+                option-value="value"
+                option-label="label"
+                emit-value map-options
+                outlined dense
+                label="Tingkat / Posisi di Bagan *"
+              />
+
+              <q-input v-model="orgMemberForm.jabatan" outlined dense label="Nama Jabatan *" :rules="[v=>!!v||'Jabatan wajib diisi']" placeholder="Contoh: Ketua RT, Sekretaris 1, Seksi Keamanan" />
+              <div class="row wrap q-gutter-xs">
+                <q-chip
+                  v-for="preset in orgJabatanSuggestions"
+                  :key="preset"
+                  clickable dense size="sm" color="teal-1" text-color="teal-10" class="q-ma-none"
+                  @click="orgMemberForm.jabatan = preset"
+                >
+                  {{ preset }}
+                </q-chip>
+              </div>
+
+              <q-input v-model="orgMemberForm.nama" outlined dense label="Nama Lengkap Pengurus *" :rules="[v=>!!v||'Nama wajib diisi']" />
+
+              <div class="row q-col-gutter-sm">
+                <div class="col-12 col-sm-5">
+                  <q-input v-model="orgMemberForm.no_rumah" outlined dense label="No. Rumah (Opsional)" placeholder="Contoh: C20" />
+                </div>
+                <div class="col-12 col-sm-7">
+                  <q-input v-model="orgMemberForm.no_hp" outlined dense label="No. HP / WhatsApp (Opsional)" placeholder="0812xxxxxxxx" />
+                </div>
+              </div>
+
+              <q-input v-model="orgMemberForm.tugas" type="textarea" rows="3" outlined dense label="Uraian Tugas Singkat (Opsional)" placeholder="Tugas dan tanggung jawab singkat jabatan ini..." />
+
+              <div class="row justify-end q-gutter-sm q-mt-md">
+                <q-btn flat no-caps label="Batal" v-close-popup />
+                <q-btn type="submit" unelevated no-caps color="teal-8" icon="save" label="Simpan ke Bagan" :loading="orgSaving" :disable="orgPhotoUploading" />
+              </div>
+            </q-form>
+          </q-card-section>
+        </q-card>
+      </q-dialog>
+
+      <!-- Dialog Edit Judul, Periode & Catatan Bagan (Superadmin & Ketua RT) -->
+      <q-dialog v-model="orgMetaDialog" persistent>
+        <q-card style="width: 500px; max-width: 95vw;">
+          <q-card-section class="bg-indigo-8 text-white row items-center justify-between">
+            <div class="text-subtitle1 text-weight-bold">Edit Judul &amp; Periode Bagan RT</div>
+            <q-btn flat round dense icon="close" v-close-popup />
+          </q-card-section>
+          <q-card-section>
+            <q-form @submit.prevent="submitOrgMeta" class="q-gutter-sm">
+              <q-input v-model="orgMetaForm.judul" outlined dense label="Judul Bagan *" :rules="[v=>!!v||'Wajib diisi']" />
+              <q-input v-model="orgMetaForm.subjudul" outlined dense label="Subjudul / Wilayah RT" />
+              <q-input v-model="orgMetaForm.periode" outlined dense label="Masa Bakti / Periode" placeholder="Contoh: 2026 - 2029" />
+              <q-input v-model="orgMetaForm.catatan" type="textarea" rows="2" outlined dense label="Catatan Kaki / Nomor SK (Opsional)" placeholder="Contoh: Berdasarkan SK Lurah Serua Indah No. ..." />
+              <div class="row justify-end q-gutter-sm q-mt-md">
+                <q-btn flat no-caps label="Batal" v-close-popup />
+                <q-btn type="submit" unelevated no-caps color="indigo-8" icon="save" label="Simpan Info Bagan" :loading="orgSaving" />
+              </div>
+            </q-form>
+          </q-card-section>
+        </q-card>
+      </q-dialog>
 
       <!-- Dialog Baca Detail Pengumuman Lengkap + Galeri Foto Kegiatan -->
       <q-dialog v-model="readDialog" :maximized="$q.screen.lt.sm" transition-show="slide-up" transition-hide="slide-down">
@@ -5454,10 +5963,16 @@ window.CompInfo = {
     </div>
   `,
   setup(props) {
-    const { ref, reactive, computed, onMounted } = Vue;
+    const { ref, reactive, computed, watch, onMounted } = Vue;
     const $q = Quasar.useQuasar();
     const isAdmin = computed(() => SiwargaAPI.isAdminRole(props.user));
     const canManage = computed(() => SiwargaAPI.isFinanceStaff(props.user));
+    const canEditOrg = computed(() => {
+      const r = String((props.user && props.user.role) || '').trim().toLowerCase();
+      const lbl = String((props.user && props.user.role_label) || '').trim().toLowerCase();
+      return r === 'superadmin' || r === 'ketua_rt' || lbl === 'ketua rt';
+    });
+
     const loading = ref(false);
     const saving = ref(false);
     const list = ref([]);
@@ -5476,6 +5991,283 @@ window.CompInfo = {
     const lightboxDialog = ref(false);
     const lightboxPhoto = ref({});
     const form = reactive({ id: '', judul: '', kategori: 'Umum', prioritas: 'Normal', isi: '', pinned: false, status: 'Aktif', lampiran_url: '', lampiran_id: '', lampiran_nama: '' });
+
+    // State Bagan Struktur Organisasi RT
+    const orgLoading = ref(false);
+    const orgLoaded = ref(false);
+    const orgSaving = ref(false);
+    const orgData = ref({
+      periode: '',
+      judul: 'Struktur Organisasi Pengurus RT',
+      subjudul: '',
+      catatan: '',
+      updated_at: '',
+      updated_by: '',
+      members: []
+    });
+    const orgDetailDialog = ref(false);
+    const orgDetailItem = ref({});
+    const orgMemberDialog = ref(false);
+    const orgMemberForm = reactive({ id: '', level: 'seksi', jabatan: '', nama: '', no_rumah: '', no_hp: '', tugas: '', foto_url: '', foto_id: '', order: 1 });
+    const orgPhotoCamRef = ref(null);
+    const orgPhotoFileRef = ref(null);
+    const orgPhotoUploading = ref(false);
+    const orgMetaDialog = ref(false);
+    const orgMetaForm = reactive({ judul: '', subjudul: '', periode: '', catatan: '' });
+
+    const orgLevelOptions = [
+      { value: 'penasehat', label: 'Penasehat / Pembina RT (Atas · Garis Koordinasi)' },
+      { value: 'ketua', label: 'Ketua RT (Pimpinan Utama)' },
+      { value: 'inti', label: 'Pengurus Inti (Wakil Ketua / Sekretaris / Bendahara)' },
+      { value: 'seksi', label: 'Koordinator Seksi / Bidang' }
+    ];
+
+    const orgJabatanSuggestions = computed(() => {
+      if (orgMemberForm.level === 'penasehat') return ['Penasehat RT', 'Pembina RT', 'Sesepuh Lingkungan'];
+      if (orgMemberForm.level === 'ketua') return ['Ketua RT'];
+      if (orgMemberForm.level === 'inti') return ['Wakil Ketua RT', 'Sekretaris 1', 'Sekretaris 2', 'Bendahara 1', 'Bendahara 2'];
+      return [
+        'Seksi Keamanan & Ketertiban',
+        'Seksi Sarana & Lingkungan',
+        'Seksi Humas & Komunikasi',
+        'Seksi Sosial & Kemasyarakatan',
+        'Seksi Pemuda & Olahraga',
+        'Seksi Kerohanian',
+        'Seksi PKK / Pemberdayaan'
+      ];
+    });
+
+    const orgPenasehat = computed(() => (orgData.value.members || []).filter(m => m.level === 'penasehat'));
+    const orgKetua = computed(() => (orgData.value.members || []).filter(m => m.level === 'ketua'));
+    const orgInti = computed(() => (orgData.value.members || []).filter(m => m.level === 'inti'));
+    const orgSeksi = computed(() => (orgData.value.members || []).filter(m => m.level === 'seksi' || (m.level !== 'penasehat' && m.level !== 'ketua' && m.level !== 'inti')));
+
+    function getInitials(name) {
+      const s = String(name || '').trim();
+      if (!s || s === '-') return 'RT';
+      return s.split(/\s+/).slice(0, 2).map(w => (w[0] || '').toUpperCase()).join('') || 'RT';
+    }
+
+    function buildWaUrl(phone) {
+      const digits = String(phone || '').replace(/[^0-9]/g, '');
+      if (!digits) return '#';
+      const normalized = digits.startsWith('0') ? ('62' + digits.slice(1)) : (digits.startsWith('62') ? digits : ('62' + digits));
+      return 'https://wa.me/' + normalized;
+    }
+
+    async function loadOrgStructure() {
+      orgLoading.value = true;
+      try {
+        const res = await SiwargaAPI.call('getOrgStructure');
+        if (res && res.structure) {
+          orgData.value = res.structure;
+        }
+        orgLoaded.value = true;
+      } catch (err) {
+        $q.notify({ type: 'negative', message: err.message });
+      } finally {
+        orgLoading.value = false;
+      }
+    }
+
+    async function persistOrgStructure(nextStructure, successMsg) {
+      orgSaving.value = true;
+      try {
+        const res = await SiwargaAPI.call('saveOrgStructure', { structure: nextStructure });
+        if (res && res.structure) {
+          orgData.value = res.structure;
+        }
+        $q.notify({ type: 'positive', message: successMsg || 'Struktur Organisasi RT berhasil disimpan.' });
+        return true;
+      } catch (err) {
+        $q.notify({ type: 'negative', message: err.message });
+        return false;
+      } finally {
+        orgSaving.value = false;
+      }
+    }
+
+    function openOrgDetail(member) {
+      orgDetailItem.value = member || {};
+      orgDetailDialog.value = true;
+    }
+
+    function openOrgMemberDialog(member) {
+      if (!canEditOrg.value) return;
+      if (member) {
+        Object.assign(orgMemberForm, {
+          id: member.id || '',
+          level: member.level || 'seksi',
+          jabatan: member.jabatan || '',
+          nama: member.nama === '-' ? '' : (member.nama || ''),
+          no_rumah: member.no_rumah || '',
+          no_hp: member.no_hp || '',
+          tugas: member.tugas || '',
+          foto_url: member.foto_url || '',
+          foto_id: member.foto_id || '',
+          order: Number(member.order || 1)
+        });
+      } else {
+        Object.assign(orgMemberForm, {
+          id: '',
+          level: 'seksi',
+          jabatan: '',
+          nama: '',
+          no_rumah: '',
+          no_hp: '',
+          tugas: '',
+          foto_url: '',
+          foto_id: '',
+          order: (orgData.value.members || []).length + 1
+        });
+      }
+      orgMemberDialog.value = true;
+    }
+
+    function triggerOrgPhotoCam() {
+      if (orgPhotoCamRef.value) {
+        orgPhotoCamRef.value.value = '';
+        orgPhotoCamRef.value.click();
+      }
+    }
+
+    function triggerOrgPhotoFile() {
+      if (orgPhotoFileRef.value) {
+        orgPhotoFileRef.value.value = '';
+        orgPhotoFileRef.value.click();
+      }
+    }
+
+    async function onPickOrgMemberPhoto(evt) {
+      const files = evt && evt.target && evt.target.files;
+      const file = files && files[0];
+      if (!file) return;
+      orgPhotoUploading.value = true;
+      try {
+        const fp = await SiwargaAPI.readFileAsPayload(file, { maxBytes: 850 * 1024, maxDim: 800 });
+        const res = await SiwargaAPI.call('uploadOrgMemberPhoto', {
+          filePayload: fp,
+          old_foto_id: orgMemberForm.foto_id || ''
+        });
+        if (res && res.foto_url) {
+          orgMemberForm.foto_url = res.foto_url;
+          orgMemberForm.foto_id = res.foto_id || '';
+          $q.notify({ type: 'positive', message: 'Foto pengurus berhasil diunggah.' });
+        }
+      } catch (err) {
+        $q.notify({ type: 'negative', message: err.message });
+      } finally {
+        orgPhotoUploading.value = false;
+      }
+    }
+
+    async function submitOrgMember() {
+      if (!canEditOrg.value) return;
+      const members = (orgData.value.members || []).map(m => Object.assign({}, m));
+      const cleanItem = {
+        id: orgMemberForm.id || ('ORG-' + Date.now().toString(36).toUpperCase()),
+        level: orgMemberForm.level || 'seksi',
+        jabatan: String(orgMemberForm.jabatan || '').trim(),
+        nama: String(orgMemberForm.nama || '').trim() || '-',
+        no_rumah: String(orgMemberForm.no_rumah || '').trim(),
+        no_hp: String(orgMemberForm.no_hp || '').trim(),
+        tugas: String(orgMemberForm.tugas || '').trim(),
+        foto_url: orgMemberForm.foto_url || '',
+        foto_id: orgMemberForm.foto_id || '',
+        order: Number(orgMemberForm.order || (members.length + 1))
+      };
+      const idx = members.findIndex(m => String(m.id) === String(cleanItem.id));
+      if (idx >= 0) members[idx] = cleanItem;
+      else members.push(cleanItem);
+
+      const nextStruct = Object.assign({}, orgData.value, { members: members });
+      const ok = await persistOrgStructure(nextStruct, idx >= 0 ? 'Data pengurus diperbarui.' : 'Pengurus baru ditambahkan ke bagan.');
+      if (ok) orgMemberDialog.value = false;
+    }
+
+    function moveOrgMember(member, delta) {
+      if (!canEditOrg.value || !member) return;
+      const sameLevel = (orgData.value.members || []).filter(m => m.level === member.level);
+      const pos = sameLevel.findIndex(m => String(m.id) === String(member.id));
+      const targetPos = pos + delta;
+      if (pos < 0 || targetPos < 0 || targetPos >= sameLevel.length) return;
+
+      const swapped = sameLevel.slice();
+      const tmp = swapped[pos];
+      swapped[pos] = swapped[targetPos];
+      swapped[targetPos] = tmp;
+
+      const others = (orgData.value.members || []).filter(m => m.level !== member.level);
+      const merged = others.concat(swapped).map((m, i) => Object.assign({}, m, { order: i + 1 }));
+      persistOrgStructure(Object.assign({}, orgData.value, { members: merged }), 'Urutan bagan diperbarui.');
+    }
+
+    function deleteOrgMember(member) {
+      if (!canEditOrg.value || !member) return;
+      $q.dialog({
+        title: 'Hapus dari Bagan Struktur?',
+        message: 'Hapus "' + member.jabatan + ' — ' + member.nama + '" dari bagan struktur organisasi RT?',
+        cancel: { label: 'Batal', flat: true },
+        ok: { label: 'Ya, Hapus', color: 'negative', unelevated: true }
+      }).onOk(() => {
+        const nextMembers = (orgData.value.members || []).filter(m => String(m.id) !== String(member.id));
+        persistOrgStructure(Object.assign({}, orgData.value, { members: nextMembers }), 'Jabatan dihapus dari bagan.');
+      });
+    }
+
+    function openOrgMetaDialog() {
+      if (!canEditOrg.value) return;
+      Object.assign(orgMetaForm, {
+        judul: orgData.value.judul || 'Struktur Organisasi Pengurus RT',
+        subjudul: orgData.value.subjudul || [props.settings && props.settings.nama_rt, props.settings && props.settings.nama_lingkungan].filter(Boolean).join(' · '),
+        periode: orgData.value.periode || '',
+        catatan: orgData.value.catatan || ''
+      });
+      orgMetaDialog.value = true;
+    }
+
+    async function submitOrgMeta() {
+      if (!canEditOrg.value) return;
+      const nextStruct = Object.assign({}, orgData.value, {
+        judul: orgMetaForm.judul,
+        subjudul: orgMetaForm.subjudul,
+        periode: orgMetaForm.periode,
+        catatan: orgMetaForm.catatan
+      });
+      const ok = await persistOrgStructure(nextStruct, 'Judul & periode bagan berhasil diperbarui.');
+      if (ok) orgMetaDialog.value = false;
+    }
+
+    function confirmResetOrgDefault() {
+      if (!canEditOrg.value) return;
+      $q.dialog({
+        title: 'Sinkron Ulang Struktur dari Data Pengaturan & Akun?',
+        message: 'Struktur bagan akan diisi ulang otomatis dari nama Pengurus di Pengaturan RT serta akun aktif dengan peran Pengurus (Ketua RT, Sekretaris, Bendahara, Penasehat, dan Seksi). Perubahan manual sebelumnya pada bagan akan diganti.',
+        cancel: { label: 'Batal', flat: true },
+        ok: { label: 'Ya, Sinkronkan', color: 'teal-8', unelevated: true }
+      }).onOk(async () => {
+        orgSaving.value = true;
+        try {
+          const res = await SiwargaAPI.call('saveOrgStructure', { reset_from_default: true });
+          if (res && res.structure) orgData.value = res.structure;
+          $q.notify({ type: 'positive', message: 'Bagan berhasil disinkronkan dari data Pengaturan & Akun Pengurus!' });
+        } catch (err) {
+          $q.notify({ type: 'negative', message: err.message });
+        } finally {
+          orgSaving.value = false;
+        }
+      });
+    }
+
+    function printOrgChart() {
+      window.print();
+    }
+
+    watch(activeTab, (val) => {
+      if (val === 'struktur' && !orgLoaded.value) {
+        loadOrgStructure();
+      }
+    });
 
     const MONTH_NAMES_FULL = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
     const NEW_DAYS_THRESHOLD = 7;
@@ -5617,7 +6409,7 @@ window.CompInfo = {
       const raw = String(foto.preview_url || foto.url || '');
       if (!raw) return '';
       if (raw.startsWith('data:image/') || raw.indexOf('drive.google.com/thumbnail') !== -1) return raw;
-      const fid = foto.id && String(foto.id).indexOf('FOTO-') !== 0 ? String(foto.id) : extractDriveId(raw);
+      const fid = foto.id && String(foto.id).indexOf('FOTO-') !== 0 && String(foto.id).indexOf('ORGIMG-') !== 0 ? String(foto.id) : extractDriveId(raw);
       if (fid) return 'https://drive.google.com/thumbnail?id=' + fid + '&sz=w1200';
       return raw;
     }
@@ -5637,7 +6429,6 @@ window.CompInfo = {
       if (!item || !item.lampiran_url) return false;
       const gal = Array.isArray(item.galeri_foto) ? item.galeri_foto : [];
       if (!gal.length) return true;
-      // Sembunyikan jika lampiran tunggal sama dengan salah satu foto di galeri agar tidak tampil ganda
       return !gal.some(f => (item.lampiran_id && String(f.id) === String(item.lampiran_id)) || String(f.url) === String(item.lampiran_url));
     }
 
@@ -5843,11 +6634,18 @@ window.CompInfo = {
     onMounted(loadData);
 
     return {
-      isAdmin, canManage, loading, saving, activeTab, search, filterKategori,
+      isAdmin, canManage, canEditOrg, loading, saving, activeTab, search, filterKategori,
       activeNewsList, archivedNewsList, unreadNewCount, filteredList,
       dialog, readDialog, readItem, form, uploadFile,
       infoCameraRef, infoMultiRef, uploadingGaleri, uploadGaleriProgressText, removingPhotoId,
       lightboxDialog, lightboxPhoto,
+      orgLoading, orgSaving, orgData, orgDetailDialog, orgDetailItem,
+      orgMemberDialog, orgMemberForm, orgPhotoCamRef, orgPhotoFileRef, orgPhotoUploading,
+      orgMetaDialog, orgMetaForm, orgLevelOptions, orgJabatanSuggestions,
+      orgPenasehat, orgKetua, orgInti, orgSeksi,
+      getInitials, buildWaUrl, loadOrgStructure, openOrgDetail, openOrgMemberDialog,
+      triggerOrgPhotoCam, triggerOrgPhotoFile, onPickOrgMemberPhoto, submitOrgMember,
+      moveOrgMember, deleteOrgMember, openOrgMetaDialog, submitOrgMeta, confirmResetOrgDefault, printOrgChart,
       priorityColor, isPinned, isRecentInfo, isManuallyArchived, isArchivedItem, isUnreadNews, isReadByMe, isNewBadgeVisible,
       cardAccentStyle, readerHeaderClass, isImageLampiran, getLampiranPreviewUrl, getPhotoPreviewUrl, getCardCoverUrl, shouldShowSingleLampiran,
       formatDateLongID, formatRelativeAge, openReadDialog, markAllAsRead, toggleArchiveItem,
@@ -16198,6 +16996,7 @@ window.CompProfile = {
             <comp-info
               v-else-if="activePage === 'info'"
               :user="currentUser"
+              :settings="settings"
             />
             <comp-kegiatan
               v-else-if="activePage === 'kegiatan'"
