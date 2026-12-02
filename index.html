@@ -17009,7 +17009,7 @@ window.CompProfile = {
                         hint="Wajib diisi — menerima email otomatis saat pembayaran IPL diverifikasi"
                         :rules="[
                           v => !!(v && String(v).trim()) || 'Alamat email wajib diisi',
-                          v => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(v || '').trim()) || 'Format alamat email tidak valid'
+                          v => isValidEmail(v) || 'Format alamat email tidak valid'
                         ]"
                       >
                         <template #prepend><q-icon name="mail" color="teal-8" /></template>
@@ -17947,13 +17947,17 @@ window.CompProfile = {
 
     const roleMeta = computed(() => SiwargaAPI.getRoleMeta(profileUser.value.role || (props.user && props.user.role) || 'warga', props.settings));
 
+    function isValidEmail(v) {
+      return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(v || '').trim());
+    }
+
     onMounted(loadProfile);
 
     return {
       tab, loading, savingProfile, savingFoto, savingAnggota, deletingAnggotaKey, savingPwd, showCur, showNew, showConf,
       fotoInputRef, pendingFotoPayload, fotoPreviewDataUrl, avatarLoadError, fotoPreviewDialog, avatarSrc,
       kkCameraRef, kkFileRef, ktpCameraRef, ktpFileRef, pendingKkPayload, pendingKtpPayload, kkSizeInfo, ktpSizeInfo, compressingDoc,
-      kkPreviewSrc, ktpPreviewSrc, hasKkDoc, hasKtpDoc, missingRequiredFields,
+      kkPreviewSrc, ktpPreviewSrc, hasKkDoc, hasKtpDoc, missingRequiredFields, isValidEmail,
       docPreviewDialog, docPreviewTitle, docPreviewUrl, docPreviewOriginalUrl,
       profileUser, keluarga, anggotaList, anggotaDialog, anggotaColumns,
       accountForm, kkForm, wargaForm, pwdForm, initials, roleMeta,
@@ -18359,7 +18363,7 @@ window.CompProfile = {
                       hint="Wajib — notifikasi persetujuan & bukti IPL"
                       :rules="[
                         v => !!(v && String(v).trim()) || 'Email wajib diisi',
-                        v => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(v || '').trim()) || 'Format email tidak valid'
+                        v => isValidEmail(v) || 'Format email tidak valid'
                       ]"
                     >
                       <template #prepend><q-icon name="mail" color="teal-8" /></template>
@@ -19046,6 +19050,10 @@ window.CompProfile = {
         const regStatusLoading = ref(false);
         const regStatusResult = ref(null);
         const regStatusForm = reactive({ no_rumah: '', no_hp_last4: '' });
+
+        function isValidEmail(v) {
+          return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(v || '').trim());
+        }
 
         const regMissingRequired = computed(() => {
           const miss = [];
@@ -19963,6 +19971,7 @@ window.CompProfile = {
           regKtpPreview,
           regForm,
           regMissingRequired,
+          isValidEmail,
           openRegDialog,
           onRegNoRumahChange,
           triggerRegDoc,
