@@ -8150,6 +8150,86 @@ window.CompFinanceIpl = {
               label="Log WA"
               @click="openWaLogDialog"
             />
+            <q-btn-dropdown
+              v-if="canManage"
+              unelevated
+              dense
+              no-caps
+              class="q-px-sm"
+              :class="$q.screen.xs ? 'full-width' : ''"
+              color="green-9"
+              icon="table_view"
+              label="Export Excel"
+              :loading="exportingExcel"
+              :disable="!rows.length"
+            >
+              <q-list dense style="min-width: 300px;">
+                <q-item-label header class="text-caption text-weight-bold text-teal-9 q-py-xs">
+                  Export Data IPL ({{ excelPeriodLabel }})
+                </q-item-label>
+                <q-item clickable v-close-popup @click="exportIplExcel('lengkap')">
+                  <q-item-section avatar style="min-width: 34px;">
+                    <q-icon name="library_books" color="teal-8" size="20px" />
+                  </q-item-section>
+                  <q-item-section>
+                    <q-item-label class="text-weight-bold text-grey-9">Lengkap: Sudah &amp; Belum Bayar</q-item-label>
+                    <q-item-label caption>3 Sheet (Ringkasan, Sudah Bayar {{ excelCounts.lunas }}, Belum Bayar {{ excelCounts.belumAll }})</q-item-label>
+                  </q-item-section>
+                  <q-item-section side>
+                    <q-badge color="teal-8">3 Sheet</q-badge>
+                  </q-item-section>
+                </q-item>
+                <q-item clickable v-close-popup :disable="!excelCounts.lunas" @click="exportIplExcel('lunas')">
+                  <q-item-section avatar style="min-width: 34px;">
+                    <q-icon name="check_circle" color="positive" size="20px" />
+                  </q-item-section>
+                  <q-item-section>
+                    <q-item-label class="text-weight-medium text-grey-9">Hanya Sudah Bayar (Lunas)</q-item-label>
+                    <q-item-label caption>Lengkap dengan metode &amp; tanggal bayar</q-item-label>
+                  </q-item-section>
+                  <q-item-section side>
+                    <q-badge color="positive">{{ excelCounts.lunas }}</q-badge>
+                  </q-item-section>
+                </q-item>
+                <q-item clickable v-close-popup :disable="!excelCounts.belumAll" @click="exportIplExcel('belum')">
+                  <q-item-section avatar style="min-width: 34px;">
+                    <q-icon name="pending_actions" color="negative" size="20px" />
+                  </q-item-section>
+                  <q-item-section>
+                    <q-item-label class="text-weight-medium text-grey-9">Hanya Belum Bayar</q-item-label>
+                    <q-item-label caption>Belum Bayar, Ditolak{{ excelCounts.pending ? ' & Menunggu Verifikasi' : '' }}</q-item-label>
+                  </q-item-section>
+                  <q-item-section side>
+                    <q-badge color="negative">{{ excelCounts.belumAll }}</q-badge>
+                  </q-item-section>
+                </q-item>
+                <q-item v-if="excelCounts.pending > 0" clickable v-close-popup @click="exportIplExcel('pending')">
+                  <q-item-section avatar style="min-width: 34px;">
+                    <q-icon name="hourglass_top" color="amber-9" size="20px" />
+                  </q-item-section>
+                  <q-item-section>
+                    <q-item-label class="text-weight-medium text-grey-9">Hanya Menunggu Verifikasi</q-item-label>
+                    <q-item-label caption>Sudah unggah bukti, menunggu verifikasi</q-item-label>
+                  </q-item-section>
+                  <q-item-section side>
+                    <q-badge color="amber-9">{{ excelCounts.pending }}</q-badge>
+                  </q-item-section>
+                </q-item>
+                <q-separator class="q-my-xs" />
+                <q-item clickable v-close-popup :disable="!filteredRows.length" @click="exportIplExcel('filtered')">
+                  <q-item-section avatar style="min-width: 34px;">
+                    <q-icon name="filter_alt" color="indigo-7" size="20px" />
+                  </q-item-section>
+                  <q-item-section>
+                    <q-item-label class="text-weight-medium text-grey-9">Sesuai Filter Tabel Saat Ini</q-item-label>
+                    <q-item-label caption>Status: {{ filterStatus }}{{ search ? (' · Cari: "' + search + '"') : '' }}</q-item-label>
+                  </q-item-section>
+                  <q-item-section side>
+                    <q-badge color="indigo-7">{{ filteredRows.length }}</q-badge>
+                  </q-item-section>
+                </q-item>
+              </q-list>
+            </q-btn-dropdown>
             <q-btn
               v-if="canManage"
               unelevated
@@ -9205,6 +9285,7 @@ window.CompFinanceIpl = {
     const waLogDialog = ref(false);
     const loadingLogs = ref(false);
     const waLogs = ref([]);
+    const exportingExcel = ref(false);
 
     const waLogColumns = [
       { name: 'tanggal', label: 'Waktu', field: 'tanggal', align: 'left', format: val => SiwargaAPI.formatDateTimeID(val) },
@@ -9790,6 +9871,399 @@ window.CompFinanceIpl = {
       }
     }
 
+    /* ===================== EXPORT EXCEL IPL (SUDAH & BELUM BAYAR) ===================== */
+    const EXCEL_MONTH_NAMES = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
+
+    const excelPeriodLabel = computed(() => {
+      const ym = String(filterPeriode.value || '').trim();
+      if (!ym || !/^\d{4}-\d{2}$/.test(ym)) return 'Semua Periode';
+      const p = ym.split('-');
+      const mIdx = parseInt(p[1], 10) - 1;
+      return (EXCEL_MONTH_NAMES[mIdx] || p[1]) + ' ' + p[0];
+    });
+
+    const excelCounts = computed(() => {
+      let lunas = 0, belum = 0, pending = 0;
+      (rows.value || []).forEach(r => {
+        const st = String(r.status || '').trim();
+        if (st === 'Lunas') lunas++;
+        else if (st === 'Menunggu Verifikasi') pending++;
+        else belum++;
+      });
+      return { lunas, belum, pending, belumAll: belum + pending, total: (rows.value || []).length };
+    });
+
+    function sortRowsForExcel(list) {
+      return (list || []).slice().sort((a, b) => {
+        const pCmp = String(a.periode || '').localeCompare(String(b.periode || ''));
+        if (pCmp !== 0) return pCmp;
+        return String(a.no_rumah || '').localeCompare(String(b.no_rumah || ''), 'id', { numeric: true, sensitivity: 'base' });
+      });
+    }
+
+    function loadScriptUrl(src) {
+      return new Promise((resolve, reject) => {
+        const existing = document.querySelector('script[src="' + src + '"]');
+        if (existing) {
+          if (existing.getAttribute('data-loaded') === 'true') return resolve();
+          existing.addEventListener('load', () => resolve());
+          existing.addEventListener('error', () => reject(new Error('Gagal memuat script ' + src)));
+          return;
+        }
+        const s = document.createElement('script');
+        s.src = src;
+        s.onload = () => { s.setAttribute('data-loaded', 'true'); resolve(); };
+        s.onerror = () => reject(new Error('Gagal memuat script ' + src));
+        document.head.appendChild(s);
+      });
+    }
+
+    async function ensureXlsxLib() {
+      if (window.XLSX && window.XLSX.utils && window.XLSX.writeFile) return window.XLSX;
+      const urls = [
+        'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js',
+        'https://unpkg.com/xlsx@0.18.5/dist/xlsx.full.min.js'
+      ];
+      for (let i = 0; i < urls.length; i++) {
+        try {
+          await loadScriptUrl(urls[i]);
+          if (window.XLSX && window.XLSX.utils && window.XLSX.writeFile) return window.XLSX;
+        } catch (e) {}
+      }
+      return null;
+    }
+
+    function buildPaidAoa(paidList, titleLine, subtitleLine) {
+      const headers = [
+        'No', 'Periode', 'No. Rumah', 'Kepala Keluarga', 'No. HP / WA',
+        'Nominal IPL', 'Denda', 'Total Bayar', 'Status',
+        'Metode Bayar', 'Rekening Tujuan', 'Tgl Bayar / Verifikasi', 'Diverifikasi Oleh', 'Catatan'
+      ];
+      const aoa = [[titleLine], [subtitleLine], [], headers];
+      let sumNominal = 0, sumDenda = 0, sumTotal = 0;
+      paidList.forEach((r, idx) => {
+        const nom = Number(r.nominal || 0);
+        const den = Number(r.denda || 0);
+        const tot = Number(r.total || (nom + den));
+        sumNominal += nom;
+        sumDenda += den;
+        sumTotal += tot;
+        const tglBayar = r.tanggal_verifikasi ? SiwargaAPI.formatDateTimeID(r.tanggal_verifikasi) : (r.tanggal_upload ? SiwargaAPI.formatDateTimeID(r.tanggal_upload) : '-');
+        const note = [r.catatan_warga, r.catatan_bendahara].filter(Boolean).join(' | ');
+        aoa.push([
+          idx + 1,
+          SiwargaAPI.formatPeriodeID(r.periode),
+          r.no_rumah || '-',
+          r.kepala_keluarga || '-',
+          r.no_hp ? String(r.no_hp) : '-',
+          nom,
+          den,
+          tot,
+          r.status || 'Lunas',
+          r.metode_bayar || '-',
+          r.rekening_tujuan || '-',
+          tglBayar,
+          r.diverifikasi_oleh || '-',
+          note || '-'
+        ]);
+      });
+      aoa.push([
+        '', '', '', 'TOTAL SUDAH BAYAR (' + paidList.length + ' tagihan)', '',
+        sumNominal, sumDenda, sumTotal, '', '', '', '', '', ''
+      ]);
+      return { aoa, currencyCols: [5, 6, 7], headerRowIdx: 3 };
+    }
+
+    function buildUnpaidAoa(unpaidList, titleLine, subtitleLine, totalLabel) {
+      const headers = [
+        'No', 'Periode', 'No. Rumah', 'Kepala Keluarga', 'No. HP / WA',
+        'Nominal IPL', 'Denda', 'Total Tagihan', 'Jatuh Tempo', 'Status', 'Catatan'
+      ];
+      const aoa = [[titleLine], [subtitleLine], [], headers];
+      let sumNominal = 0, sumDenda = 0, sumTotal = 0;
+      unpaidList.forEach((r, idx) => {
+        const nom = Number(r.nominal || 0);
+        const den = Number(r.denda || 0);
+        const tot = Number(r.total || (nom + den));
+        sumNominal += nom;
+        sumDenda += den;
+        sumTotal += tot;
+        const note = [r.catatan_bendahara, r.catatan_warga].filter(Boolean).join(' | ');
+        aoa.push([
+          idx + 1,
+          SiwargaAPI.formatPeriodeID(r.periode),
+          r.no_rumah || '-',
+          r.kepala_keluarga || '-',
+          r.no_hp ? String(r.no_hp) : '-',
+          nom,
+          den,
+          tot,
+          SiwargaAPI.formatDateID(r.tanggal_jatuh_tempo),
+          r.status || 'Belum Bayar',
+          note || '-'
+        ]);
+      });
+      aoa.push([
+        '', '', '', (totalLabel || 'TOTAL BELUM BAYAR') + ' (' + unpaidList.length + ' tagihan)', '',
+        sumNominal, sumDenda, sumTotal, '', '', ''
+      ]);
+      return { aoa, currencyCols: [5, 6, 7], headerRowIdx: 3 };
+    }
+
+    function buildSummaryAndAllAoa(allList, paidList, pendingList, unpaidOnlyList, titleLine, subtitleLine) {
+      const sumOf = arr => arr.reduce((s, r) => s + Number(r.total || r.nominal || 0), 0);
+      const totAll = sumOf(allList);
+      const totPaid = sumOf(paidList);
+      const totPend = sumOf(pendingList);
+      const totUnpaid = sumOf(unpaidOnlyList);
+      const pct = allList.length ? ((paidList.length / allList.length) * 100).toFixed(1).replace('.', ',') + '%' : '0%';
+
+      const aoa = [
+        [titleLine],
+        [subtitleLine],
+        [],
+        ['RINGKASAN PEMBAYARAN IPL', 'Jumlah Tagihan', 'Total Nominal (Rp)', 'Persentase'],
+        ['Sudah Bayar (Lunas)', paidList.length, totPaid, pct],
+        ['Menunggu Verifikasi', pendingList.length, totPend, allList.length ? ((pendingList.length / allList.length) * 100).toFixed(1).replace('.', ',') + '%' : '0%'],
+        ['Belum Bayar / Ditolak', unpaidOnlyList.length, totUnpaid, allList.length ? ((unpaidOnlyList.length / allList.length) * 100).toFixed(1).replace('.', ',') + '%' : '0%'],
+        ['TOTAL KESELURUHAN', allList.length, totAll, '100%'],
+        [],
+        ['DAFTAR SELURUH WARGA (SUDAH & BELUM BAYAR)'],
+        [
+          'No', 'Periode', 'No. Rumah', 'Kepala Keluarga', 'No. HP / WA',
+          'Nominal IPL', 'Denda', 'Total Tagihan', 'Jatuh Tempo', 'Status',
+          'Metode Bayar', 'Tgl Bayar / Verifikasi', 'Catatan'
+        ]
+      ];
+      let sumNom = 0, sumDen = 0, sumTot = 0;
+      allList.forEach((r, idx) => {
+        const nom = Number(r.nominal || 0);
+        const den = Number(r.denda || 0);
+        const tot = Number(r.total || (nom + den));
+        sumNom += nom;
+        sumDen += den;
+        sumTot += tot;
+        const tgl = r.status === 'Lunas'
+          ? (r.tanggal_verifikasi ? SiwargaAPI.formatDateTimeID(r.tanggal_verifikasi) : (r.tanggal_upload ? SiwargaAPI.formatDateTimeID(r.tanggal_upload) : '-'))
+          : '-';
+        const note = [r.catatan_bendahara, r.catatan_warga].filter(Boolean).join(' | ');
+        aoa.push([
+          idx + 1,
+          SiwargaAPI.formatPeriodeID(r.periode),
+          r.no_rumah || '-',
+          r.kepala_keluarga || '-',
+          r.no_hp ? String(r.no_hp) : '-',
+          nom,
+          den,
+          tot,
+          SiwargaAPI.formatDateID(r.tanggal_jatuh_tempo),
+          r.status || 'Belum Bayar',
+          r.metode_bayar || '-',
+          tgl,
+          note || '-'
+        ]);
+      });
+      aoa.push([
+        '', '', '', 'TOTAL KESELURUHAN (' + allList.length + ' tagihan)', '',
+        sumNom, sumDen, sumTot, '', '', '', '', ''
+      ]);
+      return { aoa, currencyCols: [5, 6, 7], summaryCurrencyCol: 2, headerRowIdx: 10 };
+    }
+
+    function applyWorksheetFormatting(XLSX, ws, spec) {
+      const aoa = spec.aoa;
+      const maxCols = aoa.reduce((m, row) => Math.max(m, row.length), 1);
+      const colWidths = [];
+      for (let c = 0; c < maxCols; c++) {
+        let maxLen = 8;
+        for (let r = spec.headerRowIdx; r < aoa.length; r++) {
+          const v = aoa[r] && aoa[r][c] !== undefined && aoa[r][c] !== null ? String(aoa[r][c]) : '';
+          maxLen = Math.max(maxLen, v.length + 2);
+        }
+        colWidths.push({ wch: Math.min(36, Math.max(6, maxLen)) });
+      }
+      if (colWidths[0]) colWidths[0].wch = Math.max(colWidths[0].wch, 5);
+      ws['!cols'] = colWidths;
+
+      // Format angka Rupiah agar tampil rapi dengan pemisah ribuan di Excel
+      const range = XLSX.utils.decode_range(ws['!ref'] || 'A1');
+      for (let r = range.s.r; r <= range.e.r; r++) {
+        for (let c = range.s.c; c <= range.e.c; c++) {
+          const isCurr = (r > spec.headerRowIdx && spec.currencyCols.indexOf(c) !== -1) ||
+            (spec.summaryCurrencyCol !== undefined && r >= 4 && r <= 7 && c === spec.summaryCurrencyCol);
+          if (!isCurr) continue;
+          const addr = XLSX.utils.encode_cell({ r, c });
+          if (ws[addr] && typeof ws[addr].v === 'number') {
+            ws[addr].z = '#,##0';
+          }
+        }
+      }
+    }
+
+    function downloadSpreadsheetMlFallback(sheetsSpec, filenameBase) {
+      const esc = s => String(s === null || s === undefined ? '' : s)
+        .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+      let xml = '<?xml version="1.0" encoding="UTF-8"?>\n' +
+        '<?mso-application progid="Excel.Sheet"?>\n' +
+        '<Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet" ' +
+        'xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet">\n' +
+        '<Styles>' +
+        '<Style ss:ID="num"><NumberFormat ss:Format="#,##0"/></Style>' +
+        '<Style ss:ID="hdr"><Font ss:Bold="1"/></Style>' +
+        '</Styles>\n';
+      sheetsSpec.forEach(s => {
+        xml += '<Worksheet ss:Name="' + esc(s.name.slice(0, 31)) + '"><Table>\n';
+        s.spec.aoa.forEach((row, rIdx) => {
+          xml += '<Row>';
+          row.forEach((cell, cIdx) => {
+            const isNum = typeof cell === 'number' && !isNaN(cell);
+            const isHdr = rIdx === 0 || rIdx === s.spec.headerRowIdx;
+            const styleAttr = isNum ? ' ss:StyleID="num"' : (isHdr ? ' ss:StyleID="hdr"' : '');
+            xml += '<Cell' + styleAttr + '><Data ss:Type="' + (isNum ? 'Number' : 'String') + '">' + esc(cell) + '</Data></Cell>';
+          });
+          xml += '</Row>\n';
+        });
+        xml += '</Table></Worksheet>\n';
+      });
+      xml += '</Workbook>';
+      const blob = new Blob([xml], { type: 'application/vnd.ms-excel;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filenameBase + '.xls';
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }
+
+    async function exportIplExcel(mode) {
+      if (!rows.value.length) {
+        $q.notify({ type: 'warning', message: 'Belum ada data tagihan IPL untuk diekspor.' });
+        return;
+      }
+      exportingExcel.value = true;
+      try {
+        const allSorted = sortRowsForExcel(rows.value);
+        const paidList = allSorted.filter(r => String(r.status || '').trim() === 'Lunas');
+        const pendingList = allSorted.filter(r => String(r.status || '').trim() === 'Menunggu Verifikasi');
+        const unpaidOnlyList = allSorted.filter(r => {
+          const st = String(r.status || '').trim();
+          return st !== 'Lunas' && st !== 'Menunggu Verifikasi';
+        });
+        const belumAllList = allSorted.filter(r => String(r.status || '').trim() !== 'Lunas');
+        const filteredSorted = sortRowsForExcel(filteredRows.value);
+
+        const rtTitle = [(props.settings && props.settings.nama_rt) || 'RT 009 / RW 004', (props.settings && props.settings.nama_lingkungan) || 'Perumahan Griya Kedaung Asri'].filter(Boolean).join(' · ');
+        const periodLbl = excelPeriodLabel.value;
+        const periodSlug = periodLbl.replace(/[^A-Za-z0-9]+/g, '_');
+        const nowStr = new Date().toLocaleString('id-ID');
+
+        const sheetsToBuild = [];
+        let fileBase = 'IPL_Lengkap_' + periodSlug;
+
+        if (mode === 'lunas') {
+          if (!paidList.length) {
+            $q.notify({ type: 'warning', message: 'Belum ada warga yang berstatus Lunas pada periode ini.' });
+            return;
+          }
+          fileBase = 'IPL_Sudah_Bayar_' + periodSlug;
+          sheetsToBuild.push({
+            name: 'Sudah Bayar (Lunas)',
+            spec: buildPaidAoa(paidList, 'DAFTAR WARGA SUDAH BAYAR IPL (LUNAS) — ' + rtTitle, 'Periode: ' + periodLbl + ' | Jumlah: ' + paidList.length + ' rumah | Diekspor: ' + nowStr)
+          });
+        } else if (mode === 'belum') {
+          if (!belumAllList.length) {
+            $q.notify({ type: 'positive', message: 'Semua warga sudah melunasi IPL pada periode ini!' });
+            return;
+          }
+          fileBase = 'IPL_Belum_Bayar_' + periodSlug;
+          sheetsToBuild.push({
+            name: 'Belum Bayar',
+            spec: buildUnpaidAoa(belumAllList, 'DAFTAR WARGA BELUM BAYAR IPL — ' + rtTitle, 'Periode: ' + periodLbl + ' | Jumlah: ' + belumAllList.length + ' rumah | Diekspor: ' + nowStr, 'TOTAL BELUM BAYAR')
+          });
+        } else if (mode === 'pending') {
+          if (!pendingList.length) {
+            $q.notify({ type: 'info', message: 'Tidak ada tagihan yang sedang menunggu verifikasi.' });
+            return;
+          }
+          fileBase = 'IPL_Menunggu_Verifikasi_' + periodSlug;
+          sheetsToBuild.push({
+            name: 'Menunggu Verifikasi',
+            spec: buildUnpaidAoa(pendingList, 'DAFTAR IPL MENUNGGU VERIFIKASI — ' + rtTitle, 'Periode: ' + periodLbl + ' | Jumlah: ' + pendingList.length + ' rumah | Diekspor: ' + nowStr, 'TOTAL MENUNGGU VERIFIKASI')
+          });
+        } else if (mode === 'filtered') {
+          if (!filteredSorted.length) {
+            $q.notify({ type: 'warning', message: 'Tidak ada data pada filter tabel saat ini.' });
+            return;
+          }
+          fileBase = 'IPL_Filter_' + String(filterStatus.value || 'Semua').replace(/[^A-Za-z0-9]+/g, '_') + '_' + periodSlug;
+          const filterInfo = 'Periode: ' + periodLbl + ' | Filter Status: ' + filterStatus.value + (search.value ? (' | Pencarian: ' + search.value) : '') + ' | Diekspor: ' + nowStr;
+          sheetsToBuild.push({
+            name: 'Data IPL',
+            spec: filterStatus.value === 'Lunas'
+              ? buildPaidAoa(filteredSorted, 'DAFTAR TAGIHAN IPL — ' + rtTitle, filterInfo)
+              : buildUnpaidAoa(filteredSorted, 'DAFTAR TAGIHAN IPL — ' + rtTitle, filterInfo, 'TOTAL TAGIHAN')
+          });
+        } else {
+          // Mode default: 'lengkap' -> 3 Sheet (Ringkasan & Semua, Sudah Bayar, Belum Bayar)
+          fileBase = 'IPL_Sudah_dan_Belum_Bayar_' + periodSlug;
+          sheetsToBuild.push({
+            name: 'Ringkasan & Semua',
+            spec: buildSummaryAndAllAoa(
+              allSorted, paidList, pendingList, unpaidOnlyList,
+              'LAPORAN PEMBAYARAN IPL — ' + rtTitle,
+              'Periode: ' + periodLbl + ' | Sudah Bayar: ' + paidList.length + ' | Belum Bayar: ' + belumAllList.length + ' | Diekspor: ' + nowStr
+            )
+          });
+          sheetsToBuild.push({
+            name: 'Sudah Bayar (Lunas)',
+            spec: buildPaidAoa(
+              paidList,
+              'DAFTAR WARGA SUDAH BAYAR IPL (LUNAS) — ' + rtTitle,
+              'Periode: ' + periodLbl + ' | Jumlah: ' + paidList.length + ' rumah | Diekspor: ' + nowStr
+            )
+          });
+          sheetsToBuild.push({
+            name: 'Belum Bayar',
+            spec: buildUnpaidAoa(
+              belumAllList,
+              'DAFTAR WARGA BELUM BAYAR IPL — ' + rtTitle,
+              'Periode: ' + periodLbl + ' | Jumlah: ' + belumAllList.length + ' rumah | Diekspor: ' + nowStr,
+              'TOTAL BELUM BAYAR'
+            )
+          });
+        }
+
+        const XLSX = await ensureXlsxLib();
+        if (XLSX) {
+          const wb = XLSX.utils.book_new();
+          sheetsToBuild.forEach(item => {
+            const ws = XLSX.utils.aoa_to_sheet(item.spec.aoa);
+            applyWorksheetFormatting(XLSX, ws, item.spec);
+            XLSX.utils.book_append_sheet(wb, ws, item.name.slice(0, 31));
+          });
+          XLSX.writeFile(wb, fileBase + '.xlsx');
+          $q.notify({
+            type: 'positive',
+            icon: 'table_view',
+            message: 'File Excel "' + fileBase + '.xlsx" berhasil diunduh!'
+          });
+        } else {
+          downloadSpreadsheetMlFallback(sheetsToBuild, fileBase);
+          $q.notify({
+            type: 'positive',
+            icon: 'table_view',
+            message: 'File Excel "' + fileBase + '.xls" berhasil diunduh (mode offline).'
+          });
+        }
+      } catch (err) {
+        $q.notify({ type: 'negative', message: 'Gagal export Excel: ' + (err && err.message ? err.message : err) });
+      } finally {
+        exportingExcel.value = false;
+      }
+    }
+
     const deletableFilteredRows = computed(() =>
       filteredRows.value.filter(r => String(r.status || '').trim() !== 'Lunas')
     );
@@ -9876,6 +10350,7 @@ window.CompFinanceIpl = {
       currentYm, currentYear, rapelDialog, loadingKk, filteredKkOptions, rapelFile, rapelPreviewDataUrl, rapelSizeInfo, compressingRapel, rapelCameraInput, rapelFilePicker, rapelForm, rapelPreview,
       proofDialog, proofItem, proofZoom, proofRotate, sendingSingleId, waBulkDialog, selectedWaIds, waBulkTemplate,
       sendingBulkWa, waBulkResult, waLogDialog, loadingLogs, waLogs, waLogColumns,
+      exportingExcel, excelPeriodLabel, excelCounts, exportIplExcel,
       statusColor, loadData, openGenerateDialog, submitGenerate,
       openUploadDialog, onPickFile, triggerUploadCamera, triggerUploadGallery, onUploadCameraPicked, submitUpload, openRapelDialog, filterKkSelect, filterRapelPeriodeSelect, addAllUnpaidToCustom, onSelectRapelKk, setRapelEndCurrent, setRapelEndYear, onPickRapelFile, triggerRapelCamera, triggerRapelGallery, onRapelCameraPicked, submitRapel,
       openProofPreview, zoomProof, toggleProofZoom, rotateProof, resetProofView, copyRekening,
