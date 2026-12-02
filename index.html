@@ -1771,22 +1771,142 @@
         if (payload.id) {
           const idx = db.users.findIndex(function (u) { return u.id === payload.id; });
           if (idx >= 0) {
-            Object.assign(db.users[idx], { username: payload.username, nama: payload.nama, role: payload.role, kk_id: payload.kk_id, no_rumah: payload.no_rumah, status: payload.status });
+            const oldUser = Object.assign({}, db.users[idx]);
+            const cleanNoRumah = String(payload.no_rumah || oldUser.no_rumah || '').trim().toUpperCase();
+            Object.assign(db.users[idx], {
+              username: payload.username,
+              nama: String(payload.nama || '').trim(),
+              role: payload.role,
+              kk_id: String(payload.kk_id || '').trim(),
+              no_rumah: cleanNoRumah,
+              status: payload.status || 'Aktif'
+            });
             if (payload.password) db.users[idx].password = payload.password;
+
+            let synced = false;
+            const kkId = String(db.users[idx].kk_id || '').trim();
+            if (kkId && String(oldUser.kk_id || '').trim() === kkId) {
+              const otherSame = db.users.some(function (u) { return u.id !== db.users[idx].id && String(u.kk_id || '').trim() === kkId; });
+              if (!otherSame) {
+                const kk = (db.keluarga || []).find(function (k) { return String(k.id || '').trim() === kkId; });
+                if (kk) {
+                  if (db.users[idx].nama && db.users[idx].nama !== kk.kepala_keluarga) {
+                    kk.kepala_keluarga = db.users[idx].nama;
+                    synced = true;
+                  }
+                  if (cleanNoRumah && cleanNoRumah !== 'SEKRETARIAT' && cleanNoRumah !== String(kk.no_rumah || '').toUpperCase()) {
+                    kk.no_rumah = cleanNoRumah;
+                    const mBlok = cleanNoRumah.match(/^([A-Z]+)/);
+                    if (mBlok) kk.blok = mBlok[1];
+                    synced = true;
+                  }
+                  if ((db.users[idx].status === 'Aktif' || db.users[idx].status === 'Nonaktif') && db.users[idx].status !== oldUser.status) {
+                    kk.status_aktif = db.users[idx].status;
+                    synced = true;
+                  }
+                  (db.warga || []).forEach(function (w) {
+                    if (String(w.kk_id || '').trim() !== kkId) return;
+                    if (String(w.hubungan_keluarga || '').toLowerCase() === 'kepala keluarga' && db.users[idx].nama) {
+                      w.nama_lengkap = db.users[idx].nama;
+                    }
+                    if (db.users[idx].status === 'Nonaktif' && w.status_warga === 'Aktif') w.status_warga = 'Nonaktif';
+                    if (db.users[idx].status === 'Aktif' && w.status_warga === 'Nonaktif') w.status_warga = 'Aktif';
+                  });
+                }
+              }
+            }
             saveMockDb(db);
-            return db.users[idx];
+            return Object.assign({}, db.users[idx], {
+              message: synced ? 'Akun pengguna berhasil disimpan dan disinkronkan ke data Keluarga & Warga.' : 'Akun pengguna berhasil disimpan.'
+            });
           }
         }
-        const obj = { id: mockId('USR'), username: payload.username, nama: payload.nama, role: payload.role || 'warga', kk_id: payload.kk_id || '', no_rumah: payload.no_rumah || '', password: payload.password || 'warga123', status: payload.status || 'Aktif', created_at: now, last_login_at: '', login_count: 0 };
+        const obj = { id: mockId('USR'), username: payload.username, nama: payload.nama, role: payload.role || 'warga', kk_id: payload.kk_id || '', no_rumah: String(payload.no_rumah || '').trim().toUpperCase(), password: payload.password || 'warga123', status: payload.status || 'Aktif', created_at: now, last_login_at: '', login_count: 0 };
         db.users.push(obj);
         saveMockDb(db);
-        return obj;
+        return Object.assign({}, obj, { message: 'Akun pengguna baru berhasil dibuat.' });
       }
-      case 'deleteUser':
+      case 'deleteUser': {
         needAuth(['admin']);
+        const target = db.users.find(function (u) { return u.id === payload.id; });
+        if (!target) return { deleted: false, deleted_keluarga: 0, deleted_warga: 0, message: 'Akun tidak ditemukan.' };
         db.users = db.users.filter(function (u) { return u.id !== payload.id; });
+
+        const targetKkId = String(target.kk_id || '').trim();
+        const targetNoRumah = String(target.no_rumah || '').trim().toUpperCase();
+        let targetKk = targetKkId
+          ? (db.keluarga || []).find(function (k) { return String(k.id || '').trim() === targetKkId; })
+          : ((targetNoRumah && targetNoRumah !== 'SEKRETARIAT')
+            ? (db.keluarga || []).find(function (k) { return String(k.no_rumah || '').trim().toUpperCase() === targetNoRumah; })
+            : null);
+        const resolvedKkId = targetKk ? String(targetKk.id || '').trim() : targetKkId;
+        const otherSame = resolvedKkId && db.users.some(function (u) { return String(u.kk_id || '').trim() === resolvedKkId; });
+
+        let delKk = 0, delW = 0;
+        if (resolvedKkId && !otherSame) {
+          const beforeW = (db.warga || []).length;
+          db.warga = (db.warga || []).filter(function (w) { return String(w.kk_id || '').trim() !== resolvedKkId; });
+          delW = beforeW - db.warga.length;
+          const beforeK = (db.keluarga || []).length;
+          db.keluarga = (db.keluarga || []).filter(function (k) { return String(k.id || '').trim() !== resolvedKkId; });
+          delKk = beforeK - db.keluarga.length;
+        }
         saveMockDb(db);
-        return { deleted: true };
+        let msg = 'Akun ' + target.username + ' berhasil dihapus.';
+        if (delKk > 0 || delW > 0) msg = 'Akun ' + target.username + ' dihapus beserta ' + delKk + ' data Keluarga dan ' + delW + ' data Warga terkait.';
+        else if (otherSame) msg = 'Akun ' + target.username + ' dihapus. Data Keluarga & Warga dipertahankan karena masih digunakan akun lain.';
+        return { deleted: true, deleted_keluarga: delKk, deleted_warga: delW, shared_kk_preserved: Boolean(otherSame), message: msg };
+      }
+      case 'syncOrphanKeluargaWarga': {
+        needAuth(['admin']);
+        const dryRun = !(payload && payload.dryRun === false);
+        const uKkIds = {};
+        const uHouses = {};
+        (db.users || []).forEach(function (u) {
+          if (u.kk_id) uKkIds[String(u.kk_id).trim()] = true;
+          if (u.no_rumah && String(u.no_rumah).toUpperCase() !== 'SEKRETARIAT') uHouses[String(u.no_rumah).trim().toUpperCase()] = true;
+          if (u.username && String(u.username).toUpperCase() !== 'SEKRETARIAT') uHouses[String(u.username).trim().toUpperCase()] = true;
+        });
+        const allKkIds = {};
+        (db.keluarga || []).forEach(function (k) { allKkIds[String(k.id).trim()] = true; });
+        const wCount = {};
+        (db.warga || []).forEach(function (w) { const id = String(w.kk_id || '').trim(); if (id) wCount[id] = (wCount[id] || 0) + 1; });
+        const orphanKk = (db.keluarga || []).filter(function (k) {
+          const id = String(k.id || '').trim();
+          const rm = String(k.no_rumah || '').trim().toUpperCase();
+          if (uKkIds[id] || (rm && uHouses[rm])) return false;
+          const isKosong = (String(k.status_hunian || '').toLowerCase() === 'kosong' || /^unit\s+kosong\b/i.test(String(k.kepala_keluarga || ''))) && !(wCount[id] > 0);
+          return !isKosong;
+        });
+        const orphanKkSet = {};
+        orphanKk.forEach(function (k) { orphanKkSet[String(k.id).trim()] = true; });
+        const orphanW = (db.warga || []).filter(function (w) {
+          const id = String(w.kk_id || '').trim();
+          return !id || orphanKkSet[id] || !allKkIds[id];
+        });
+        if (dryRun) {
+          return {
+            dryRun: true,
+            orphan_keluarga_count: orphanKk.length,
+            orphan_warga_count: orphanW.length,
+            orphan_keluarga: orphanKk.map(function (k) { return { id: k.id, no_rumah: k.no_rumah, kepala_keluarga: k.kepala_keluarga, status_aktif: k.status_aktif, warga_count: wCount[String(k.id).trim()] || 0 }; }),
+            orphan_warga_dangling_count: orphanW.filter(function (w) { const id = String(w.kk_id || '').trim(); return !id || !allKkIds[id]; }).length
+          };
+        }
+        const orphanWIds = {};
+        orphanW.forEach(function (w) { orphanWIds[w.id] = true; });
+        db.warga = (db.warga || []).filter(function (w) { return !orphanWIds[w.id]; });
+        db.keluarga = (db.keluarga || []).filter(function (k) { return !orphanKkSet[String(k.id).trim()]; });
+        saveMockDb(db);
+        return {
+          dryRun: false,
+          deleted_keluarga: orphanKk.length,
+          deleted_warga: orphanW.length,
+          message: (orphanKk.length || orphanW.length)
+            ? ('Sinkronisasi selesai: ' + orphanKk.length + ' data Keluarga dan ' + orphanW.length + ' data Warga tanpa akun Users telah dibersihkan.')
+            : 'Semua data Keluarga & Warga sudah sinkron dengan sheet Users.'
+        };
+      }
       case 'upgradeWargaDefaultPasswords': {
         needAuth(['admin']);
         const forceAll = Boolean(payload && payload.forceAll);
@@ -15378,6 +15498,9 @@ window.CompSettings = {
               </div>
               <div class="row q-gutter-sm">
                 <q-btn v-if="isSuperadmin" outline color="indigo-8" icon="badge" :label="'Kelola Peran (' + customRoles.length + ')'" @click="openRoleManager" />
+                <q-btn outline color="deep-orange-8" icon="sync_problem" label="Sinkron &amp; Bersihkan Data Yatim" :loading="syncingOrphans" @click="confirmSyncOrphans">
+                  <q-tooltip>Deteksi &amp; bersihkan data Keluarga/Warga yang akun Users-nya sudah dihapus manual di Google Sheets</q-tooltip>
+                </q-btn>
                 <q-btn outline color="amber-9" icon="enhanced_encryption" label="Upgrade Password Default Warga" :loading="upgradingPwds" @click="confirmUpgradeWargaPasswords" />
                 <q-btn unelevated color="teal-8" icon="person_add" label="Tambah Akun" @click="openUserDialog()" />
               </div>
@@ -15852,6 +15975,12 @@ window.CompSettings = {
                 outlined dense label="Tautkan ke Kartu Keluarga (KK)"
                 @update:model-value="onSelectKk"
               />
+              <q-input
+                v-model="userForm.no_rumah"
+                outlined dense
+                label="Nomor Rumah"
+                hint="Otomatis terisi dari KK; perubahan Nama, Nomor Rumah & Status ikut tersinkron ke sheet Keluarga & Warga"
+              />
               <q-input v-model="userForm.password" type="password" outlined dense :label="userForm.id ? 'Password Baru (Kosongkan jika tidak diubah)' : 'Password *'">
                 <template #after v-if="isWargaBaseRole(userForm.role)">
                   <q-btn flat dense no-caps size="sm" color="teal-8" icon="auto_fix_high" label="Pola GKA" @click="fillDefaultWargaPwd">
@@ -16240,6 +16369,7 @@ window.CompSettings = {
     });
     const kkList = ref([]);
     const userDialog = ref(false);
+    const syncingOrphans = ref(false);
     const userForm = reactive({ id: '', username: '', nama: '', role: 'warga', kk_id: '', no_rumah: '', password: '', status: 'Aktif' });
 
     const userPagination = ref({
@@ -16634,8 +16764,8 @@ window.CompSettings = {
     async function submitUser() {
       saving.value = true;
       try {
-        await SiwargaAPI.call('saveUser', Object.assign({}, userForm));
-        $q.notify({ type: 'positive', message: 'Akun pengguna berhasil disimpan.' });
+        const res = await SiwargaAPI.call('saveUser', Object.assign({}, userForm));
+        $q.notify({ type: 'positive', message: (res && res.message) || 'Akun pengguna berhasil disimpan.' });
         userDialog.value = false;
         loadUsers();
       } catch (err) {
@@ -16646,15 +16776,80 @@ window.CompSettings = {
     }
 
     function deleteUser(row) {
-      $q.dialog({ title: 'Hapus Akun?', message: 'Hapus akun ' + row.username + '?', cancel: true }).onOk(async () => {
+      const targetKkId = String(row.kk_id || '').trim();
+      const targetHouse = String(row.no_rumah || '').trim().toUpperCase();
+      const hasLinkedHouse = Boolean(targetKkId || (targetHouse && targetHouse !== 'SEKRETARIAT'));
+      const sharedWithOther = hasLinkedHouse && users.value.some(u => {
+        if (String(u.id) === String(row.id)) return false;
+        const uKk = String(u.kk_id || '').trim();
+        const uRm = String(u.no_rumah || '').trim().toUpperCase();
+        return (targetKkId && uKk === targetKkId) || (!targetKkId && targetHouse && uRm === targetHouse);
+      });
+
+      let confirmMsg = 'Hapus akun ' + row.username + '?';
+      if (hasLinkedHouse && !sharedWithOther) {
+        confirmMsg = 'Hapus akun ' + row.username + ' beserta data Keluarga dan seluruh anggota Warga terkait (Rumah ' + (targetHouse || targetKkId) + ')? Tindakan ini tidak dapat dibatalkan.';
+      } else if (hasLinkedHouse && sharedWithOther) {
+        confirmMsg = 'Hapus akun ' + row.username + '? Data Keluarga & Warga pada rumah ' + (targetHouse || targetKkId) + ' tetap dipertahankan karena masih digunakan akun lain.';
+      }
+
+      $q.dialog({
+        title: 'Hapus Akun Pengguna?',
+        message: confirmMsg,
+        cancel: { label: 'Batal', flat: true },
+        ok: { label: 'Ya, Hapus', color: 'negative', unelevated: true },
+        persistent: true
+      }).onOk(async () => {
         try {
-          await SiwargaAPI.call('deleteUser', { id: row.id });
-          $q.notify({ type: 'positive', message: 'Akun dihapus.' });
+          const res = await SiwargaAPI.call('deleteUser', { id: row.id });
+          $q.notify({ type: 'positive', message: (res && res.message) || 'Akun dihapus.' });
           loadUsers();
         } catch (err) {
           $q.notify({ type: 'negative', message: err.message });
         }
       });
+    }
+
+    async function confirmSyncOrphans() {
+      syncingOrphans.value = true;
+      try {
+        const preview = await SiwargaAPI.call('syncOrphanKeluargaWarga', { dryRun: true });
+        const kkCount = Number(preview && preview.orphan_keluarga_count) || 0;
+        const wCount = Number(preview && preview.orphan_warga_count) || 0;
+        if (kkCount === 0 && wCount === 0) {
+          $q.notify({ type: 'positive', message: 'Semua data Keluarga & Warga sudah sinkron dengan sheet Users.' });
+          return;
+        }
+        const items = (preview && preview.orphan_keluarga) || [];
+        const sampleLines = items.slice(0, 8).map(k => '• ' + (k.no_rumah || k.id) + ' — ' + (k.kepala_keluarga || '-') + ' (' + (k.warga_count || 0) + ' warga)');
+        if (items.length > 8) sampleLines.push('• ... dan ' + (items.length - 8) + ' keluarga lainnya');
+        const dangling = Number(preview && preview.orphan_warga_dangling_count) || 0;
+        if (dangling > 0) sampleLines.push('• ' + dangling + ' data Warga tanpa KK induk');
+
+        $q.dialog({
+          title: 'Bersihkan Data Keluarga & Warga Yatim?',
+          message: 'Ditemukan ' + kkCount + ' data Keluarga dan ' + wCount + ' data Warga yang akun Users-nya sudah tidak ada (Unit Kosong tetap aman):\n\n' + sampleLines.join('\n') + '\n\nHapus data yatim tersebut sekarang?',
+          style: 'white-space: pre-line;',
+          cancel: { label: 'Batal', flat: true },
+          ok: { label: 'Ya, Bersihkan Sekarang', color: 'deep-orange-8', unelevated: true },
+          persistent: true
+        }).onOk(async () => {
+          syncingOrphans.value = true;
+          try {
+            const res = await SiwargaAPI.call('syncOrphanKeluargaWarga', { dryRun: false });
+            $q.notify({ type: 'positive', message: (res && res.message) || 'Data yatim berhasil dibersihkan.' });
+            loadUsers();
+          } catch (err) {
+            $q.notify({ type: 'negative', message: err.message });
+          } finally {
+            syncingOrphans.value = false;
+          }
+        });
+      } catch (err) {
+        $q.notify({ type: 'negative', message: err.message });
+      } finally {
+        syncingOrphans.value = false;
+      }
     }
 
     const loadingDbStats = ref(false);
@@ -16795,14 +16990,14 @@ window.CompSettings = {
       logoFile, logoPreview, showWaToken, testWaPhone, testingWa, showPushKey, testPushTitle, testPushMessage, testingPush, upgradingPwds, impersonatingId,
       searchUser, filterUserRole, filterUserLogin, loadingUsers, userLoginStats, filteredUsers,
       waProviderOptions, waVars, waAutoReminderBool, pushNotifEnabledBool,
-      users, userColumns, userPagination, kkOptions, userDialog, userForm,
+      users, userColumns, userPagination, kkOptions, userDialog, userForm, syncingOrphans,
       loadingDbStats, trimmingRows, backingUpDb, archivingYear, dbStats, dbSheetColumns, selectedArchiveYear, archiveYearOptions, selectedYearSummary, archiveConfirmDialog, archiveConfirmInput,
       loadDbStats, runTrimEmptyRows, runBackupOnly, openArchiveConfirmDialog, confirmArchiveCloseBook,
       isLoginToday, formatLoginTime, formatRupiah: SiwargaAPI.formatRupiah, formatDateTimeID: SiwargaAPI.formatDateTimeID, formatRibuan: SiwargaAPI.formatRibuan, parseRibuan: SiwargaAPI.parseRibuan, syncRibuanDom: SiwargaAPI.syncRibuanDom, loadUsers,
       addBankAccount, removeBankAccount, resetMenuDefaults, saveMenuConfig,
       fillDefaultWargaPwd, confirmUpgradeWargaPasswords, canLoginAs, confirmLoginAs,
       onPickLogo, resetLogo, onChangeWaProvider, appendWaVar, runTestWa, runTestPush,
-      onSelectKk, saveProfile, runSetup, openUserDialog, submitUser, deleteUser
+      onSelectKk, saveProfile, runSetup, openUserDialog, submitUser, deleteUser, confirmSyncOrphans
     };
   }
 };
