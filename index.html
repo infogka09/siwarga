@@ -8161,7 +8161,7 @@ window.CompFinanceIpl = {
               icon="table_view"
               label="Export Excel"
               :loading="exportingExcel"
-              :disable="!rows.length"
+              :disable="!excelCounts.total"
             >
               <q-list dense style="min-width: 300px;">
                 <q-item-label header class="text-caption text-weight-bold text-teal-9 q-py-xs">
@@ -10341,7 +10341,7 @@ window.CompFinanceIpl = {
     onMounted(loadData);
 
     return {
-      canManage, isSuperadmin, loading, saving, filterPeriode, filterStatus, search, mobileLimit,
+      canManage, isSuperadmin, loading, saving, rows, filterPeriode, filterStatus, search, mobileLimit,
       columns, tableColumns, periodeFilterOptions, periodeGenerateOptions, periodeRapelOptions, filteredRapelPeriodeOptions, filteredRows, unpaidRows,
       selectedDeleteIds, deletableFilteredRows, selectedDeleteRows, selectedDeleteTotal, allDeletableSelected,
       deleteDialog, deleteTargets, deleteTargetsTotal, deletingBills, toggleSelectAllDelete, openDeleteDialog, confirmDeleteBills,
