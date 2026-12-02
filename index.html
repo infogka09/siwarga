@@ -18119,16 +18119,16 @@ window.CompProfile = {
 
             <div class="text-h5 text-weight-bolder text-grey-9 leading-tight">Masuk ke Akun Anda</div>
             <div class="text-body2 text-grey-6 q-mt-xs q-mb-md">
-              Silakan masukkan nomor rumah (contoh: <strong>C20</strong>).
+              Format Username: <strong>&lt;Blok&gt;&lt;Nomor Rumah&gt;</strong> tanpa spasi (contoh: <strong>C20</strong>).
               <div class="text-caption text-teal-9 q-mt-xs" style="background: #f0fdfa; border: 1px solid #ccfbf1; border-radius: 8px; padding: 6px 10px; line-height: 1.4;">
                 <q-icon name="info" size="14px" class="q-mr-xs" style="vertical-align: -2px;" />
-                Jika nomor rumah <strong>1 sampai 9</strong>, tambahkan angka <strong>0</strong> di awal (contoh: <strong>H01</strong>).
+                Gabungkan <strong>Blok + Nomor Rumah</strong> (contoh: <strong>Z20</strong>). Jika nomor rumah <strong>1 sampai 9</strong>, tambahkan angka <strong>0</strong> di awal (contoh: Blok H No. 1 → <strong>H01</strong>).
               </div>
             </div>
 
             <q-form @submit.prevent="handleLogin" class="q-gutter-md">
               <div>
-                <div class="text-caption text-weight-bold text-grey-8 q-mb-xs">Username / Nomor Rumah</div>
+                <div class="text-caption text-weight-bold text-grey-8 q-mb-xs">Username (&lt;Blok&gt;&lt;Nomor Rumah&gt;)</div>
                 <q-input
                   v-model.trim="loginForm.username"
                   placeholder="Contoh: C20 atau H01"
@@ -18137,7 +18137,7 @@ window.CompProfile = {
                   bg-color="grey-1"
                   class="login-input"
                   autocomplete="username"
-                  :rules="[v => !!v || 'Username / Nomor Rumah wajib diisi']"
+                  :rules="[v => !!v || 'Username (<Blok><Nomor Rumah>) wajib diisi']"
                 >
                   <template #prepend><q-icon name="person_outline" color="teal-8" /></template>
                 </q-input>
@@ -18255,7 +18255,7 @@ window.CompProfile = {
               <div class="row q-col-gutter-sm text-body2">
                 <div class="col-5 text-grey-7">No. Pendaftaran</div>
                 <div class="col-7 text-weight-bold mono-num text-teal-10">{{ regResult.id }}</div>
-                <div class="col-5 text-grey-7">Nomor Rumah</div>
+                <div class="col-5 text-grey-7">Username Login</div>
                 <div class="col-7"><q-badge color="teal-8" class="text-weight-bold q-px-sm">{{ regResult.no_rumah }}</q-badge></div>
                 <div class="col-5 text-grey-7">Nama Kepala Keluarga</div>
                 <div class="col-7 text-weight-bold text-grey-9">{{ regResult.nama_lengkap }}</div>
@@ -18267,7 +18267,7 @@ window.CompProfile = {
             <q-banner rounded dense class="bg-amber-1 text-amber-10 q-mt-md" style="border: 1px solid #fcd34d;">
               <template #avatar><q-icon name="verified_user" color="amber-9" /></template>
               <div class="text-caption">
-                Akun Anda <strong>belum bisa digunakan login</strong> sebelum disetujui oleh Ketua RT. Setelah disetujui, silakan masuk menggunakan <strong>Nomor Rumah ({{ regResult.no_rumah }})</strong> dan password yang Anda buat.
+                Akun Anda <strong>belum bisa digunakan login</strong> sebelum disetujui oleh Ketua RT. Setelah disetujui, silakan masuk menggunakan <strong>Username ({{ regResult.no_rumah }})</strong> dan password yang Anda buat.
               </div>
             </q-banner>
           </q-card-section>
@@ -18290,22 +18290,42 @@ window.CompProfile = {
               <q-form id="regWargaForm" @submit.prevent="submitRegForm" class="q-gutter-sm">
                 <div class="text-subtitle2 text-weight-bold text-teal-9">1. Identitas &amp; Alamat Rumah</div>
                 <div class="row q-col-gutter-sm">
-                  <div class="col-12 col-sm-5">
+                  <div class="col-5 col-sm-3">
                     <q-input
-                      v-model.trim="regForm.no_rumah"
-                      @update:model-value="onRegNoRumahChange"
+                      v-model.trim="regForm.blok"
+                      @update:model-value="onRegBlokChange"
+                      outlined dense
+                      maxlength="3"
+                      label="Blok *"
+                      placeholder="Contoh: C / H"
+                      hint="Huruf blok"
+                      :rules="[v => !!(v && /^[A-Za-z]{1,3}$/.test(String(v).trim())) || 'Isi huruf blok']"
+                    />
+                  </div>
+                  <div class="col-7 col-sm-5">
+                    <q-input
+                      v-model.trim="regForm.nomor_angka"
+                      @update:model-value="onRegNomorChange"
                       outlined dense
                       label="Nomor Rumah *"
-                      placeholder="Contoh: C20 atau H01"
-                      hint="Nomor 1–9 diawali 0, misal H01"
+                      placeholder="Contoh: 20 atau 01"
+                      hint="Nomor 1–9 otomatis diawali 0"
                       :rules="[v => !!(v && String(v).trim()) || 'Nomor rumah wajib diisi']"
                     />
                   </div>
-                  <div class="col-6 col-sm-3">
-                    <q-input v-model.trim="regForm.blok" outlined dense label="Blok" placeholder="C / H" />
-                  </div>
-                  <div class="col-6 col-sm-4">
+                  <div class="col-12 col-sm-4">
                     <q-select v-model="regForm.status_hunian" :options="['Tetap', 'Kontrak']" outlined dense label="Status Hunian *" />
+                  </div>
+                  <div class="col-12">
+                    <div class="q-pa-xs q-px-sm rounded-borders row items-center justify-between" style="background: #f0fdfa; border: 1px solid #99f6e4;">
+                      <div class="text-caption text-teal-10">
+                        <q-icon name="person_outline" size="16px" class="q-mr-xs" />
+                        Username Login (format <strong>&lt;Blok&gt;&lt;Nomor Rumah&gt;</strong>):
+                      </div>
+                      <q-badge :color="regComputedUsername ? 'teal-8' : 'grey-6'" class="text-subtitle2 text-weight-bold q-px-sm mono-num">
+                        {{ regComputedUsername || 'Belum lengkap' }}
+                      </q-badge>
+                    </div>
                   </div>
                   <div class="col-12 col-sm-8">
                     <q-input
@@ -18518,12 +18538,12 @@ window.CompProfile = {
           </q-card-section>
           <q-card-section class="q-gutter-sm">
             <div class="text-caption text-grey-7">
-              Masukkan <strong>Nomor Rumah</strong> dan <strong>4 digit terakhir Nomor HP</strong> yang Anda daftarkan untuk mengecek persetujuan Ketua RT.
+              Masukkan <strong>Username (&lt;Blok&gt;&lt;Nomor Rumah&gt;)</strong> dan <strong>4 digit terakhir Nomor HP</strong> yang Anda daftarkan untuk mengecek persetujuan Ketua RT.
             </div>
             <q-form @submit.prevent="submitCheckRegStatus" class="q-gutter-sm">
               <div class="row q-col-gutter-sm">
                 <div class="col-7">
-                  <q-input v-model.trim="regStatusForm.no_rumah" outlined dense label="Nomor Rumah *" placeholder="Contoh: C20 / H01" />
+                  <q-input v-model.trim="regStatusForm.no_rumah" outlined dense label="Username (<Blok><No. Rumah>) *" placeholder="Contoh: C20 / H01" />
                 </div>
                 <div class="col-5">
                   <q-input v-model.trim="regStatusForm.no_hp_last4" outlined dense maxlength="4" label="4 Digit Akhir HP *" placeholder="1234" />
@@ -18575,7 +18595,7 @@ window.CompProfile = {
           <q-card-section class="q-gutter-sm text-body2 text-grey-8">
             <div class="row items-start no-wrap q-gutter-sm">
               <q-icon name="looks_one" color="teal-8" size="22px" />
-              <div><strong>Username Warga:</strong> gunakan nomor rumah Anda sesuai data RT (contoh: <code>C20</code>). Jika nomor rumah <strong>1 sampai 9</strong>, tambahkan angka <strong>0</strong> di awal (contoh: <code>H01</code>).</div>
+              <div><strong>Username Warga:</strong> format <code>&lt;Blok&gt;&lt;Nomor Rumah&gt;</code> tanpa spasi (contoh: <code>C20</code> atau <code>Z20</code>). Jika nomor rumah <strong>1 sampai 9</strong>, tambahkan angka <strong>0</strong> di awal (contoh: Blok H No. 1 → <code>H01</code>).</div>
             </div>
             <div class="row items-start no-wrap q-gutter-sm">
               <q-icon name="looks_two" color="teal-8" size="22px" />
@@ -19032,6 +19052,7 @@ window.CompProfile = {
         const regForm = reactive({
           no_rumah: '',
           blok: '',
+          nomor_angka: '',
           no_kk: '',
           nik: '',
           nama_lengkap: '',
@@ -19055,14 +19076,36 @@ window.CompProfile = {
           return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(v || '').trim());
         }
 
+        function formatBlokNomorUsername(blokRaw, nomorRaw) {
+          let blok = String(blokRaw || '').toUpperCase().replace(/[^A-Z]/g, '').slice(0, 3);
+          let num = String(nomorRaw || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+          // Jika user langsung mengetik 'C20' atau 'H01' di kolom nomor, pecah otomatis
+          const combinedMatch = num.match(/^([A-Z]{1,3})([0-9]{1,4}[A-Z]?)$/);
+          if (combinedMatch) {
+            if (!blok || blok === combinedMatch[1]) blok = combinedMatch[1];
+            num = combinedMatch[2];
+          }
+          if (!blok || !num) return '';
+          const digMatch = num.match(/^([0-9]+)([A-Z]?)$/);
+          if (!digMatch) return '';
+          let digits = digMatch[1];
+          const suffix = digMatch[2] || '';
+          if (digits.length === 1) digits = '0' + digits;
+          return blok + digits + suffix;
+        }
+
+        const regComputedUsername = computed(() =>
+          formatBlokNomorUsername(regForm.blok, regForm.nomor_angka)
+        );
+
         const regMissingRequired = computed(() => {
           const miss = [];
-          if (!String(regForm.no_rumah || '').trim()) miss.push('Nomor Rumah');
+          if (!regComputedUsername.value) miss.push('Blok & Nomor Rumah (format <Blok><Nomor>, misal C20 / H01)');
           if (!String(regForm.nama_lengkap || '').trim()) miss.push('Nama Lengkap');
           const hpDigits = String(regForm.no_hp || '').replace(/[^0-9]/g, '');
           if (!hpDigits || hpDigits.length < 8) miss.push('No. HP / WhatsApp (min 8 digit)');
           const emailVal = String(regForm.email || '').trim();
-          if (!emailVal || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailVal)) miss.push('Email valid');
+          if (!emailVal || !isValidEmail(emailVal)) miss.push('Email valid');
           if (!regKkPayload.value) miss.push('Upload Kartu Keluarga (KK)');
           if (!regKtpPayload.value) miss.push('Upload KTP');
           if (!regForm.password || String(regForm.password).length < 6) miss.push('Password (min 6 karakter)');
@@ -19077,17 +19120,20 @@ window.CompProfile = {
           regKkPreview.value = '';
           regKtpPayload.value = null;
           regKtpPreview.value = '';
-          const normRumah = String(prefillRumah || '').trim().toUpperCase().replace(/\s+/g, '');
-          const inferredBlok = (normRumah.match(/^[A-Z]+/) || [''])[0];
+          const normRumah = String(prefillRumah || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+          const m = normRumah.match(/^([A-Z]{1,3})([0-9]{1,4}[A-Z]?)$/);
+          const inferredBlok = m ? m[1] : '';
+          const inferredNum = m ? m[2] : '';
           Object.assign(regForm, {
-            no_rumah: normRumah,
+            no_rumah: m ? formatBlokNomorUsername(inferredBlok, inferredNum) : '',
             blok: inferredBlok,
+            nomor_angka: inferredNum,
             no_kk: '',
             nik: '',
             nama_lengkap: '',
             jenis_kelamin: 'L',
             status_hunian: 'Tetap',
-            alamat: settings.nama_lingkungan ? (settings.nama_lingkungan + (normRumah ? ' No. ' + normRumah : '')) : 'Perumahan Griya Kedaung Asri',
+            alamat: settings.nama_lingkungan ? (settings.nama_lingkungan + (m ? (' Blok ' + inferredBlok + ' No. ' + formatBlokNomorUsername(inferredBlok, inferredNum)) : '')) : 'Perumahan Griya Kedaung Asri',
             no_hp: '',
             email: '',
             password: '',
@@ -19102,11 +19148,30 @@ window.CompProfile = {
           regDialog.value = true;
         }
 
-        function onRegNoRumahChange(val) {
-          const clean = String(val || '').toUpperCase().replace(/\s+/g, '');
-          regForm.no_rumah = clean;
-          const m = clean.match(/^[A-Z]+/);
-          if (m && m[0]) regForm.blok = m[0];
+        function syncRegAlamatAuto() {
+          const uname = regComputedUsername.value;
+          regForm.no_rumah = uname;
+          const baseEnv = settings.nama_lingkungan || 'Perumahan Griya Kedaung Asri';
+          if (uname && (!regForm.alamat || regForm.alamat.indexOf(baseEnv) === 0)) {
+            regForm.alamat = baseEnv + ' Blok ' + regForm.blok + ' No. ' + uname;
+          }
+        }
+
+        function onRegBlokChange(val) {
+          regForm.blok = String(val || '').toUpperCase().replace(/[^A-Z]/g, '').slice(0, 3);
+          syncRegAlamatAuto();
+        }
+
+        function onRegNomorChange(val) {
+          const clean = String(val || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+          const m = clean.match(/^([A-Z]{1,3})([0-9]{1,4}[A-Z]?)$/);
+          if (m) {
+            regForm.blok = m[1];
+            regForm.nomor_angka = m[2];
+          } else {
+            regForm.nomor_angka = clean.slice(0, 5);
+          }
+          syncRegAlamatAuto();
         }
 
         function triggerRegDoc(kind, useCamera) {
@@ -19175,8 +19240,9 @@ window.CompProfile = {
           }
           regSubmitting.value = true;
           try {
+            const finalUsername = regComputedUsername.value;
             const payload = {
-              no_rumah: regForm.no_rumah,
+              no_rumah: finalUsername,
               blok: regForm.blok,
               no_kk: regForm.no_kk,
               nik: regForm.nik,
@@ -19970,10 +20036,12 @@ window.CompProfile = {
           regKtpPayload,
           regKtpPreview,
           regForm,
+          regComputedUsername,
           regMissingRequired,
           isValidEmail,
           openRegDialog,
-          onRegNoRumahChange,
+          onRegBlokChange,
+          onRegNomorChange,
           triggerRegDoc,
           onRegDocSelected,
           clearRegDoc,
