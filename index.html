@@ -14005,7 +14005,7 @@ window.CompSettings = {
                   max="120"
                   outlined dense
                   label="Auto-Logout Tanpa Aktivitas (Menit)"
-                  hint="Default 5 menit demi keamanan data (isi 0 untuk nonaktif)"
+                  hint="Default 10 menit demi keamanan data (isi 0 untuk nonaktif)"
                 >
                   <template #prepend><q-icon name="lock_clock" color="amber-9" /></template>
                 </q-input>
@@ -17176,7 +17176,7 @@ window.CompProfile = {
           push_notif_enabled: 'false',
           onesignal_app_id: '',
           kontak_darurat: '',
-          idle_timeout_minutes: '5',
+          idle_timeout_minutes: '10',
           qris_info: ''
         });
 
@@ -17556,9 +17556,9 @@ window.CompProfile = {
 
         const idleTimeoutMinutes = computed(() => {
           const raw = settings.idle_timeout_minutes;
-          if (raw === '' || raw === null || raw === undefined) return 5;
+          if (raw === '' || raw === null || raw === undefined) return 10;
           const n = Number(raw);
-          return isNaN(n) ? 5 : Math.max(0, Math.round(n));
+          return isNaN(n) ? 10 : Math.max(0, Math.round(n));
         });
 
         function readStoredLastActivity() {
@@ -17608,7 +17608,7 @@ window.CompProfile = {
             type: 'warning',
             timeout: 7000,
             icon: 'lock_clock',
-            message: 'Sesi Anda berakhir otomatis karena tidak ada aktivitas selama ' + (minutesUsed || 5) + ' menit demi keamanan data. Silakan login kembali.'
+            message: 'Sesi Anda berakhir otomatis karena tidak ada aktivitas selama ' + (minutesUsed || 10) + ' menit demi keamanan data. Silakan login kembali.'
           });
           autoLoggingOut = false;
         }
