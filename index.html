@@ -2296,6 +2296,7 @@
         const u = needAuth();
         const roleCode = String((u && u.role) || '').toLowerCase();
         const canEdit = roleCode === 'superadmin' || roleCode === 'ketua_rt';
+        const canUpdatePhoto = Boolean(roleCode) && roleCode !== 'warga';
         let st = null;
         try { if (db.settings.org_structure_json) st = JSON.parse(db.settings.org_structure_json); } catch (e) {}
         if (!st || !Array.isArray(st.members)) {
@@ -2313,7 +2314,7 @@
             ]
           };
         }
-        return { structure: st, is_default: !db.settings.org_structure_json, can_edit: canEdit };
+        return { structure: st, is_default: !db.settings.org_structure_json, can_edit: canEdit, can_update_photo: canUpdatePhoto };
       }
       case 'saveOrgStructure': {
         const u = needAuth();
@@ -2324,15 +2325,41 @@
         const st = Object.assign({}, (payload && payload.structure) ? payload.structure : payload, { updated_at: now, updated_by: u.nama });
         db.settings.org_structure_json = JSON.stringify(st);
         saveMockDb(db);
-        return { success: true, structure: st, can_edit: true };
+        return { success: true, structure: st, can_edit: true, can_update_photo: true };
       }
       case 'uploadOrgMemberPhoto': {
         const u = needAuth();
         const roleCode = String((u && u.role) || '').toLowerCase();
-        if (roleCode !== 'superadmin' && roleCode !== 'ketua_rt') {
-          throw new Error('Akses ditolak. Hanya Superadmin dan Ketua RT yang dapat mengunggah foto pengurus.');
+        if (!roleCode || roleCode === 'warga') {
+          throw new Error('Akses ditolak. Hanya pengurus RT (bukan warga) yang dapat mengunggah foto pengurus.');
         }
         return { success: true, foto_url: payload.filePayload.base64Data, foto_id: mockId('ORGIMG'), file_name: payload.filePayload.fileName };
+      }
+      case 'updateOrgMemberPhoto': {
+        const u = needAuth();
+        const roleCode = String((u && u.role) || '').toLowerCase();
+        if (!roleCode || roleCode === 'warga') {
+          throw new Error('Akses ditolak. Hanya pengurus RT (bukan warga) yang dapat memperbarui foto profil di Bagan Struktur Organisasi.');
+        }
+        let st = null;
+        try { if (db.settings.org_structure_json) st = JSON.parse(db.settings.org_structure_json); } catch (e) {}
+        if (!st || !Array.isArray(st.members)) {
+          st = mockDispatch('getOrgStructure', token, {}).structure;
+        }
+        const idx = st.members.findIndex(function (m) { return String(m.id) === String(payload && payload.member_id); });
+        if (idx < 0) throw new Error('Data pengurus pada Bagan Struktur Organisasi tidak ditemukan.');
+        if (payload && payload.remove_photo) {
+          st.members[idx].foto_url = '';
+          st.members[idx].foto_id = '';
+        } else {
+          st.members[idx].foto_url = payload.filePayload.base64Data;
+          st.members[idx].foto_id = mockId('ORGIMG');
+        }
+        st.updated_at = now;
+        st.updated_by = u.nama;
+        db.settings.org_structure_json = JSON.stringify(st);
+        saveMockDb(db);
+        return { success: true, member: st.members[idx], structure: st, can_edit: roleCode === 'superadmin' || roleCode === 'ketua_rt', can_update_photo: true };
       }
       case 'deletePengumuman':
         needAuth(['admin']);
@@ -6024,7 +6051,13 @@ window.CompInfo = {
           <div v-if="canEditOrg" class="q-mb-md q-pa-xs q-px-sm rounded-borders bg-teal-1 text-teal-10 text-caption row items-center justify-between q-gutter-xs no-print">
             <div>
               <q-icon name="admin_panel_settings" size="16px" class="q-mr-xs" />
-              <strong>Akses Edit Aktif (Superadmin / Ketua RT):</strong> Klik tombol edit/hapus/geser pada tiap kartu pengurus, atau klik <strong>Tambah Pengurus</strong> untuk menambah jabatan baru.
+              <strong>Akses Edit Aktif (Superadmin / Ketua RT):</strong> Klik tombol kamera/edit/hapus/geser pada tiap kartu pengurus, atau klik <strong>Tambah Pengurus</strong> untuk menambah jabatan baru.
+            </div>
+          </div>
+          <div v-else-if="canUpdateOrgPhoto" class="q-mb-md q-pa-xs q-px-sm rounded-borders bg-indigo-1 text-indigo-10 text-caption row items-center justify-between q-gutter-xs no-print">
+            <div>
+              <q-icon name="photo_camera" size="16px" class="q-mr-xs" />
+              <strong>Akses Pengurus RT:</strong> Anda dapat memperbarui foto profil di Bagan Struktur Organisasi dengan menekan ikon <strong>kamera</strong> pada kartu pengurus.
             </div>
           </div>
 
@@ -6040,11 +6073,14 @@ window.CompInfo = {
               <div class="row justify-center q-col-gutter-md">
                 <div v-for="(m, idx) in orgPenasehat" :key="m.id" class="col-12 col-sm-6 col-md-4" style="max-width: 340px;">
                   <div class="org-node-card org-node-penasehat cursor-pointer text-center" @click="openOrgDetail(m)">
-                    <div v-if="canEditOrg" class="row justify-end q-gutter-xs no-print" style="margin: -4px -4px 4px 0;" @click.stop>
-                      <q-btn v-if="idx > 0" flat dense round size="xs" icon="chevron_left" color="grey-7" @click="moveOrgMember(m, -1)"><q-tooltip>Geser Kiri</q-tooltip></q-btn>
-                      <q-btn v-if="idx < orgPenasehat.length - 1" flat dense round size="xs" icon="chevron_right" color="grey-7" @click="moveOrgMember(m, 1)"><q-tooltip>Geser Kanan</q-tooltip></q-btn>
-                      <q-btn flat dense round size="xs" icon="edit" color="indigo-7" @click="openOrgMemberDialog(m)"><q-tooltip>Edit Pengurus</q-tooltip></q-btn>
-                      <q-btn flat dense round size="xs" icon="delete" color="negative" @click="deleteOrgMember(m)"><q-tooltip>Hapus</q-tooltip></q-btn>
+                    <div v-if="canEditOrg || canUpdateOrgPhoto" class="row justify-end q-gutter-xs no-print" style="margin: -4px -4px 4px 0;" @click.stop>
+                      <q-btn v-if="canUpdateOrgPhoto" flat dense round size="xs" icon="photo_camera" color="teal-8" @click="openOrgQuickPhotoDialog(m)"><q-tooltip>Ubah Foto Profil</q-tooltip></q-btn>
+                      <template v-if="canEditOrg">
+                        <q-btn v-if="idx > 0" flat dense round size="xs" icon="chevron_left" color="grey-7" @click="moveOrgMember(m, -1)"><q-tooltip>Geser Kiri</q-tooltip></q-btn>
+                        <q-btn v-if="idx < orgPenasehat.length - 1" flat dense round size="xs" icon="chevron_right" color="grey-7" @click="moveOrgMember(m, 1)"><q-tooltip>Geser Kanan</q-tooltip></q-btn>
+                        <q-btn flat dense round size="xs" icon="edit" color="indigo-7" @click="openOrgMemberDialog(m)"><q-tooltip>Edit Pengurus</q-tooltip></q-btn>
+                        <q-btn flat dense round size="xs" icon="delete" color="negative" @click="deleteOrgMember(m)"><q-tooltip>Hapus</q-tooltip></q-btn>
+                      </template>
                     </div>
                     <q-avatar size="58px" color="blue-grey-7" text-color="white" class="text-subtitle1 text-weight-bold shadow-1 overflow-hidden q-mb-xs">
                       <img v-if="m.foto_url" :src="getPhotoPreviewUrl({ url: m.foto_url, id: m.foto_id })" alt="Foto pengurus" style="width:100%;height:100%;object-fit:cover;" />
@@ -6073,11 +6109,14 @@ window.CompInfo = {
               <div class="row justify-center q-col-gutter-md">
                 <div v-for="(m, idx) in orgKetua" :key="m.id" class="col-12 col-sm-8 col-md-5" style="max-width: 380px;">
                   <div class="org-node-card org-node-ketua cursor-pointer text-center" @click="openOrgDetail(m)">
-                    <div v-if="canEditOrg" class="row justify-end q-gutter-xs no-print" style="margin: -4px -4px 4px 0;" @click.stop>
-                      <q-btn v-if="idx > 0" flat dense round size="xs" icon="chevron_left" color="grey-7" @click="moveOrgMember(m, -1)"><q-tooltip>Geser Kiri</q-tooltip></q-btn>
-                      <q-btn v-if="idx < orgKetua.length - 1" flat dense round size="xs" icon="chevron_right" color="grey-7" @click="moveOrgMember(m, 1)"><q-tooltip>Geser Kanan</q-tooltip></q-btn>
-                      <q-btn flat dense round size="xs" icon="edit" color="indigo-7" @click="openOrgMemberDialog(m)"><q-tooltip>Edit Pengurus</q-tooltip></q-btn>
-                      <q-btn flat dense round size="xs" icon="delete" color="negative" @click="deleteOrgMember(m)"><q-tooltip>Hapus</q-tooltip></q-btn>
+                    <div v-if="canEditOrg || canUpdateOrgPhoto" class="row justify-end q-gutter-xs no-print" style="margin: -4px -4px 4px 0;" @click.stop>
+                      <q-btn v-if="canUpdateOrgPhoto" flat dense round size="xs" icon="photo_camera" color="teal-8" @click="openOrgQuickPhotoDialog(m)"><q-tooltip>Ubah Foto Profil</q-tooltip></q-btn>
+                      <template v-if="canEditOrg">
+                        <q-btn v-if="idx > 0" flat dense round size="xs" icon="chevron_left" color="grey-7" @click="moveOrgMember(m, -1)"><q-tooltip>Geser Kiri</q-tooltip></q-btn>
+                        <q-btn v-if="idx < orgKetua.length - 1" flat dense round size="xs" icon="chevron_right" color="grey-7" @click="moveOrgMember(m, 1)"><q-tooltip>Geser Kanan</q-tooltip></q-btn>
+                        <q-btn flat dense round size="xs" icon="edit" color="indigo-7" @click="openOrgMemberDialog(m)"><q-tooltip>Edit Pengurus</q-tooltip></q-btn>
+                        <q-btn flat dense round size="xs" icon="delete" color="negative" @click="deleteOrgMember(m)"><q-tooltip>Hapus</q-tooltip></q-btn>
+                      </template>
                     </div>
                     <q-avatar size="72px" color="teal-8" text-color="white" class="text-h6 text-weight-bold shadow-2 overflow-hidden q-mb-xs" style="border: 3px solid #ffffff;">
                       <img v-if="m.foto_url" :src="getPhotoPreviewUrl({ url: m.foto_url, id: m.foto_id })" alt="Foto Ketua RT" style="width:100%;height:100%;object-fit:cover;" />
@@ -6113,11 +6152,14 @@ window.CompInfo = {
                   >
                     <div class="org-node-card org-node-inti full-height column justify-between cursor-pointer text-center" @click="openOrgDetail(m)">
                       <div>
-                        <div v-if="canEditOrg" class="row justify-end q-gutter-xs no-print" style="margin: -4px -4px 4px 0;" @click.stop>
-                          <q-btn v-if="idx > 0" flat dense round size="xs" icon="chevron_left" color="grey-7" @click="moveOrgMember(m, -1)"><q-tooltip>Geser Kiri</q-tooltip></q-btn>
-                          <q-btn v-if="idx < orgInti.length - 1" flat dense round size="xs" icon="chevron_right" color="grey-7" @click="moveOrgMember(m, 1)"><q-tooltip>Geser Kanan</q-tooltip></q-btn>
-                          <q-btn flat dense round size="xs" icon="edit" color="indigo-7" @click="openOrgMemberDialog(m)"><q-tooltip>Edit Pengurus</q-tooltip></q-btn>
-                          <q-btn flat dense round size="xs" icon="delete" color="negative" @click="deleteOrgMember(m)"><q-tooltip>Hapus</q-tooltip></q-btn>
+                        <div v-if="canEditOrg || canUpdateOrgPhoto" class="row justify-end q-gutter-xs no-print" style="margin: -4px -4px 4px 0;" @click.stop>
+                          <q-btn v-if="canUpdateOrgPhoto" flat dense round size="xs" icon="photo_camera" color="teal-8" @click="openOrgQuickPhotoDialog(m)"><q-tooltip>Ubah Foto Profil</q-tooltip></q-btn>
+                          <template v-if="canEditOrg">
+                            <q-btn v-if="idx > 0" flat dense round size="xs" icon="chevron_left" color="grey-7" @click="moveOrgMember(m, -1)"><q-tooltip>Geser Kiri</q-tooltip></q-btn>
+                            <q-btn v-if="idx < orgInti.length - 1" flat dense round size="xs" icon="chevron_right" color="grey-7" @click="moveOrgMember(m, 1)"><q-tooltip>Geser Kanan</q-tooltip></q-btn>
+                            <q-btn flat dense round size="xs" icon="edit" color="indigo-7" @click="openOrgMemberDialog(m)"><q-tooltip>Edit Pengurus</q-tooltip></q-btn>
+                            <q-btn flat dense round size="xs" icon="delete" color="negative" @click="deleteOrgMember(m)"><q-tooltip>Hapus</q-tooltip></q-btn>
+                          </template>
                         </div>
                         <q-avatar size="58px" color="indigo-8" text-color="white" class="text-subtitle1 text-weight-bold shadow-1 overflow-hidden q-mb-xs">
                           <img v-if="m.foto_url" :src="getPhotoPreviewUrl({ url: m.foto_url, id: m.foto_id })" alt="Foto pengurus" style="width:100%;height:100%;object-fit:cover;" />
@@ -6163,11 +6205,14 @@ window.CompInfo = {
                           <div class="col" style="min-width: 0;">
                             <div class="row items-start justify-between no-wrap">
                               <q-badge color="teal-8" class="q-mb-xs" style="white-space: normal;">{{ m.jabatan }}</q-badge>
-                              <div v-if="canEditOrg" class="row no-wrap no-print" @click.stop>
-                                <q-btn v-if="idx > 0" flat dense round size="xs" icon="chevron_left" color="grey-7" @click="moveOrgMember(m, -1)"><q-tooltip>Geser Kiri</q-tooltip></q-btn>
-                                <q-btn v-if="idx < orgSeksi.length - 1" flat dense round size="xs" icon="chevron_right" color="grey-7" @click="moveOrgMember(m, 1)"><q-tooltip>Geser Kanan</q-tooltip></q-btn>
-                                <q-btn flat dense round size="xs" icon="edit" color="indigo-7" @click="openOrgMemberDialog(m)"><q-tooltip>Edit</q-tooltip></q-btn>
-                                <q-btn flat dense round size="xs" icon="delete" color="negative" @click="deleteOrgMember(m)"><q-tooltip>Hapus</q-tooltip></q-btn>
+                              <div v-if="canEditOrg || canUpdateOrgPhoto" class="row no-wrap no-print" @click.stop>
+                                <q-btn v-if="canUpdateOrgPhoto" flat dense round size="xs" icon="photo_camera" color="teal-8" @click="openOrgQuickPhotoDialog(m)"><q-tooltip>Ubah Foto Profil</q-tooltip></q-btn>
+                                <template v-if="canEditOrg">
+                                  <q-btn v-if="idx > 0" flat dense round size="xs" icon="chevron_left" color="grey-7" @click="moveOrgMember(m, -1)"><q-tooltip>Geser Kiri</q-tooltip></q-btn>
+                                  <q-btn v-if="idx < orgSeksi.length - 1" flat dense round size="xs" icon="chevron_right" color="grey-7" @click="moveOrgMember(m, 1)"><q-tooltip>Geser Kanan</q-tooltip></q-btn>
+                                  <q-btn flat dense round size="xs" icon="edit" color="indigo-7" @click="openOrgMemberDialog(m)"><q-tooltip>Edit</q-tooltip></q-btn>
+                                  <q-btn flat dense round size="xs" icon="delete" color="negative" @click="deleteOrgMember(m)"><q-tooltip>Hapus</q-tooltip></q-btn>
+                                </template>
                               </div>
                             </div>
                             <div class="text-body1 text-weight-bold text-grey-9 leading-tight">{{ m.nama || '-' }}</div>
@@ -6231,9 +6276,54 @@ window.CompInfo = {
               />
             </div>
           </q-card-section>
-          <q-card-actions align="right" class="q-px-md q-pb-md">
+          <q-card-actions align="right" class="q-px-md q-pb-md q-gutter-xs">
+            <q-btn v-if="canUpdateOrgPhoto" outline dense no-caps color="teal-8" icon="photo_camera" label="Ubah Foto" class="q-px-sm" @click="orgDetailDialog = false; openOrgQuickPhotoDialog(orgDetailItem);" />
             <q-btn v-if="canEditOrg" outline dense no-caps color="indigo-8" icon="edit" label="Edit Data" class="q-px-sm" @click="orgDetailDialog = false; openOrgMemberDialog(orgDetailItem);" />
             <q-btn flat no-caps color="grey-8" label="Tutup" v-close-popup />
+          </q-card-actions>
+        </q-card>
+      </q-dialog>
+
+      <!-- Dialog Ubah Foto Profil Pengurus di Bagan Struktur (Semua Pengurus Non-Warga) -->
+      <q-dialog v-model="orgQuickPhotoDialog" persistent>
+        <q-card style="width: 420px; max-width: 94vw; border-radius: 16px;">
+          <q-card-section class="bg-teal-8 text-white row items-center justify-between">
+            <div class="text-subtitle1 text-weight-bold row items-center q-gutter-xs">
+              <q-icon name="photo_camera" size="20px" />
+              <span>Ubah Foto Profil Pengurus</span>
+            </div>
+            <q-btn flat round dense icon="close" :disable="orgQuickPhotoSaving" v-close-popup />
+          </q-card-section>
+          <q-card-section class="text-center q-pt-lg">
+            <input ref="orgQuickCamRef" type="file" accept="image/*" capture="user" style="display:none;" @change="onPickOrgQuickPhoto" />
+            <input ref="orgQuickFileRef" type="file" accept="image/*" style="display:none;" @change="onPickOrgQuickPhoto" />
+
+            <q-avatar size="104px" color="teal-8" text-color="white" class="text-h4 text-weight-bold shadow-2 overflow-hidden q-mb-sm" style="border: 3px solid #ccfbf1;">
+              <img v-if="orgQuickPhotoTarget.foto_url" :src="getPhotoPreviewUrl({ url: orgQuickPhotoTarget.foto_url, id: orgQuickPhotoTarget.foto_id })" alt="Foto pengurus" style="width:100%;height:100%;object-fit:cover;" />
+              <span v-else>{{ getInitials(orgQuickPhotoTarget.nama) }}</span>
+            </q-avatar>
+            <div><q-badge color="teal-9" class="q-px-md q-py-xs">{{ orgQuickPhotoTarget.jabatan }}</q-badge></div>
+            <div class="text-subtitle1 text-weight-bold text-grey-9 q-mt-xs">{{ orgQuickPhotoTarget.nama || '-' }}</div>
+            <div v-if="orgQuickPhotoTarget.no_rumah" class="text-caption text-grey-6">Rumah {{ orgQuickPhotoTarget.no_rumah }}</div>
+
+            <div class="text-caption text-grey-7 q-mt-md q-mb-sm">
+              Pilih foto dari kamera atau galeri (otomatis dikompres &lt; 1 MB dan langsung tersimpan ke Bagan Struktur Organisasi).
+            </div>
+
+            <div class="row q-col-gutter-sm q-mt-xs">
+              <div class="col-6">
+                <q-btn unelevated no-caps color="teal-8" icon="photo_camera" label="Ambil Foto" class="full-width" :loading="orgQuickPhotoSaving" @click="triggerOrgQuickCam" />
+              </div>
+              <div class="col-6">
+                <q-btn outline no-caps color="indigo-8" icon="photo_library" label="Pilih Galeri" class="full-width" :loading="orgQuickPhotoSaving" @click="triggerOrgQuickFile" />
+              </div>
+            </div>
+            <div v-if="orgQuickPhotoTarget.foto_url" class="q-mt-sm">
+              <q-btn flat dense no-caps size="sm" color="negative" icon="delete_outline" label="Hapus Foto Saat Ini" :disable="orgQuickPhotoSaving" @click="removeOrgQuickPhoto" />
+            </div>
+          </q-card-section>
+          <q-card-actions align="right" class="q-px-md q-pb-md">
+            <q-btn flat no-caps color="grey-8" label="Tutup" :disable="orgQuickPhotoSaving" v-close-popup />
           </q-card-actions>
         </q-card>
       </q-dialog>
@@ -6554,6 +6644,10 @@ window.CompInfo = {
       const lbl = String((props.user && props.user.role_label) || '').trim().toLowerCase();
       return r === 'superadmin' || r === 'ketua_rt' || lbl === 'ketua rt';
     });
+    const canUpdateOrgPhoto = computed(() => {
+      const r = String((props.user && props.user.role) || '').trim().toLowerCase();
+      return Boolean(r) && r !== 'warga';
+    });
 
     const loading = ref(false);
     const saving = ref(false);
@@ -6594,6 +6688,11 @@ window.CompInfo = {
     const orgPhotoCamRef = ref(null);
     const orgPhotoFileRef = ref(null);
     const orgPhotoUploading = ref(false);
+    const orgQuickPhotoDialog = ref(false);
+    const orgQuickPhotoTarget = ref({});
+    const orgQuickPhotoSaving = ref(false);
+    const orgQuickCamRef = ref(null);
+    const orgQuickFileRef = ref(null);
     const orgMetaDialog = ref(false);
     const orgMetaForm = reactive({ judul: '', subjudul: '', periode: '', catatan: '' });
 
@@ -6718,6 +6817,86 @@ window.CompInfo = {
         orgPhotoFileRef.value.value = '';
         orgPhotoFileRef.value.click();
       }
+    }
+
+    function openOrgQuickPhotoDialog(member) {
+      if (!canUpdateOrgPhoto.value || !member) return;
+      orgQuickPhotoTarget.value = Object.assign({}, member);
+      orgQuickPhotoDialog.value = true;
+    }
+
+    function triggerOrgQuickCam() {
+      if (orgQuickCamRef.value) {
+        orgQuickCamRef.value.value = '';
+        orgQuickCamRef.value.click();
+      }
+    }
+
+    function triggerOrgQuickFile() {
+      if (orgQuickFileRef.value) {
+        orgQuickFileRef.value.value = '';
+        orgQuickFileRef.value.click();
+      }
+    }
+
+    async function onPickOrgQuickPhoto(evt) {
+      const files = evt && evt.target && evt.target.files;
+      const file = files && files[0];
+      if (!file || !orgQuickPhotoTarget.value || !orgQuickPhotoTarget.value.id) return;
+      orgQuickPhotoSaving.value = true;
+      try {
+        const fp = await SiwargaAPI.readFileAsPayload(file, { maxBytes: 850 * 1024, maxDim: 800 });
+        const res = await SiwargaAPI.call('updateOrgMemberPhoto', {
+          member_id: orgQuickPhotoTarget.value.id,
+          filePayload: fp
+        });
+        if (res && res.structure) {
+          orgData.value = res.structure;
+        }
+        if (res && res.member) {
+          orgQuickPhotoTarget.value = Object.assign({}, res.member);
+          if (orgDetailItem.value && String(orgDetailItem.value.id) === String(res.member.id)) {
+            orgDetailItem.value = Object.assign({}, res.member);
+          }
+        }
+        $q.notify({ type: 'positive', message: 'Foto profil pengurus berhasil diperbarui di Bagan Struktur Organisasi!' });
+      } catch (err) {
+        $q.notify({ type: 'negative', message: err.message });
+      } finally {
+        orgQuickPhotoSaving.value = false;
+      }
+    }
+
+    function removeOrgQuickPhoto() {
+      if (!orgQuickPhotoTarget.value || !orgQuickPhotoTarget.value.id) return;
+      $q.dialog({
+        title: 'Hapus Foto Pengurus?',
+        message: 'Hapus foto profil "' + (orgQuickPhotoTarget.value.nama || orgQuickPhotoTarget.value.jabatan) + '" dari Bagan Struktur Organisasi?',
+        cancel: { label: 'Batal', flat: true },
+        ok: { label: 'Ya, Hapus', color: 'negative', unelevated: true }
+      }).onOk(async () => {
+        orgQuickPhotoSaving.value = true;
+        try {
+          const res = await SiwargaAPI.call('updateOrgMemberPhoto', {
+            member_id: orgQuickPhotoTarget.value.id,
+            remove_photo: true
+          });
+          if (res && res.structure) {
+            orgData.value = res.structure;
+          }
+          if (res && res.member) {
+            orgQuickPhotoTarget.value = Object.assign({}, res.member);
+            if (orgDetailItem.value && String(orgDetailItem.value.id) === String(res.member.id)) {
+              orgDetailItem.value = Object.assign({}, res.member);
+            }
+          }
+          $q.notify({ type: 'info', message: 'Foto profil pengurus dihapus.' });
+        } catch (err) {
+          $q.notify({ type: 'negative', message: err.message });
+        } finally {
+          orgQuickPhotoSaving.value = false;
+        }
+      });
     }
 
     async function onPickOrgMemberPhoto(evt) {
@@ -7216,17 +7395,19 @@ window.CompInfo = {
     onMounted(loadData);
 
     return {
-      isAdmin, canManage, canEditOrg, loading, saving, activeTab, search, filterKategori,
+      isAdmin, canManage, canEditOrg, canUpdateOrgPhoto, loading, saving, activeTab, search, filterKategori,
       activeNewsList, archivedNewsList, unreadNewCount, filteredList,
       dialog, readDialog, readItem, form, uploadFile,
       infoCameraRef, infoMultiRef, uploadingGaleri, uploadGaleriProgressText, removingPhotoId,
       lightboxDialog, lightboxPhoto,
       orgLoading, orgSaving, orgData, orgDetailDialog, orgDetailItem,
       orgMemberDialog, orgMemberForm, orgPhotoCamRef, orgPhotoFileRef, orgPhotoUploading,
+      orgQuickPhotoDialog, orgQuickPhotoTarget, orgQuickPhotoSaving, orgQuickCamRef, orgQuickFileRef,
       orgMetaDialog, orgMetaForm, orgLevelOptions, orgJabatanSuggestions,
       orgPenasehat, orgKetua, orgInti, orgSeksi,
       getInitials, buildWaUrl, loadOrgStructure, openOrgDetail, openOrgMemberDialog,
       triggerOrgPhotoCam, triggerOrgPhotoFile, onPickOrgMemberPhoto, submitOrgMember,
+      openOrgQuickPhotoDialog, triggerOrgQuickCam, triggerOrgQuickFile, onPickOrgQuickPhoto, removeOrgQuickPhoto,
       moveOrgMember, deleteOrgMember, openOrgMetaDialog, submitOrgMeta, confirmResetOrgDefault, printOrgChart,
       priorityColor, isPinned, isRecentInfo, isManuallyArchived, isArchivedItem, isUnreadNews, isReadByMe, isNewBadgeVisible,
       cardAccentStyle, readerHeaderClass, isImageLampiran, getLampiranPreviewUrl, getPhotoPreviewUrl, getCardCoverUrl, shouldShowSingleLampiran,
