@@ -2444,6 +2444,27 @@
         const roleCode = String((u && u.role) || '').toLowerCase();
         const canEdit = roleCode === 'superadmin' || roleCode === 'ketua_rt';
         const canUpdatePhoto = Boolean(roleCode) && roleCode !== 'warga';
+        const groupMockOrgMembers = function (list) {
+          const normKey = function (j) {
+            return String(j || '').trim().toLowerCase().replace(/\s*&\s*/g, ' dan ').replace(/^(koordinator\s+)?(seksi|bidang)\s+/i, '').replace(/\s+/g, ' ').trim();
+          };
+          const out = [];
+          ['penasehat', 'ketua', 'inti', 'seksi'].forEach(function (lvl) {
+            const same = (list || []).filter(function (m) {
+              const ml = String((m && m.level) || 'seksi').toLowerCase();
+              return lvl === 'seksi' ? (ml === 'seksi' || (ml !== 'penasehat' && ml !== 'ketua' && ml !== 'inti')) : ml === lvl;
+            });
+            const buckets = [];
+            const bmap = {};
+            same.forEach(function (m) {
+              const k = lvl === 'seksi' ? (normKey(m.jabatan) || String(m.id || '')) : (String(m.jabatan || '').trim().toLowerCase().replace(/\s+/g, ' ') || String(m.id || ''));
+              if (!bmap[k]) { bmap[k] = []; buckets.push(bmap[k]); }
+              bmap[k].push(m);
+            });
+            buckets.forEach(function (arr) { arr.forEach(function (x) { out.push(x); }); });
+          });
+          return out.map(function (m, i) { return Object.assign({}, m, { order: i + 1 }); });
+        };
         let st = null;
         try { if (db.settings.org_structure_json) st = JSON.parse(db.settings.org_structure_json); } catch (e) {}
         if (!st || !Array.isArray(st.members)) {
@@ -2461,6 +2482,7 @@
             ]
           };
         }
+        st.members = groupMockOrgMembers(st.members);
         return { structure: st, is_default: !db.settings.org_structure_json, can_edit: canEdit, can_update_photo: canUpdatePhoto };
       }
       case 'saveOrgStructure': {
@@ -2469,7 +2491,30 @@
         if (roleCode !== 'superadmin' && roleCode !== 'ketua_rt') {
           throw new Error('Akses ditolak. Perubahan Bagan Struktur Organisasi RT hanya dapat dilakukan oleh Superadmin dan Ketua RT.');
         }
-        const st = Object.assign({}, (payload && payload.structure) ? payload.structure : payload, { updated_at: now, updated_by: u.nama });
+        const rawSt = (payload && payload.structure) ? payload.structure : payload;
+        const normKey2 = function (j) {
+          return String(j || '').trim().toLowerCase().replace(/\s*&\s*/g, ' dan ').replace(/^(koordinator\s+)?(seksi|bidang)\s+/i, '').replace(/\s+/g, ' ').trim();
+        };
+        const grouped = [];
+        ['penasehat', 'ketua', 'inti', 'seksi'].forEach(function (lvl) {
+          const same = ((rawSt && rawSt.members) || []).filter(function (m) {
+            const ml = String((m && m.level) || 'seksi').toLowerCase();
+            return lvl === 'seksi' ? (ml === 'seksi' || (ml !== 'penasehat' && ml !== 'ketua' && ml !== 'inti')) : ml === lvl;
+          });
+          const buckets = [];
+          const bmap = {};
+          same.forEach(function (m) {
+            const k = lvl === 'seksi' ? (normKey2(m.jabatan) || String(m.id || '')) : (String(m.jabatan || '').trim().toLowerCase().replace(/\s+/g, ' ') || String(m.id || ''));
+            if (!bmap[k]) { bmap[k] = []; buckets.push(bmap[k]); }
+            bmap[k].push(m);
+          });
+          buckets.forEach(function (arr) { arr.forEach(function (x) { grouped.push(x); }); });
+        });
+        const st = Object.assign({}, rawSt, {
+          members: grouped.map(function (m, i) { return Object.assign({}, m, { order: i + 1 }); }),
+          updated_at: now,
+          updated_by: u.nama
+        });
         db.settings.org_structure_json = JSON.stringify(st);
         saveMockDb(db);
         return { success: true, structure: st, can_edit: true, can_update_photo: true };
@@ -6379,50 +6424,73 @@ window.CompInfo = {
               <div v-if="orgSeksi.length" class="org-connector-v"></div>
             </template>
 
-            <!-- TINGKAT 4: SEKSI / BIDANG -->
-            <template v-if="orgSeksi.length">
+            <!-- TINGKAT 4: SEKSI / BIDANG (DIKELOMPOKKAN OTOMATIS PER BIDANG) -->
+            <template v-if="orgSeksiGroups.length">
               <div class="text-center">
                 <div class="org-tier-label bg-teal-1 text-teal-9">
                   <q-icon name="diversity_3" size="14px" /> Koordinator Seksi / Bidang
                 </div>
               </div>
-              <div :class="orgSeksi.length > 1 ? 'org-branch-wrap' : ''">
+              <div :class="orgSeksiGroups.length > 1 ? 'org-branch-wrap' : ''">
                 <div class="row justify-center q-col-gutter-md">
                   <div
-                    v-for="(m, idx) in orgSeksi"
-                    :key="m.id"
+                    v-for="(g, gIdx) in orgSeksiGroups"
+                    :key="g.key"
                     class="col-12 col-sm-6 col-md-4"
-                    :class="orgSeksi.length > 1 && idx < 3 ? 'org-branch-item' : ''"
+                    :class="orgSeksiGroups.length > 1 && gIdx < 3 ? 'org-branch-item' : ''"
                   >
-                    <div class="org-node-card org-node-seksi full-height column justify-between cursor-pointer" @click="openOrgDetail(m)">
+                    <div class="org-node-card org-node-seksi full-height column justify-between">
                       <div>
-                        <div class="row items-start no-wrap q-gutter-sm">
-                          <q-avatar size="48px" color="teal-7" text-color="white" class="text-body2 text-weight-bold shadow-1 overflow-hidden">
-                            <img v-if="m.foto_url" :src="getPhotoPreviewUrl({ url: m.foto_url, id: m.foto_id })" alt="Foto seksi" style="width:100%;height:100%;object-fit:cover;" />
-                            <span v-else>{{ getInitials(m.nama) }}</span>
-                          </q-avatar>
-                          <div class="col" style="min-width: 0;">
-                            <div class="row items-start justify-between no-wrap">
-                              <q-badge color="teal-8" class="q-mb-xs" style="white-space: normal;">{{ m.jabatan }}</q-badge>
-                              <div v-if="canEditOrg || canUpdateOrgPhoto" class="row no-wrap no-print" @click.stop>
-                                <q-btn v-if="canUpdateOrgPhoto" flat dense round size="xs" icon="photo_camera" color="teal-8" @click="openOrgQuickPhotoDialog(m)"><q-tooltip>Ubah Foto Profil</q-tooltip></q-btn>
-                                <template v-if="canEditOrg">
-                                  <q-btn v-if="idx > 0" flat dense round size="xs" icon="chevron_left" color="grey-7" @click="moveOrgMember(m, -1)"><q-tooltip>Geser Kiri</q-tooltip></q-btn>
-                                  <q-btn v-if="idx < orgSeksi.length - 1" flat dense round size="xs" icon="chevron_right" color="grey-7" @click="moveOrgMember(m, 1)"><q-tooltip>Geser Kanan</q-tooltip></q-btn>
-                                  <q-btn flat dense round size="xs" icon="edit" color="indigo-7" @click="openOrgMemberDialog(m)"><q-tooltip>Edit</q-tooltip></q-btn>
-                                  <q-btn flat dense round size="xs" icon="delete" color="negative" @click="deleteOrgMember(m)"><q-tooltip>Hapus</q-tooltip></q-btn>
-                                </template>
-                              </div>
-                            </div>
-                            <div class="text-body1 text-weight-bold text-grey-9 leading-tight">{{ m.nama || '-' }}</div>
-                            <div v-if="m.no_rumah" class="text-caption text-grey-6">Rumah {{ m.no_rumah }}</div>
+                        <!-- Header Kelompok Bidang / Seksi -->
+                        <div class="row items-center justify-between no-wrap q-mb-sm q-pb-xs" style="border-bottom: 1px solid #e2e8f0;">
+                          <div class="row items-center q-gutter-xs" style="min-width: 0;">
+                            <q-badge color="teal-8" class="q-py-xs q-px-sm" style="white-space: normal;">{{ g.label }}</q-badge>
+                            <q-badge v-if="g.members.length > 1" color="teal-1" text-color="teal-9" class="text-weight-bold">{{ g.members.length }}</q-badge>
+                          </div>
+                          <div v-if="canEditOrg" class="row no-wrap no-print">
+                            <q-btn flat dense round size="xs" icon="person_add" color="teal-8" @click="openOrgMemberDialog(null, g.label, g.tugas)"><q-tooltip>Tambah Pengurus di {{ g.label }}</q-tooltip></q-btn>
+                            <q-btn v-if="gIdx > 0" flat dense round size="xs" icon="chevron_left" color="grey-7" @click="moveOrgSeksiGroup(g.key, -1)"><q-tooltip>Geser Kelompok Kiri</q-tooltip></q-btn>
+                            <q-btn v-if="gIdx < orgSeksiGroups.length - 1" flat dense round size="xs" icon="chevron_right" color="grey-7" @click="moveOrgSeksiGroup(g.key, 1)"><q-tooltip>Geser Kelompok Kanan</q-tooltip></q-btn>
                           </div>
                         </div>
-                        <div v-if="m.tugas" class="text-caption text-grey-7 q-mt-sm" style="display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;">{{ m.tugas }}</div>
+
+                        <!-- Daftar Anggota Dalam Kelompok Bidang Yang Sama -->
+                        <div
+                          v-for="(m, mIdx) in g.members"
+                          :key="m.id"
+                          class="cursor-pointer rounded-borders q-pa-xs"
+                          :style="mIdx > 0 ? 'border-top: 1px dashed #cbd5e1; margin-top: 8px; padding-top: 10px;' : ''"
+                          @click="openOrgDetail(m)"
+                        >
+                          <div class="row items-start no-wrap q-gutter-sm">
+                            <q-avatar size="46px" color="teal-7" text-color="white" class="text-body2 text-weight-bold shadow-1 overflow-hidden">
+                              <img v-if="m.foto_url" :src="getPhotoPreviewUrl({ url: m.foto_url, id: m.foto_id })" alt="Foto seksi" style="width:100%;height:100%;object-fit:cover;" />
+                              <span v-else>{{ getInitials(m.nama) }}</span>
+                            </q-avatar>
+                            <div class="col" style="min-width: 0;">
+                              <div class="row items-start justify-between no-wrap">
+                                <div class="col" style="min-width: 0;">
+                                  <div class="text-body1 text-weight-bold text-grey-9 leading-tight">{{ m.nama || '-' }}</div>
+                                  <div v-if="m.no_rumah" class="text-caption text-grey-6">Rumah {{ m.no_rumah }}</div>
+                                </div>
+                                <div v-if="canEditOrg || canUpdateOrgPhoto" class="row no-wrap no-print" @click.stop>
+                                  <q-btn v-if="canUpdateOrgPhoto" flat dense round size="xs" icon="photo_camera" color="teal-8" @click="openOrgQuickPhotoDialog(m)"><q-tooltip>Ubah Foto Profil</q-tooltip></q-btn>
+                                  <template v-if="canEditOrg">
+                                    <q-btn v-if="g.members.length > 1 && mIdx > 0" flat dense round size="xs" icon="keyboard_arrow_up" color="grey-7" @click="moveOrgMember(m, -1)"><q-tooltip>Geser Atas</q-tooltip></q-btn>
+                                    <q-btn v-if="g.members.length > 1 && mIdx < g.members.length - 1" flat dense round size="xs" icon="keyboard_arrow_down" color="grey-7" @click="moveOrgMember(m, 1)"><q-tooltip>Geser Bawah</q-tooltip></q-btn>
+                                    <q-btn flat dense round size="xs" icon="edit" color="indigo-7" @click="openOrgMemberDialog(m)"><q-tooltip>Edit</q-tooltip></q-btn>
+                                    <q-btn flat dense round size="xs" icon="delete" color="negative" @click="deleteOrgMember(m)"><q-tooltip>Hapus</q-tooltip></q-btn>
+                                  </template>
+                                </div>
+                              </div>
+                              <div v-if="m.no_hp" class="q-mt-xs no-print" @click.stop>
+                                <q-btn flat dense no-caps size="xs" color="green-8" icon="chat" :label="m.no_hp" type="a" :href="buildWaUrl(m.no_hp)" target="_blank" />
+                              </div>
+                            </div>
+                          </div>
+                        </div>
                       </div>
-                      <div v-if="m.no_hp" class="q-mt-xs no-print" @click.stop>
-                        <q-btn flat dense no-caps size="xs" color="green-8" icon="chat" :label="m.no_hp" type="a" :href="buildWaUrl(m.no_hp)" target="_blank" />
-                      </div>
+                      <div v-if="g.tugas" class="text-caption text-grey-7 q-mt-sm q-pt-xs" style="border-top: 1px solid #f1f5f9; display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;">{{ g.tugas }}</div>
                     </div>
                   </div>
                 </div>
@@ -6902,11 +6970,73 @@ window.CompInfo = {
       { value: 'seksi', label: 'Koordinator Seksi / Bidang' }
     ];
 
+    function normalizeOrgGroupKey(jabatan) {
+      return String(jabatan || '')
+        .trim()
+        .toLowerCase()
+        .replace(/\s*&\s*/g, ' dan ')
+        .replace(/^(koordinator\s+)?(seksi|bidang)\s+/i, '')
+        .replace(/\s+/g, ' ')
+        .trim();
+    }
+
+    function groupOrgMembersByBidang(members) {
+      const list = Array.isArray(members) ? members.slice() : [];
+      const levelOrder = ['penasehat', 'ketua', 'inti', 'seksi'];
+      const groupedAll = [];
+      levelOrder.forEach(lvl => {
+        const sameLevel = list.filter(m => {
+          const ml = String((m && m.level) || 'seksi').toLowerCase();
+          if (lvl === 'seksi') return ml === 'seksi' || (ml !== 'penasehat' && ml !== 'ketua' && ml !== 'inti');
+          return ml === lvl;
+        });
+        const buckets = [];
+        const bucketMap = {};
+        sameLevel.forEach(m => {
+          const key = lvl === 'seksi'
+            ? (normalizeOrgGroupKey(m.jabatan) || String(m.id || ''))
+            : (String(m.jabatan || '').trim().toLowerCase().replace(/\s+/g, ' ') || String(m.id || ''));
+          if (!bucketMap[key]) {
+            bucketMap[key] = [];
+            buckets.push(bucketMap[key]);
+          }
+          bucketMap[key].push(m);
+        });
+        buckets.forEach(arr => arr.forEach(item => groupedAll.push(item)));
+      });
+      return groupedAll.map((m, idx) => Object.assign({}, m, { order: idx + 1 }));
+    }
+
+    const orgPenasehat = computed(() => (orgData.value.members || []).filter(m => m.level === 'penasehat'));
+    const orgKetua = computed(() => (orgData.value.members || []).filter(m => m.level === 'ketua'));
+    const orgInti = computed(() => (orgData.value.members || []).filter(m => m.level === 'inti'));
+    const orgSeksi = computed(() => (orgData.value.members || []).filter(m => m.level === 'seksi' || (m.level !== 'penasehat' && m.level !== 'ketua' && m.level !== 'inti')));
+
+    const orgSeksiGroups = computed(() => {
+      const groups = [];
+      const map = {};
+      orgSeksi.value.forEach(m => {
+        const key = normalizeOrgGroupKey(m.jabatan) || String(m.id || '');
+        if (!map[key]) {
+          map[key] = {
+            key: key,
+            label: String(m.jabatan || 'Seksi / Bidang').trim(),
+            tugas: String(m.tugas || '').trim(),
+            members: []
+          };
+          groups.push(map[key]);
+        }
+        if (!map[key].tugas && m.tugas) map[key].tugas = String(m.tugas).trim();
+        map[key].members.push(m);
+      });
+      return groups;
+    });
+
     const orgJabatanSuggestions = computed(() => {
       if (orgMemberForm.level === 'penasehat') return ['Penasehat RT', 'Pembina RT', 'Sesepuh Lingkungan'];
       if (orgMemberForm.level === 'ketua') return ['Ketua RT'];
       if (orgMemberForm.level === 'inti') return ['Wakil Ketua RT', 'Sekretaris 1', 'Sekretaris 2', 'Bendahara 1', 'Bendahara 2'];
-      return [
+      const defaults = [
         'Seksi Keamanan & Ketertiban',
         'Seksi Sarana & Lingkungan',
         'Seksi Humas & Komunikasi',
@@ -6915,12 +7045,24 @@ window.CompInfo = {
         'Seksi Kerohanian',
         'Seksi PKK / Pemberdayaan'
       ];
+      const seen = {};
+      const out = [];
+      orgSeksiGroups.value.forEach(g => {
+        const k = normalizeOrgGroupKey(g.label);
+        if (g.label && !seen[k]) {
+          seen[k] = true;
+          out.push(g.label);
+        }
+      });
+      defaults.forEach(d => {
+        const k = normalizeOrgGroupKey(d);
+        if (!seen[k]) {
+          seen[k] = true;
+          out.push(d);
+        }
+      });
+      return out;
     });
-
-    const orgPenasehat = computed(() => (orgData.value.members || []).filter(m => m.level === 'penasehat'));
-    const orgKetua = computed(() => (orgData.value.members || []).filter(m => m.level === 'ketua'));
-    const orgInti = computed(() => (orgData.value.members || []).filter(m => m.level === 'inti'));
-    const orgSeksi = computed(() => (orgData.value.members || []).filter(m => m.level === 'seksi' || (m.level !== 'penasehat' && m.level !== 'ketua' && m.level !== 'inti')));
 
     function getInitials(name) {
       const s = String(name || '').trim();
@@ -6972,7 +7114,7 @@ window.CompInfo = {
       orgDetailDialog.value = true;
     }
 
-    function openOrgMemberDialog(member) {
+    function openOrgMemberDialog(member, presetJabatan, presetTugas) {
       if (!canEditOrg.value) return;
       if (member) {
         Object.assign(orgMemberForm, {
@@ -6991,11 +7133,11 @@ window.CompInfo = {
         Object.assign(orgMemberForm, {
           id: '',
           level: 'seksi',
-          jabatan: '',
+          jabatan: presetJabatan || '',
           nama: '',
           no_rumah: '',
           no_hp: '',
-          tugas: '',
+          tugas: presetTugas || '',
           foto_url: '',
           foto_id: '',
           order: (orgData.value.members || []).length + 1
@@ -7124,14 +7266,26 @@ window.CompInfo = {
     async function submitOrgMember() {
       if (!canEditOrg.value) return;
       const members = (orgData.value.members || []).map(m => Object.assign({}, m));
+      let tugasVal = String(orgMemberForm.tugas || '').trim();
+      const levelVal = orgMemberForm.level || 'seksi';
+      const jabatanVal = String(orgMemberForm.jabatan || '').trim();
+      if (!tugasVal && levelVal === 'seksi' && jabatanVal) {
+        const gKey = normalizeOrgGroupKey(jabatanVal);
+        const sibling = members.find(m =>
+          (m.level === 'seksi' || (m.level !== 'penasehat' && m.level !== 'ketua' && m.level !== 'inti')) &&
+          normalizeOrgGroupKey(m.jabatan) === gKey &&
+          String(m.tugas || '').trim()
+        );
+        if (sibling) tugasVal = String(sibling.tugas).trim();
+      }
       const cleanItem = {
         id: orgMemberForm.id || ('ORG-' + Date.now().toString(36).toUpperCase()),
-        level: orgMemberForm.level || 'seksi',
-        jabatan: String(orgMemberForm.jabatan || '').trim(),
+        level: levelVal,
+        jabatan: jabatanVal,
         nama: String(orgMemberForm.nama || '').trim() || '-',
         no_rumah: String(orgMemberForm.no_rumah || '').trim(),
         no_hp: String(orgMemberForm.no_hp || '').trim(),
-        tugas: String(orgMemberForm.tugas || '').trim(),
+        tugas: tugasVal,
         foto_url: orgMemberForm.foto_url || '',
         foto_id: orgMemberForm.foto_id || '',
         order: Number(orgMemberForm.order || (members.length + 1))
@@ -7140,14 +7294,41 @@ window.CompInfo = {
       if (idx >= 0) members[idx] = cleanItem;
       else members.push(cleanItem);
 
-      const nextStruct = Object.assign({}, orgData.value, { members: members });
-      const ok = await persistOrgStructure(nextStruct, idx >= 0 ? 'Data pengurus diperbarui.' : 'Pengurus baru ditambahkan ke bagan.');
+      const groupedMembers = groupOrgMembersByBidang(members);
+      const nextStruct = Object.assign({}, orgData.value, { members: groupedMembers });
+      const ok = await persistOrgStructure(nextStruct, idx >= 0 ? 'Data pengurus diperbarui.' : 'Pengurus baru ditambahkan dan otomatis dikelompokkan sesuai bidangnya.');
       if (ok) orgMemberDialog.value = false;
     }
 
     function moveOrgMember(member, delta) {
       if (!canEditOrg.value || !member) return;
-      const sameLevel = (orgData.value.members || []).filter(m => m.level === member.level);
+      const allMembers = (orgData.value.members || []).map(m => Object.assign({}, m));
+      const ml = String(member.level || 'seksi').toLowerCase();
+      if (ml === 'seksi' || (ml !== 'penasehat' && ml !== 'ketua' && ml !== 'inti')) {
+        // Geser urutan pengurus di dalam kelompok bidang yang sama
+        const gKey = normalizeOrgGroupKey(member.jabatan) || String(member.id || '');
+        const groupIndices = [];
+        allMembers.forEach((m, i) => {
+          const curLvl = String(m.level || 'seksi').toLowerCase();
+          const isSeksi = curLvl === 'seksi' || (curLvl !== 'penasehat' && curLvl !== 'ketua' && curLvl !== 'inti');
+          if (isSeksi && (normalizeOrgGroupKey(m.jabatan) || String(m.id || '')) === gKey) {
+            groupIndices.push(i);
+          }
+        });
+        const posInGroup = groupIndices.findIndex(i => String(allMembers[i].id) === String(member.id));
+        const targetPosInGroup = posInGroup + delta;
+        if (posInGroup < 0 || targetPosInGroup < 0 || targetPosInGroup >= groupIndices.length) return;
+        const idxA = groupIndices[posInGroup];
+        const idxB = groupIndices[targetPosInGroup];
+        const tmp = allMembers[idxA];
+        allMembers[idxA] = allMembers[idxB];
+        allMembers[idxB] = tmp;
+        const grouped = groupOrgMembersByBidang(allMembers);
+        persistOrgStructure(Object.assign({}, orgData.value, { members: grouped }), 'Urutan pengurus dalam bidang diperbarui.');
+        return;
+      }
+
+      const sameLevel = allMembers.filter(m => m.level === member.level);
       const pos = sameLevel.findIndex(m => String(m.id) === String(member.id));
       const targetPos = pos + delta;
       if (pos < 0 || targetPos < 0 || targetPos >= sameLevel.length) return;
@@ -7157,9 +7338,30 @@ window.CompInfo = {
       swapped[pos] = swapped[targetPos];
       swapped[targetPos] = tmp;
 
-      const others = (orgData.value.members || []).filter(m => m.level !== member.level);
-      const merged = others.concat(swapped).map((m, i) => Object.assign({}, m, { order: i + 1 }));
+      const others = allMembers.filter(m => m.level !== member.level);
+      const merged = groupOrgMembersByBidang(others.concat(swapped));
       persistOrgStructure(Object.assign({}, orgData.value, { members: merged }), 'Urutan bagan diperbarui.');
+    }
+
+    function moveOrgSeksiGroup(groupKey, delta) {
+      if (!canEditOrg.value || !groupKey) return;
+      const groups = orgSeksiGroups.value.map(g => ({ key: g.key, members: g.members.slice() }));
+      const pos = groups.findIndex(g => g.key === groupKey);
+      const targetPos = pos + delta;
+      if (pos < 0 || targetPos < 0 || targetPos >= groups.length) return;
+
+      const tmp = groups[pos];
+      groups[pos] = groups[targetPos];
+      groups[targetPos] = tmp;
+
+      const nonSeksi = (orgData.value.members || []).filter(m => {
+        const ml = String(m.level || 'seksi').toLowerCase();
+        return ml === 'penasehat' || ml === 'ketua' || ml === 'inti';
+      });
+      const reorderedSeksi = [];
+      groups.forEach(g => g.members.forEach(m => reorderedSeksi.push(m)));
+      const merged = nonSeksi.concat(reorderedSeksi).map((m, i) => Object.assign({}, m, { order: i + 1 }));
+      persistOrgStructure(Object.assign({}, orgData.value, { members: merged }), 'Urutan kelompok bidang diperbarui.');
     }
 
     function deleteOrgMember(member) {
@@ -7603,11 +7805,11 @@ window.CompInfo = {
       orgMemberDialog, orgMemberForm, orgPhotoCamRef, orgPhotoFileRef, orgPhotoUploading,
       orgQuickPhotoDialog, orgQuickPhotoTarget, orgQuickPhotoSaving, orgQuickCamRef, orgQuickFileRef,
       orgMetaDialog, orgMetaForm, orgLevelOptions, orgJabatanSuggestions,
-      orgPenasehat, orgKetua, orgInti, orgSeksi,
+      orgPenasehat, orgKetua, orgInti, orgSeksi, orgSeksiGroups,
       getInitials, buildWaUrl, loadOrgStructure, openOrgDetail, openOrgMemberDialog,
       triggerOrgPhotoCam, triggerOrgPhotoFile, onPickOrgMemberPhoto, submitOrgMember,
       openOrgQuickPhotoDialog, triggerOrgQuickCam, triggerOrgQuickFile, onPickOrgQuickPhoto, removeOrgQuickPhoto,
-      moveOrgMember, deleteOrgMember, openOrgMetaDialog, submitOrgMeta, confirmResetOrgDefault, printOrgChart,
+      moveOrgMember, moveOrgSeksiGroup, deleteOrgMember, openOrgMetaDialog, submitOrgMeta, confirmResetOrgDefault, printOrgChart,
       priorityColor, isPinned, isRecentInfo, isManuallyArchived, isArchivedItem, isUnreadNews, isReadByMe, isNewBadgeVisible,
       cardAccentStyle, readerHeaderClass, isImageLampiran, getLampiranPreviewUrl, getPhotoPreviewUrl, getCardCoverUrl, shouldShowSingleLampiran,
       formatDateLongID, formatRelativeAge, openReadDialog, markAllAsRead, toggleArchiveItem,
