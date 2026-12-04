@@ -2399,10 +2399,33 @@
           const i = db.pengumuman.findIndex(function (p) { return p.id === payload.id; });
           if (i >= 0) { Object.assign(db.pengumuman[i], payload, { lampiran_url: lampiranUrl, lampiran_nama: lampiranNama }); saveMockDb(db); return db.pengumuman[i]; }
         }
-        const obj = { id: mockId('INFO'), judul: payload.judul, kategori: payload.kategori || 'Umum', isi: payload.isi, prioritas: payload.prioritas || 'Normal', pinned: Boolean(payload.pinned), lampiran_url: lampiranUrl, lampiran_nama: lampiranNama, penulis: u.nama, tanggal_publish: today, status: 'Aktif', galeri_foto: [], sumber_kegiatan_id: '' };
+        const obj = { id: mockId('INFO'), judul: payload.judul, kategori: payload.kategori || 'Umum', isi: payload.isi, prioritas: payload.prioritas || 'Normal', pinned: Boolean(payload.pinned), lampiran_url: lampiranUrl, lampiran_nama: lampiranNama, penulis: u.nama, tanggal_publish: today, status: 'Aktif', galeri_foto: [], sumber_kegiatan_id: '', reaksi: [] };
         db.pengumuman.unshift(obj);
         saveMockDb(db);
         return obj;
+      }
+      case 'togglePengumumanReaction': {
+        const u = needAuth();
+        const allowed = { jempol: 1, senyum: 1, mantap: 1, tepuk: 1, hati: 1, terima_kasih: 1, kaget: 1 };
+        const emojiKey = String((payload && payload.emoji_key) || '').trim().toLowerCase();
+        if (!allowed[emojiKey]) throw new Error('Emoticon reaksi tidak valid.');
+        const target = (db.pengumuman || []).find(function (p) { return String(p.id) === String(payload && (payload.pengumuman_id || payload.id)); });
+        if (!target) throw new Error('Berita / pengumuman tidak ditemukan.');
+        target.reaksi = Array.isArray(target.reaksi) ? target.reaksi.slice() : [];
+        const myKey = String(u.id || u.username || '').trim().toLowerCase();
+        const idx = target.reaksi.findIndex(function (r) { return String(r.user_id || r.username || '').trim().toLowerCase() === myKey; });
+        let myReaction = '';
+        if (idx >= 0 && target.reaksi[idx].emoji_key === emojiKey) {
+          target.reaksi.splice(idx, 1);
+          myReaction = '';
+        } else {
+          const entry = { user_id: String(u.id || ''), username: String(u.username || ''), nama: String(u.nama || u.username || 'Warga'), no_rumah: String(u.no_rumah || ''), emoji_key: emojiKey, updated_at: now };
+          if (idx >= 0) target.reaksi[idx] = entry;
+          else target.reaksi.push(entry);
+          myReaction = emojiKey;
+        }
+        saveMockDb(db);
+        return { success: true, pengumuman_id: target.id, my_reaction: myReaction, reaksi: target.reaksi };
       }
       case 'addGaleriFoto': {
         needAuth(['admin', 'bendahara']);
@@ -6211,6 +6234,35 @@ window.CompInfo = {
                   <q-icon name="add_a_photo" size="15px" />
                   <span>Belum ada foto dokumentasi — klik untuk menambahkan foto kegiatan</span>
                 </div>
+
+                <!-- Bar Reaksi Emoticon (Semua Role) -->
+                <div class="q-mt-sm q-pt-xs row items-center wrap" style="gap: 5px; border-top: 1px dashed #e2e8f0;" @click.stop>
+                  <button
+                    v-for="opt in reactionOptions"
+                    :key="opt.key"
+                    type="button"
+                    class="row items-center no-wrap cursor-pointer"
+                    :disabled="reactingId === item.id"
+                    :style="getMyReaction(item) === opt.key
+                      ? 'background: #ccfbf1; border: 1.5px solid #0f766e; color: #115e59; border-radius: 999px; padding: 2px 8px; font-size: 13px; line-height: 1.3; font-weight: 700; transition: all .15s;'
+                      : (getReactionCount(item, opt.key) > 0
+                        ? 'background: #f1f5f9; border: 1px solid #cbd5e1; color: #334155; border-radius: 999px; padding: 2px 8px; font-size: 13px; line-height: 1.3; font-weight: 600; transition: all .15s;'
+                        : 'background: #ffffff; border: 1px solid #e2e8f0; color: #64748b; border-radius: 999px; padding: 2px 6px; font-size: 13px; line-height: 1.3; opacity: 0.85; transition: all .15s;')"
+                    @click.stop="toggleReaction(item, opt.key)"
+                  >
+                    <span>{{ opt.emoji }}</span>
+                    <span v-if="getReactionCount(item, opt.key) > 0" style="margin-left: 4px; font-size: 11px;">{{ getReactionCount(item, opt.key) }}</span>
+                    <q-tooltip>{{ getReactionTooltip(item, opt) }}</q-tooltip>
+                  </button>
+                  <span
+                    v-if="getTotalReactions(item) > 0"
+                    class="text-caption text-teal-9 cursor-pointer q-ml-xs"
+                    style="font-size: 11px;"
+                    @click.stop="openReadDialog(item)"
+                  >
+                    ({{ getTotalReactions(item) }} reaksi)
+                  </span>
+                </div>
               </q-card-section>
 
               <q-separator />
@@ -6816,6 +6868,57 @@ window.CompInfo = {
                   <div class="text-body2 text-weight-bold ellipsis">{{ readItem.lampiran_nama || 'Lampiran Surat Edaran' }}</div>
                   <div class="text-caption text-grey-6">Klik "Buka Asli di Drive" untuk melihat atau mengunduh dokumen</div>
                 </div>
+              </div>
+            </div>
+
+            <!-- Reaksi Emoticon Warga (Tanpa Komentar Teks — Semua Role) -->
+            <div class="q-mt-md q-pa-sm rounded-borders bg-grey-1" style="border: 1px solid #e2e8f0;">
+              <div class="row items-center justify-between q-mb-xs">
+                <div class="text-caption text-weight-bold text-teal-9 row items-center q-gutter-xs">
+                  <q-icon name="add_reaction" size="17px" />
+                  <span>Reaksi Emoticon Warga</span>
+                </div>
+                <q-badge v-if="getTotalReactions(readItem) > 0" color="teal-8">{{ getTotalReactions(readItem) }} reaksi</q-badge>
+                <span v-else class="text-caption text-grey-6">Ketuk emoticon untuk memberi reaksi</span>
+              </div>
+
+              <div class="row wrap q-gutter-xs q-mt-xs">
+                <button
+                  v-for="opt in reactionOptions"
+                  :key="opt.key"
+                  type="button"
+                  class="row items-center no-wrap cursor-pointer"
+                  :disabled="reactingId === readItem.id"
+                  :style="getMyReaction(readItem) === opt.key
+                    ? 'background: #ccfbf1; border: 1.5px solid #0f766e; color: #115e59; border-radius: 999px; padding: 4px 11px; font-size: 13px; font-weight: 700;'
+                    : 'background: #ffffff; border: 1px solid #cbd5e1; color: #334155; border-radius: 999px; padding: 4px 10px; font-size: 13px; font-weight: 500;'"
+                  @click="toggleReaction(readItem, opt.key)"
+                >
+                  <span style="font-size: 15px;">{{ opt.emoji }}</span>
+                  <span style="margin-left: 5px; font-size: 12px;">{{ opt.label }}</span>
+                  <span
+                    v-if="getReactionCount(readItem, opt.key) > 0"
+                    style="margin-left: 5px; background: #0f766e; color: #ffffff; border-radius: 999px; padding: 0 6px; font-size: 11px; font-weight: 700;"
+                  >
+                    {{ getReactionCount(readItem, opt.key) }}
+                  </span>
+                </button>
+              </div>
+
+              <div v-if="(readItem.reaksi || []).length" class="q-mt-sm q-pt-xs row wrap q-gutter-xs" style="border-top: 1px dashed #cbd5e1;">
+                <q-chip
+                  v-for="(r, rIdx) in (readItem.reaksi || []).slice(0, 24)"
+                  :key="(r.user_id || r.username || rIdx) + '-' + r.emoji_key"
+                  dense size="sm" color="white" text-color="grey-9" class="q-ma-none"
+                  style="border: 1px solid #e2e8f0;"
+                >
+                  <span class="q-mr-xs">{{ getReactionEmoji(r.emoji_key) }}</span>
+                  <span class="text-weight-medium">{{ r.nama }}</span>
+                  <span v-if="r.no_rumah && r.no_rumah !== 'SEKRETARIAT'" class="text-grey-6 q-ml-xs">({{ r.no_rumah }})</span>
+                </q-chip>
+                <span v-if="(readItem.reaksi || []).length > 24" class="text-caption text-grey-6 self-center q-ml-xs">
+                  +{{ readItem.reaksi.length - 24 }} lainnya
+                </span>
               </div>
             </div>
           </q-card-section>
@@ -7781,6 +7884,104 @@ window.CompInfo = {
       }
     }
 
+    const reactionOptions = [
+      { key: 'jempol', emoji: '👍', label: 'Jempol' },
+      { key: 'senyum', emoji: '😊', label: 'Senyum' },
+      { key: 'mantap', emoji: '🔥', label: 'Mantap' },
+      { key: 'tepuk', emoji: '👏', label: 'Apresiasi' },
+      { key: 'hati', emoji: '❤️', label: 'Suka' },
+      { key: 'terima_kasih', emoji: '🙏', label: 'Terima Kasih' },
+      { key: 'kaget', emoji: '😮', label: 'Wah!' }
+    ];
+    const reactingId = ref('');
+
+    function getMyReactionIdentity() {
+      const u = props.user || {};
+      return String(u.id || u.username || '').trim().toLowerCase();
+    }
+
+    function getMyReaction(item) {
+      const myKey = getMyReactionIdentity();
+      if (!myKey || !item || !Array.isArray(item.reaksi)) return '';
+      const found = item.reaksi.find(r => String(r.user_id || r.username || '').trim().toLowerCase() === myKey);
+      return found ? String(found.emoji_key || '') : '';
+    }
+
+    function getReactionCount(item, emojiKey) {
+      if (!item || !Array.isArray(item.reaksi)) return 0;
+      return item.reaksi.filter(r => String(r.emoji_key || '') === emojiKey).length;
+    }
+
+    function getTotalReactions(item) {
+      return (item && Array.isArray(item.reaksi)) ? item.reaksi.length : 0;
+    }
+
+    function getReactionEmoji(emojiKey) {
+      const opt = reactionOptions.find(o => o.key === emojiKey);
+      return opt ? opt.emoji : '👍';
+    }
+
+    function getReactionTooltip(item, opt) {
+      const listReaksi = (item && Array.isArray(item.reaksi))
+        ? item.reaksi.filter(r => String(r.emoji_key || '') === opt.key)
+        : [];
+      if (!listReaksi.length) return 'Beri reaksi ' + opt.label;
+      const names = listReaksi.slice(0, 6).map(r => r.nama + (r.no_rumah && r.no_rumah !== 'SEKRETARIAT' ? (' (' + r.no_rumah + ')') : ''));
+      const extra = listReaksi.length > 6 ? (' +' + (listReaksi.length - 6) + ' lainnya') : '';
+      return opt.label + ' (' + listReaksi.length + '): ' + names.join(', ') + extra;
+    }
+
+    async function toggleReaction(item, emojiKey) {
+      if (!item || !item.id || reactingId.value === item.id) return;
+      const prevReaksi = Array.isArray(item.reaksi) ? item.reaksi.map(r => Object.assign({}, r)) : [];
+      const u = props.user || {};
+      const myKey = getMyReactionIdentity();
+      if (!myKey) return;
+
+      // Update optimis agar langsung responsif
+      const optimistic = prevReaksi.slice();
+      const idx = optimistic.findIndex(r => String(r.user_id || r.username || '').trim().toLowerCase() === myKey);
+      if (idx >= 0 && optimistic[idx].emoji_key === emojiKey) {
+        optimistic.splice(idx, 1);
+      } else {
+        const entry = {
+          user_id: String(u.id || ''),
+          username: String(u.username || ''),
+          nama: String(u.nama || u.username || 'Warga'),
+          no_rumah: String(u.no_rumah || ''),
+          emoji_key: emojiKey,
+          updated_at: new Date().toISOString()
+        };
+        if (idx >= 0) optimistic[idx] = entry;
+        else optimistic.push(entry);
+      }
+
+      const applyReaksi = (nextArr) => {
+        const inList = list.value.find(x => String(x.id) === String(item.id));
+        if (inList) inList.reaksi = nextArr;
+        if (readItem.value && String(readItem.value.id) === String(item.id)) {
+          readItem.value = Object.assign({}, readItem.value, { reaksi: nextArr });
+        }
+      };
+
+      applyReaksi(optimistic);
+      reactingId.value = item.id;
+      try {
+        const res = await SiwargaAPI.call('togglePengumumanReaction', {
+          pengumuman_id: item.id,
+          emoji_key: emojiKey
+        });
+        if (res && Array.isArray(res.reaksi)) {
+          applyReaksi(res.reaksi);
+        }
+      } catch (err) {
+        applyReaksi(prevReaksi);
+        $q.notify({ type: 'negative', message: err.message || 'Gagal menyimpan reaksi.' });
+      } finally {
+        reactingId.value = '';
+      }
+    }
+
     function deleteItem(item) {
       $q.dialog({ title: 'Hapus Pengumuman?', message: item.judul, cancel: true }).onOk(async () => {
         try {
@@ -7815,6 +8016,7 @@ window.CompInfo = {
       formatDateLongID, formatRelativeAge, openReadDialog, markAllAsRead, toggleArchiveItem,
       triggerInfoCamera, triggerInfoMulti, onPickInfoGaleriFiles, removeInfoGaleriPhoto, openPhotoLightbox,
       openForm, submitForm, deleteItem,
+      reactionOptions, reactingId, getMyReaction, getReactionCount, getTotalReactions, getReactionEmoji, getReactionTooltip, toggleReaction,
       formatDateID: SiwargaAPI.formatDateID
     };
   }
