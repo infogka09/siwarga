@@ -2018,7 +2018,11 @@
               email: email,
               status_hunian: payload.keluarga.status_hunian === 'Kontrak' ? 'Kontrak' : 'Tetap',
               foto_kk_url: (payload.kkFilePayload && payload.kkFilePayload.base64Data) ? payload.kkFilePayload.base64Data : (curKk.foto_kk_url || ''),
-              foto_ktp_url: (payload.ktpFilePayload && payload.ktpFilePayload.base64Data) ? payload.ktpFilePayload.base64Data : (curKk.foto_ktp_url || '')
+              foto_ktp_url: (payload.ktpFilePayload && payload.ktpFilePayload.base64Data) ? payload.ktpFilePayload.base64Data : (curKk.foto_ktp_url || ''),
+              jumlah_kendaraan: String(payload.keluarga.jumlah_kendaraan || '').trim(),
+              kontak_darurat: String(payload.keluarga.kontak_darurat || '').trim(),
+              catatan_keluarga: String(payload.keluarga.catatan_keluarga || '').trim(),
+              profile_updated_at: now
             });
           }
         }
@@ -3262,9 +3266,260 @@
     }
   }
 
+  function _escKartuHtml(val) {
+    return String(val === undefined || val === null ? '' : val)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  function _formatKartuDate(iso) {
+    const s = String(iso || '').trim();
+    const m = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
+    if (m) return m[3] + ' / ' + m[2] + ' / ' + m[1];
+    const now = new Date();
+    const dd = String(now.getDate()).padStart(2, '0');
+    const mm = String(now.getMonth() + 1).padStart(2, '0');
+    return dd + ' / ' + mm + ' / ' + now.getFullYear();
+  }
+
+  function _formatTglLahirShort(iso) {
+    const s = String(iso || '').trim();
+    const m = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
+    if (m) return m[3] + '-' + m[2] + '-' + m[1];
+    return s;
+  }
+
+  function isKeluargaLengkapForKartu(kk) {
+    if (!kk) return false;
+    const hpDigits = String(kk.no_hp || '').replace(/[^0-9]/g, '');
+    const email = String(kk.email || '').trim();
+    const hasEmail = Boolean(email && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email));
+    return Boolean(hpDigits.length >= 8 && hasEmail && String(kk.foto_kk_url || '').trim() && String(kk.foto_ktp_url || '').trim());
+  }
+
+  function buildKartuWargaHtml(kk, members, settings, options) {
+    const k = kk || {};
+    const cfg = settings || {};
+    const opts = options || {};
+    const rawMembers = Array.isArray(members) ? members.filter(function (w) {
+      return !w.status_warga || String(w.status_warga).trim() === 'Aktif';
+    }) : [];
+
+    const hubRank = function (h) {
+      const s = String(h || '').trim().toLowerCase();
+      if (s === 'kepala keluarga') return 0;
+      if (s === 'istri' || s === 'suami') return 1;
+      if (s === 'anak') return 2;
+      if (s === 'orang tua') return 3;
+      return 4;
+    };
+    const sortedMembers = rawMembers.slice().sort(function (a, b) {
+      return hubRank(a.hubungan_keluarga) - hubRank(b.hubungan_keluarga);
+    });
+
+    const kepalaWarga = sortedMembers.find(function (w) {
+      return String(w.hubungan_keluarga || '').trim().toLowerCase() === 'kepala keluarga';
+    }) || sortedMembers[0] || {};
+
+    const envRaw = String(cfg.nama_lingkungan || 'Perumahan Griya Kedaung Asri').trim();
+    const envHeader = envRaw.replace(/^perumahan\s+/i, '').toUpperCase() || 'GRIYA KEDAUNG ASRI';
+    const rtRaw = String(cfg.nama_rt || 'RT 009 / RW 004').trim();
+    const rtMatch = rtRaw.match(/RT\s*0*(\d+)/i);
+    const rwMatch = rtRaw.match(/RW\s*0*(\d+)/i);
+    const rtNum = rtMatch ? rtMatch[1].padStart(2, '0') : '09';
+    const rwNum = rwMatch ? rwMatch[1].padStart(2, '0') : '04';
+    const rtShort = 'RT ' + rtNum;
+
+    const noReg = [k.id, k.no_rumah].filter(Boolean).join(' / ') || '-';
+    const tglPendataan = _formatKartuDate(k.profile_updated_at || k.created_at);
+    const kepalaNama = String(k.kepala_keluarga || kepalaWarga.nama_lengkap || '').trim();
+    const nikKepala = String(k.nik_kepala || kepalaWarga.nik || '').trim();
+    const noHp = String(k.no_hp || '').trim();
+    const isPenyewa = String(k.status_hunian || '').trim().toLowerCase() === 'kontrak';
+    const blokRumah = (k.blok && k.no_rumah)
+      ? ('Blok ' + k.blok + ' / ' + k.no_rumah)
+      : String(k.no_rumah || '-');
+    const alamat = String(k.alamat || (envRaw + (k.blok ? (' Blok ' + k.blok) : '') + (k.no_rumah ? (' No. ' + k.no_rumah) : ''))).trim();
+    const noKkStr = String(k.no_kk || '').trim();
+    const ketuaNama = String(cfg.ketua_rt || 'Ketua ' + rtShort).trim();
+    const includeTtd = opts.includeRtTtd !== false;
+    const ttdUrl = includeTtd ? String(cfg.ttd_ketua_rt_url || '').trim() : '';
+    const stempelUrl = includeTtd ? String(cfg.stempel_rt_url || '').trim() : '';
+
+    const totalRows = Math.max(8, sortedMembers.length);
+    let memberRowsHtml = '';
+    for (let i = 0; i < totalRows; i++) {
+      const m = sortedMembers[i];
+      const ttl = m
+        ? [String(m.tempat_lahir || '').trim(), _formatTglLahirShort(m.tanggal_lahir)].filter(Boolean).join(', ')
+        : '';
+      const jk = m ? (String(m.jenis_kelamin || '').trim().toUpperCase()) : '';
+      memberRowsHtml += '<tr>' +
+        '<td style="border:1px solid #cbd5e1;padding:5px 6px;height:22px;text-align:center;font-weight:600;color:#334155;">' + (i + 1) + '</td>' +
+        '<td style="border:1px solid #cbd5e1;padding:5px 6px;height:22px;font-weight:' + (m ? '600' : '400') + ';color:#0f172a;">' + _escKartuHtml(m ? m.nama_lengkap : '') + '</td>' +
+        '<td style="border:1px solid #cbd5e1;padding:5px 6px;height:22px;font-family:monospace;font-size:11px;color:#334155;">' + _escKartuHtml(m ? m.nik : '') + '</td>' +
+        '<td style="border:1px solid #cbd5e1;padding:5px 6px;height:22px;text-align:center;color:#334155;">' + _escKartuHtml(jk) + '</td>' +
+        '<td style="border:1px solid #cbd5e1;padding:5px 6px;height:22px;color:#334155;">' + _escKartuHtml(ttl) + '</td>' +
+        '<td style="border:1px solid #cbd5e1;padding:5px 6px;height:22px;color:#334155;">' + _escKartuHtml(m ? m.hubungan_keluarga : '') + '</td>' +
+        '</tr>';
+    }
+
+    const checkOn = '<span style="display:inline-block;width:11px;height:11px;background:#1b365d;border:1.5px solid #1b365d;color:#fff;font-size:9px;line-height:9px;text-align:center;vertical-align:middle;margin-right:4px;border-radius:1px;">&#10003;</span>';
+    const checkOff = '<span style="display:inline-block;width:11px;height:11px;background:#fff;border:1.5px solid #64748b;vertical-align:middle;margin-right:4px;border-radius:1px;"></span>';
+
+    const rtSigGraphic = (ttdUrl || stempelUrl)
+      ? '<div style="position:relative;height:56px;display:flex;align-items:center;justify-content:center;">' +
+          (stempelUrl ? '<img src="' + _escKartuHtml(stempelUrl) + '" alt="Stempel RT" style="position:absolute;height:52px;opacity:0.78;left:calc(50% - 58px);top:2px;pointer-events:none;" />' : '') +
+          (ttdUrl ? '<img src="' + _escKartuHtml(ttdUrl) + '" alt="TTD Ketua RT" style="max-height:52px;max-width:140px;object-fit:contain;position:relative;z-index:2;" />' : '') +
+        '</div>'
+      : '<div style="height:56px;"></div>';
+
+    return '' +
+      '<div class="kdk-sheet" style="font-family:\'Plus Jakarta Sans\',Arial,Helvetica,sans-serif;color:#1e293b;background:#ffffff;width:100%;max-width:794px;margin:0 auto;box-sizing:border-box;padding:18px 22px 14px;">' +
+        '<div style="background:#1b365d;color:#ffffff;text-align:center;padding:16px 18px 14px;border-radius:3px;">' +
+          '<div style="font-size:21px;font-weight:800;letter-spacing:1.2px;line-height:1.2;">' + _escKartuHtml(envHeader) + '</div>' +
+          '<div style="font-size:13.5px;font-weight:700;letter-spacing:0.6px;margin-top:4px;">KARTU DATA KELUARGA WARGA</div>' +
+          '<div style="font-size:10.5px;letter-spacing:0.8px;opacity:0.9;margin-top:5px;">FORMULIR ADMINISTRASI LINGKUNGAN &bull; ' + _escKartuHtml(rtShort) + '</div>' +
+        '</div>' +
+
+        '<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;background:#f0f5fa;border:1px solid #cbd5e1;padding:7px 12px;margin-top:10px;font-size:11.5px;">' +
+          '<div><span style="color:#475569;">No. Registrasi</span> <strong style="color:#0f172a;margin-left:6px;border-bottom:1px solid #94a3b8;padding:0 8px 1px;display:inline-block;min-width:130px;">' + _escKartuHtml(noReg) + '</strong></div>' +
+          '<div><span style="color:#475569;">Tanggal Pendataan</span> <strong style="color:#0f172a;margin-left:6px;border-bottom:1px solid #94a3b8;padding:0 8px 1px;display:inline-block;min-width:110px;text-align:center;">' + _escKartuHtml(tglPendataan) + '</strong></div>' +
+        '</div>' +
+
+        '<div style="display:flex;align-items:center;gap:8px;background:#f1f5f9;border-left:4px solid #1b365d;padding:5px 10px;margin-top:12px;font-size:11.5px;font-weight:800;color:#1b365d;letter-spacing:0.4px;">01 IDENTITAS KEPALA KELUARGA</div>' +
+        '<table style="width:100%;border-collapse:collapse;margin-top:6px;font-size:11.5px;">' +
+          '<tr>' +
+            '<td style="width:21%;padding:5px 4px;font-weight:700;color:#1e293b;">Nama Kepala Keluarga</td>' +
+            '<td style="width:2%;padding:5px 2px;">:</td>' +
+            '<td style="width:27%;padding:5px 6px;border-bottom:1px solid #cbd5e1;font-weight:600;color:#0f172a;">' + _escKartuHtml(kepalaNama) + '</td>' +
+            '<td style="width:18%;padding:5px 4px 5px 14px;font-weight:700;color:#1e293b;">NIK (opsional)</td>' +
+            '<td style="width:2%;padding:5px 2px;">:</td>' +
+            '<td style="width:30%;padding:5px 6px;border-bottom:1px solid #cbd5e1;font-family:monospace;color:#0f172a;">' + _escKartuHtml(nikKepala) + '</td>' +
+          '</tr>' +
+          '<tr>' +
+            '<td style="padding:5px 4px;font-weight:700;color:#1e293b;">Nomor HP / WhatsApp</td>' +
+            '<td style="padding:5px 2px;">:</td>' +
+            '<td style="padding:5px 6px;border-bottom:1px solid #cbd5e1;color:#0f172a;">' + _escKartuHtml(noHp) + '</td>' +
+            '<td style="padding:5px 4px 5px 14px;font-weight:700;color:#1e293b;">Status Hunian</td>' +
+            '<td style="padding:5px 2px;">:</td>' +
+            '<td style="padding:5px 6px;border-bottom:1px solid #cbd5e1;color:#0f172a;">' +
+              (!isPenyewa ? checkOn : checkOff) + 'Pemilik &nbsp;&nbsp; ' + (isPenyewa ? checkOn : checkOff) + 'Penyewa' +
+            '</td>' +
+          '</tr>' +
+          '<tr>' +
+            '<td style="padding:5px 4px;font-weight:700;color:#1e293b;">Blok / Nomor Rumah</td>' +
+            '<td style="padding:5px 2px;">:</td>' +
+            '<td style="padding:5px 6px;border-bottom:1px solid #cbd5e1;font-weight:700;color:#0f172a;">' + _escKartuHtml(blokRumah) + '</td>' +
+            '<td style="padding:5px 4px 5px 14px;font-weight:700;color:#1e293b;">RT / RW</td>' +
+            '<td style="padding:5px 2px;">:</td>' +
+            '<td style="padding:5px 6px;border-bottom:1px solid #cbd5e1;color:#0f172a;">' + _escKartuHtml(rtNum + ' / ' + rwNum) + (noKkStr ? (' &nbsp;<span style="color:#64748b;font-size:10.5px;">(No. KK: ' + _escKartuHtml(noKkStr) + ')</span>') : '') + '</td>' +
+          '</tr>' +
+          '<tr>' +
+            '<td style="padding:5px 4px;font-weight:700;color:#1e293b;">Alamat Lengkap</td>' +
+            '<td style="padding:5px 2px;">:</td>' +
+            '<td colspan="4" style="padding:5px 6px;border-bottom:1px solid #cbd5e1;color:#0f172a;">' + _escKartuHtml(alamat) + '</td>' +
+          '</tr>' +
+        '</table>' +
+
+        '<div style="display:flex;align-items:center;gap:8px;background:#f1f5f9;border-left:4px solid #1b365d;padding:5px 10px;margin-top:14px;font-size:11.5px;font-weight:800;color:#1b365d;letter-spacing:0.4px;">02 DAFTAR ANGGOTA KELUARGA</div>' +
+        '<div style="font-size:10px;color:#475569;margin:5px 0 6px;">Isi nama seluruh anggota keluarga yang tinggal di rumah ini. Kolom NIK bersifat opsional untuk pendataan internal.</div>' +
+        '<table class="kdk-members-tbl" style="width:100%;border-collapse:collapse;font-size:11px;">' +
+          '<thead>' +
+            '<tr style="background:#2b547e;color:#ffffff;">' +
+              '<th style="width:6%;padding:6px 4px;border:1px solid #94a3b8;text-align:center;">NO.</th>' +
+              '<th style="width:27%;padding:6px 6px;border:1px solid #94a3b8;text-align:left;">NAMA LENGKAP</th>' +
+              '<th style="width:18%;padding:6px 6px;border:1px solid #94a3b8;text-align:left;">NIK (OPSIONAL)</th>' +
+              '<th style="width:6%;padding:6px 4px;border:1px solid #94a3b8;text-align:center;">L/P</th>' +
+              '<th style="width:23%;padding:6px 6px;border:1px solid #94a3b8;text-align:left;">TEMPAT, TGL LAHIR</th>' +
+              '<th style="width:20%;padding:6px 6px;border:1px solid #94a3b8;text-align:left;">HUBUNGAN KELUARGA</th>' +
+            '</tr>' +
+          '</thead>' +
+          '<tbody>' + memberRowsHtml + '</tbody>' +
+        '</table>' +
+
+        '<div style="display:flex;align-items:center;gap:8px;background:#f1f5f9;border-left:4px solid #1b365d;padding:5px 10px;margin-top:14px;font-size:11.5px;font-weight:800;color:#1b365d;letter-spacing:0.4px;">03 INFORMASI TAMBAHAN</div>' +
+        '<div style="border:1px solid #cbd5e1;padding:8px 12px;margin-top:6px;font-size:11px;">' +
+          '<div style="display:flex;flex-wrap:wrap;gap:14px;align-items:flex-end;margin-bottom:8px;">' +
+            '<div style="flex:1;min-width:240px;display:flex;gap:6px;align-items:flex-end;">' +
+              '<span style="color:#475569;white-space:nowrap;">Jumlah kendaraan (mobil / motor):</span>' +
+              '<span style="flex:1;border-bottom:1px solid #94a3b8;padding:0 4px 1px;min-height:15px;font-weight:600;color:#0f172a;">' + _escKartuHtml(k.jumlah_kendaraan || '') + '</span>' +
+            '</div>' +
+            '<div style="flex:1;min-width:220px;display:flex;gap:6px;align-items:flex-end;">' +
+              '<span style="color:#475569;white-space:nowrap;">Kontak darurat:</span>' +
+              '<span style="flex:1;border-bottom:1px solid #94a3b8;padding:0 4px 1px;min-height:15px;font-weight:600;color:#0f172a;">' + _escKartuHtml(k.kontak_darurat || '') + '</span>' +
+            '</div>' +
+          '</div>' +
+          '<div style="display:flex;gap:6px;align-items:flex-end;">' +
+            '<span style="color:#475569;white-space:nowrap;">Catatan lain:</span>' +
+            '<span style="flex:1;border-bottom:1px solid #94a3b8;padding:0 4px 1px;min-height:15px;color:#0f172a;">' + _escKartuHtml(k.catatan_keluarga || '') + '</span>' +
+          '</div>' +
+        '</div>' +
+
+        '<div style="display:flex;justify-content:space-between;text-align:center;margin-top:16px;padding:0 18px;font-size:11.5px;">' +
+          '<div style="width:42%;">' +
+            '<div style="font-weight:700;color:#1e293b;">KEPALA KELUARGA</div>' +
+            '<div style="height:56px;"></div>' +
+            '<div style="font-weight:700;color:#0f172a;">(&nbsp;<span style="display:inline-block;min-width:155px;border-bottom:1px solid #475569;padding:0 6px;">' + _escKartuHtml(kepalaNama || ' ') + '</span>&nbsp;)</div>' +
+          '</div>' +
+          '<div style="width:42%;">' +
+            '<div style="font-weight:700;color:#1e293b;">PENGURUS ' + _escKartuHtml(rtShort) + '</div>' +
+            rtSigGraphic +
+            '<div style="font-weight:700;color:#0f172a;">(&nbsp;<span style="display:inline-block;min-width:155px;border-bottom:1px solid #475569;padding:0 6px;">' + _escKartuHtml(ketuaNama || ' ') + '</span>&nbsp;)</div>' +
+          '</div>' +
+        '</div>' +
+
+        '<div style="background:#f8fafc;border:1px solid #cbd5e1;padding:7px 10px;margin-top:14px;font-size:9.5px;line-height:1.45;color:#475569;">' +
+          '<div style="font-weight:800;color:#334155;margin-bottom:2px;">CATATAN ADMINISTRASI</div>' +
+          'Dokumen ini digunakan khusus untuk pendataan internal warga ' + _escKartuHtml(envRaw) + ' / ' + _escKartuHtml(rtShort) + '. Dokumen ini bukan Kartu Keluarga (KK) resmi yang diterbitkan oleh Disdukcapil. Data pribadi warga wajib dijaga kerahasiaannya dan hanya digunakan untuk keperluan administrasi lingkungan.' +
+        '</div>' +
+
+        '<div style="border-top:1px solid #cbd5e1;margin-top:10px;padding-top:6px;text-align:center;font-size:9.5px;color:#64748b;letter-spacing:0.6px;">' +
+          _escKartuHtml(envHeader) + ' &bull; DATA WARGA &bull; ' + _escKartuHtml(rtShort) +
+        '</div>' +
+      '</div>';
+  }
+
+  function openPrintKartuWarga(kk, members, settings, options) {
+    const bodyHtml = buildKartuWargaHtml(kk, members, settings, options);
+    const title = 'Kartu_Data_Keluarga_Warga_' + String((kk && kk.no_rumah) || 'GKA').replace(/[^A-Za-z0-9_-]/g, '');
+    const win = window.open('', '_blank', 'width=900,height=1050');
+    if (!win) return false;
+    win.document.open();
+    win.document.write(
+      '<!DOCTYPE html><html lang="id"><head><meta charset="utf-8"><title>' + _escKartuHtml(title) + '</title>' +
+      '<style>' +
+        '@page { size: A4 portrait; margin: 8mm; }' +
+        'html, body { margin: 0; padding: 0; background: #e2e8f0; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }' +
+        '.kdk-toolbar { position: sticky; top: 0; z-index: 10; background: #1b365d; color: #fff; padding: 10px 16px; display: flex; justify-content: space-between; align-items: center; font-family: Arial, sans-serif; font-size: 13px; }' +
+        '.kdk-toolbar button { background: #0d9488; color: #fff; border: none; border-radius: 6px; padding: 7px 14px; font-weight: 700; cursor: pointer; margin-left: 8px; }' +
+        '.kdk-toolbar button.sec { background: rgba(255,255,255,0.16); }' +
+        '.kdk-wrap { padding: 16px; }' +
+        '.kdk-sheet { box-shadow: 0 6px 24px rgba(15,23,42,0.18); }' +
+        '@media print { body { background: #fff; } .kdk-toolbar { display: none !important; } .kdk-wrap { padding: 0; } .kdk-sheet { box-shadow: none !important; max-width: 100% !important; padding: 4px 6px !important; } }' +
+      '</style></head><body>' +
+      '<div class="kdk-toolbar">' +
+        '<div><strong>Kartu Data Keluarga Warga</strong> &mdash; Rumah ' + _escKartuHtml((kk && kk.no_rumah) || '-') + '</div>' +
+        '<div><button onclick="window.print()">Cetak / Simpan PDF (A4)</button><button class="sec" onclick="window.close()">Tutup</button></div>' +
+      '</div>' +
+      '<div class="kdk-wrap">' + bodyHtml + '</div>' +
+      '</body></html>'
+    );
+    win.document.close();
+    setTimeout(function () {
+      try { win.focus(); win.print(); } catch (e) {}
+    }, 350);
+    return true;
+  }
+
   window.SiwargaAPI = {
     isMockMode: !isGasEnv && !getRemoteApiUrl(),
     isRemoteApiMode: !isGasEnv && !!getRemoteApiUrl(),
+    isKeluargaLengkapForKartu: isKeluargaLengkapForKartu,
+    buildKartuWargaHtml: buildKartuWargaHtml,
+    openPrintKartuWarga: openPrintKartuWarga,
     DEFAULT_MENU_CONFIG: DEFAULT_MENU_CONFIG,
     CORE_ROLES: CORE_ROLES,
     DEFAULT_CUSTOM_ROLES: DEFAULT_CUSTOM_ROLES,
@@ -4379,6 +4634,7 @@ window.CompWarga = {
                       <q-badge v-else color="amber-1" text-color="amber-10" class="q-pa-xs">Belum KTP</q-badge>
                     </div>
                     <div class="row q-gutter-xs">
+                      <q-btn v-if="row.status_kelengkapan === 'Lengkap'" outline dense no-caps size="xs" color="indigo-10" icon="badge" label="Kartu Warga" @click="openKartuWargaDialog(row)" />
                       <q-btn flat dense no-caps size="xs" color="teal-9" icon="visibility" label="Detail" @click="openMonitoringKkDetail(row)" />
                       <q-btn v-if="row.no_hp && row.status_kelengkapan !== 'Lengkap'" flat dense no-caps size="xs" color="green-8" icon="chat" label="WA" @click="openWaMonitoringReminder(row)" />
                     </div>
@@ -4475,6 +4731,13 @@ window.CompWarga = {
               </template>
               <template #body-cell-actions="props">
                 <q-td :props="props" class="text-right">
+                  <q-btn
+                    v-if="props.row.status_kelengkapan === 'Lengkap'"
+                    outline dense no-caps size="xs" color="indigo-10" icon="badge" label="Kartu" class="q-mr-xs q-px-xs"
+                    @click="openKartuWargaDialog(props.row)"
+                  >
+                    <q-tooltip>Lihat &amp; Cetak Kartu Data Keluarga Warga</q-tooltip>
+                  </q-btn>
                   <q-btn flat dense round size="sm" icon="groups" color="teal-8" @click="openMonitoringKkDetail(props.row)">
                     <q-tooltip>Lihat Detail Keluarga &amp; Dokumen</q-tooltip>
                   </q-btn>
@@ -4625,6 +4888,19 @@ window.CompWarga = {
                   type="a" :href="selectedKk.foto_ktp_id ? ('https://drive.google.com/file/d/' + selectedKk.foto_ktp_id + '/view') : selectedKk.foto_ktp_url" target="_blank"
                 />
                 <q-badge v-else color="grey-6" class="q-pa-xs">KTP: Belum diunggah</q-badge>
+
+                <q-btn
+                  v-if="canApproveReg && isKeluargaLengkapForKartu(selectedKk)"
+                  unelevated dense no-caps size="sm" color="indigo-10" icon="print" label="Kartu Warga (A4)"
+                  class="q-px-sm"
+                  @click="openKartuWargaDialog(selectedKk)"
+                />
+              </div>
+              <div v-if="selectedKk.jumlah_kendaraan || selectedKk.kontak_darurat || selectedKk.catatan_keluarga" class="text-caption text-grey-8 q-mt-sm q-pt-xs" style="border-top: 1px dashed #cbd5e1;">
+                <span v-if="selectedKk.jumlah_kendaraan"><strong>Kendaraan:</strong> {{ selectedKk.jumlah_kendaraan }}</span>
+                <span v-if="selectedKk.jumlah_kendaraan && selectedKk.kontak_darurat"> · </span>
+                <span v-if="selectedKk.kontak_darurat"><strong>Kontak Darurat:</strong> {{ selectedKk.kontak_darurat }}</span>
+                <div v-if="selectedKk.catatan_keluarga"><strong>Catatan:</strong> {{ selectedKk.catatan_keluarga }}</div>
               </div>
             </div>
             <div class="text-subtitle2 text-weight-bold q-mb-sm">Anggota Keluarga ({{ selectedKkMembers.length }} Orang)</div>
@@ -4678,6 +4954,9 @@ window.CompWarga = {
                 </div>
                 <div class="col-12 col-sm-8"><q-input v-model="kkForm.email" type="email" outlined dense label="Email Warga (Notifikasi Verifikasi IPL)" placeholder="nama@gmail.com" /></div>
                 <div class="col-12 col-sm-4"><q-select v-model="kkForm.status_aktif" :options="['Aktif', 'Nonaktif']" outlined dense label="Status Data" /></div>
+                <div class="col-12 col-sm-6"><q-input v-model="kkForm.jumlah_kendaraan" outlined dense label="Jumlah Kendaraan (Opsional)" placeholder="Contoh: 1 Mobil, 2 Motor" /></div>
+                <div class="col-12 col-sm-6"><q-input v-model="kkForm.kontak_darurat" outlined dense label="Kontak Darurat (Opsional)" placeholder="Nama &amp; No. HP darurat" /></div>
+                <div class="col-12"><q-input v-model="kkForm.catatan_keluarga" outlined dense label="Catatan Lain (Opsional)" placeholder="Keterangan tambahan untuk Kartu Warga" /></div>
               </div>
               <div class="row justify-end q-gutter-sm q-mt-md">
                 <q-btn flat label="Batal" v-close-popup />
@@ -4685,6 +4964,36 @@ window.CompWarga = {
               </div>
             </q-form>
           </q-card-section>
+        </q-card>
+      </q-dialog>
+
+      <!-- Dialog Pratinjau & Cetak Kartu Data Keluarga Warga (A4) -->
+      <q-dialog v-model="kartuDialog" :maximized="$q.screen.lt.md">
+        <q-card style="width: 880px; max-width: 96vw;">
+          <q-card-section class="row items-center justify-between text-white" style="background: #1b365d;">
+            <div>
+              <div class="text-subtitle1 text-weight-bold">Kartu Data Keluarga Warga</div>
+              <div class="text-caption" style="opacity: 0.85;">Rumah {{ activeKartuKk.no_rumah || '-' }} — {{ activeKartuKk.kepala_keluarga || '-' }} · Format Cetak A4 (1 Halaman)</div>
+            </div>
+            <q-btn flat round dense icon="close" v-close-popup />
+          </q-card-section>
+          <q-card-section class="bg-grey-3 scroll" style="max-height: 74vh;">
+            <div class="bg-white shadow-2" style="max-width: 794px; margin: 0 auto;" v-html="kartuPreviewHtml"></div>
+          </q-card-section>
+          <q-separator />
+          <q-card-actions class="q-px-md q-py-sm bg-grey-1 justify-between wrap q-gutter-xs">
+            <q-checkbox
+              v-if="settings && (settings.ttd_ketua_rt_url || settings.stempel_rt_url)"
+              v-model="kartuIncludeRtTtd"
+              dense size="sm" color="indigo-10"
+              label="Sertakan TTD &amp; Stempel Ketua RT"
+            />
+            <div v-else />
+            <div class="row q-gutter-xs">
+              <q-btn flat no-caps label="Tutup" v-close-popup />
+              <q-btn unelevated no-caps color="indigo-10" icon="print" label="Cetak / Simpan PDF (A4)" @click="printActiveKartuWarga" />
+            </div>
+          </q-card-actions>
         </q-card>
       </q-dialog>
 
@@ -4795,6 +5104,9 @@ window.CompWarga = {
 
     const detailDialog = ref(false);
     const selectedKk = ref({});
+    const kartuDialog = ref(false);
+    const activeKartuKk = ref({});
+    const kartuIncludeRtTtd = ref(true);
     const kkDialog = ref(false);
     const kkForm = reactive({});
     const wargaDialog = ref(false);
@@ -4992,11 +5304,40 @@ window.CompWarga = {
     }
 
     function openKkDialog(row) {
-      Object.assign(kkForm, row ? Object.assign({ email: '' }, row) : {
+      Object.assign(kkForm, row ? Object.assign({ email: '', jumlah_kendaraan: '', kontak_darurat: '', catatan_keluarga: '' }, row) : {
         id: '', no_kk: '', kepala_keluarga: '', blok: 'A', no_rumah: '', alamat: '',
-        status_hunian: 'Tetap', no_hp: '', email: '', nominal_ipl: Number(props.settings.nominal_ipl_default || 150000), status_aktif: 'Aktif'
+        status_hunian: 'Tetap', no_hp: '', email: '', nominal_ipl: Number(props.settings.nominal_ipl_default || 150000), status_aktif: 'Aktif',
+        jumlah_kendaraan: '', kontak_darurat: '', catatan_keluarga: ''
       });
       kkDialog.value = true;
+    }
+
+    const activeKartuMembers = computed(() =>
+      wargaList.value.filter(w => String(w.kk_id) === String(activeKartuKk.value && activeKartuKk.value.id))
+    );
+
+    const kartuPreviewHtml = computed(() => {
+      if (!activeKartuKk.value || !activeKartuKk.value.id) return '';
+      return SiwargaAPI.buildKartuWargaHtml(activeKartuKk.value, activeKartuMembers.value, props.settings, {
+        includeRtTtd: kartuIncludeRtTtd.value
+      });
+    });
+
+    function openKartuWargaDialog(row) {
+      if (!row) return;
+      const fullKk = keluargaList.value.find(k => String(k.id) === String(row.id)) || row;
+      activeKartuKk.value = Object.assign({}, row, fullKk);
+      kartuDialog.value = true;
+    }
+
+    function printActiveKartuWarga() {
+      if (!activeKartuKk.value || !activeKartuKk.value.id) return;
+      const ok = SiwargaAPI.openPrintKartuWarga(activeKartuKk.value, activeKartuMembers.value, props.settings, {
+        includeRtTtd: kartuIncludeRtTtd.value
+      });
+      if (!ok) {
+        $q.notify({ type: 'warning', message: 'Pop-up diblokir browser. Izinkan pop-up untuk mencetak / menyimpan PDF Kartu Warga.' });
+      }
     }
 
     function formatKkBlokRumah(blokRaw, nomorRaw) {
@@ -5058,6 +5399,7 @@ window.CompWarga = {
         $q.notify({ type: 'positive', message: 'Data Kartu Keluarga berhasil disimpan.' });
         kkDialog.value = false;
         loadData();
+        if (canApproveReg.value) loadMonitoring();
       } catch (err) {
         $q.notify({ type: 'negative', message: err.message });
       } finally {
@@ -5230,7 +5572,8 @@ window.CompWarga = {
       mobileMonitoringLimit, monitoringColumns, filteredMonitoring, loadMonitoring, openMonitoringKkDetail, openWaMonitoringReminder, exportMonitoringCsv,
       searchKk, filterHunian, searchWarga, filterStatusWarga, mobileKkLimit, mobileWargaLimit,
       kkColumns, wargaColumns, filteredKk, filteredWarga, kkSelectOptions,
-      detailDialog, selectedKk, selectedKkMembers, kkDialog, kkForm, wargaDialog, wargaForm,
+      detailDialog, selectedKk, selectedKkMembers, kartuDialog, activeKartuKk, kartuIncludeRtTtd, kartuPreviewHtml, openKartuWargaDialog, printActiveKartuWarga, kkDialog, kkForm, wargaDialog, wargaForm,
+      isKeluargaLengkapForKartu: SiwargaAPI.isKeluargaLengkapForKartu,
       viewKkDetail, openKkDialog, onKkBlokChange, onKkNoRumahChange, onKkNoRumahBlur, submitKk, confirmDeleteKk, openWargaDialog, submitWarga, confirmDeleteWarga,
       formatRupiah: SiwargaAPI.formatRupiah, formatDateID: SiwargaAPI.formatDateID,
       formatRibuan: SiwargaAPI.formatRibuan, parseRibuan: SiwargaAPI.parseRibuan, syncRibuanDom: SiwargaAPI.syncRibuanDom
@@ -18135,6 +18478,41 @@ window.CompProfile = {
                       <q-input v-model="kkForm.alamat" outlined dense label="Alamat Lengkap" />
                     </div>
 
+                    <!-- Informasi Tambahan Opsional (untuk Bagian 03 Kartu Data Keluarga Warga) -->
+                    <div class="col-12 q-mt-xs">
+                      <div class="text-caption text-weight-bold text-indigo-9 q-mb-xs">
+                        Informasi Tambahan (Opsional — tampil otomatis di Kartu Data Keluarga Warga)
+                      </div>
+                    </div>
+                    <div class="col-12 col-sm-6">
+                      <q-input
+                        v-model="kkForm.jumlah_kendaraan"
+                        outlined dense
+                        label="Jumlah Kendaraan (Mobil / Motor)"
+                        placeholder="Contoh: 1 Mobil, 2 Motor"
+                      >
+                        <template #prepend><q-icon name="directions_car" color="indigo-7" /></template>
+                      </q-input>
+                    </div>
+                    <div class="col-12 col-sm-6">
+                      <q-input
+                        v-model="kkForm.kontak_darurat"
+                        outlined dense
+                        label="Kontak Darurat (Nama &amp; No. HP)"
+                        placeholder="Contoh: Budi (Kakak) - 0812xxxxxxxx"
+                      >
+                        <template #prepend><q-icon name="contact_phone" color="indigo-7" /></template>
+                      </q-input>
+                    </div>
+                    <div class="col-12">
+                      <q-input
+                        v-model="kkForm.catatan_keluarga"
+                        outlined dense
+                        label="Catatan Lain (Opsional)"
+                        placeholder="Informasi tambahan rumah tangga jika ada..."
+                      />
+                    </div>
+
                     <!-- Dokumen Wajib: Upload Kartu Keluarga (KK) & KTP -->
                     <div class="col-12 q-mt-sm">
                       <div class="text-subtitle2 text-weight-bold text-teal-9 q-mb-xs">
@@ -18282,7 +18660,68 @@ window.CompProfile = {
                     :disable="savingProfile || Boolean(compressingDoc) || (Boolean(keluarga) && missingRequiredFields.length > 0)"
                   />
                 </div>
+
+                <!-- Kartu Data Keluarga Warga (Terbuka otomatis jika data profil & KK/KTP sudah Lengkap) -->
+                <div v-if="keluarga" class="q-mt-md">
+                  <div
+                    v-if="isKartuWargaReady"
+                    class="q-pa-md rounded-borders row items-center justify-between q-col-gutter-sm"
+                    style="background: linear-gradient(135deg, #eef4fa 0%, #f0fdfa 100%); border: 1.5px solid #1b365d;"
+                  >
+                    <div class="col-12 col-sm row items-center no-wrap q-gutter-sm">
+                      <q-avatar color="indigo-10" text-color="white" icon="badge" size="42px" />
+                      <div>
+                        <div class="text-subtitle2 text-weight-bold text-indigo-10">
+                          Kartu Data Keluarga Warga Siap Dicetak
+                        </div>
+                        <div class="text-caption text-grey-8">
+                          Data profil &amp; dokumen KK/KTP Anda sudah <strong>Lengkap</strong>. Anda dapat melihat pratinjau atau menyimpan Kartu Warga ke PDF (1 halaman A4).
+                        </div>
+                      </div>
+                    </div>
+                    <div class="col-12 col-sm-auto row q-gutter-xs">
+                      <q-btn outline no-caps dense color="indigo-10" icon="visibility" label="Pratinjau Kartu" class="q-px-sm" @click="openMyKartuWarga" />
+                      <q-btn unelevated no-caps dense color="indigo-10" icon="print" label="Cetak / Simpan PDF" class="q-px-sm" @click="printMyKartuWarga" />
+                    </div>
+                  </div>
+                  <q-banner v-else rounded dense class="bg-grey-1 text-grey-7" style="border: 1px dashed #cbd5e1;">
+                    <template #avatar><q-icon name="badge" color="grey-6" /></template>
+                    <div class="text-caption">
+                      <strong>Kartu Data Keluarga Warga:</strong> Akan otomatis tersedia untuk dilihat &amp; dicetak setelah kolom wajib (<strong>No. HP, Email, Kartu Keluarga, dan KTP</strong>) lengkap dan disimpan.
+                    </div>
+                  </q-banner>
+                </div>
               </div>
+
+              <!-- Dialog Pratinjau Kartu Data Keluarga Warga -->
+              <q-dialog v-model="kartuWargaDialog" :maximized="$q.screen.lt.md">
+                <q-card style="width: 880px; max-width: 96vw;">
+                  <q-card-section class="row items-center justify-between text-white" style="background: #1b365d;">
+                    <div>
+                      <div class="text-subtitle1 text-weight-bold">Kartu Data Keluarga Warga</div>
+                      <div class="text-caption" style="opacity: 0.85;">Rumah {{ keluarga ? keluarga.no_rumah : '-' }} · Format Cetak A4 (1 Halaman)</div>
+                    </div>
+                    <q-btn flat round dense icon="close" v-close-popup />
+                  </q-card-section>
+                  <q-card-section class="bg-grey-3 scroll" style="max-height: 74vh;">
+                    <div class="bg-white shadow-2" style="max-width: 794px; margin: 0 auto;" v-html="kartuWargaPreviewHtml"></div>
+                  </q-card-section>
+                  <q-separator />
+                  <q-card-actions class="q-px-md q-py-sm bg-grey-1 justify-between wrap q-gutter-xs">
+                    <q-checkbox
+                      v-if="settings && (settings.ttd_ketua_rt_url || settings.stempel_rt_url)"
+                      v-model="kartuIncludeRtTtd"
+                      dense size="sm" color="indigo-10"
+                      label="Sertakan TTD &amp; Stempel Ketua RT"
+                    />
+                    <div v-else />
+                    <div class="row q-gutter-xs">
+                      <q-btn flat no-caps label="Tutup" v-close-popup />
+                      <q-btn unelevated no-caps color="indigo-10" icon="print" label="Cetak / Simpan PDF (A4)" @click="printMyKartuWarga" />
+                    </div>
+                  </q-card-actions>
+                </q-card>
+              </q-dialog>
 
               <!-- Dialog Preview Dokumen KK / KTP -->
               <q-dialog v-model="docPreviewDialog">
@@ -18605,8 +19044,35 @@ window.CompProfile = {
     const accountForm = reactive({ nama_akun: props.user.nama || '' });
     const kkForm = reactive({
       no_kk: '', kepala_keluarga: '', no_hp: '', email: '', alamat: '', status_hunian: 'Tetap',
-      foto_kk_url: '', foto_kk_id: '', foto_ktp_url: '', foto_ktp_id: ''
+      foto_kk_url: '', foto_kk_id: '', foto_ktp_url: '', foto_ktp_id: '',
+      jumlah_kendaraan: '', kontak_darurat: '', catatan_keluarga: ''
     });
+    const kartuWargaDialog = ref(false);
+    const kartuIncludeRtTtd = ref(true);
+
+    const isKartuWargaReady = computed(() => SiwargaAPI.isKeluargaLengkapForKartu(keluarga.value));
+
+    const kartuWargaPreviewHtml = computed(() => {
+      if (!keluarga.value) return '';
+      return SiwargaAPI.buildKartuWargaHtml(keluarga.value, anggotaList.value, props.settings, {
+        includeRtTtd: kartuIncludeRtTtd.value
+      });
+    });
+
+    function openMyKartuWarga() {
+      if (!isKartuWargaReady.value) return;
+      kartuWargaDialog.value = true;
+    }
+
+    function printMyKartuWarga() {
+      if (!isKartuWargaReady.value || !keluarga.value) return;
+      const ok = SiwargaAPI.openPrintKartuWarga(keluarga.value, anggotaList.value, props.settings, {
+        includeRtTtd: kartuIncludeRtTtd.value
+      });
+      if (!ok) {
+        $q.notify({ type: 'warning', message: 'Pop-up diblokir browser. Izinkan pop-up untuk mencetak / menyimpan PDF Kartu Warga.' });
+      }
+    }
 
     const kkCameraRef = ref(null);
     const kkFileRef = ref(null);
@@ -18908,7 +19374,10 @@ window.CompProfile = {
           foto_kk_url: keluarga.value.foto_kk_url || '',
           foto_kk_id: keluarga.value.foto_kk_id || '',
           foto_ktp_url: keluarga.value.foto_ktp_url || '',
-          foto_ktp_id: keluarga.value.foto_ktp_id || ''
+          foto_ktp_id: keluarga.value.foto_ktp_id || '',
+          jumlah_kendaraan: keluarga.value.jumlah_kendaraan || '',
+          kontak_darurat: keluarga.value.kontak_darurat || '',
+          catatan_keluarga: keluarga.value.catatan_keluarga || ''
         });
       }
     }
@@ -19075,6 +19544,7 @@ window.CompProfile = {
       kkCameraRef, kkFileRef, ktpCameraRef, ktpFileRef, pendingKkPayload, pendingKtpPayload, kkSizeInfo, ktpSizeInfo, compressingDoc,
       kkPreviewSrc, ktpPreviewSrc, hasKkDoc, hasKtpDoc, missingRequiredFields, isValidEmail,
       docPreviewDialog, docPreviewTitle, docPreviewUrl, docPreviewOriginalUrl,
+      kartuWargaDialog, kartuIncludeRtTtd, isKartuWargaReady, kartuWargaPreviewHtml, openMyKartuWarga, printMyKartuWarga,
       profileUser, keluarga, anggotaList, anggotaDialog, anggotaColumns,
       accountForm, kkForm, wargaForm, pwdForm, initials, roleMeta,
       isDocImage, triggerDocPick, onPickDocFile, clearPendingDoc, openDocPreview,
