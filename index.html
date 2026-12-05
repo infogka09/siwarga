@@ -2345,6 +2345,69 @@
         saveMockDb(db);
         return { deleted: true };
       }
+      case 'getProfileUpdateMonitoring': {
+        const u = needAuth();
+        const roleCode = String((u && u.role) || '').toLowerCase();
+        if (roleCode !== 'superadmin' && roleCode !== 'ketua_rt') {
+          throw new Error('Akses ditolak. Monitoring update profil & dokumen KK/KTP hanya untuk Superadmin dan Ketua RT.');
+        }
+        const activeKk = (db.keluarga || []).filter(function (k) {
+          return String(k.status_hunian || '').toLowerCase() !== 'kosong' && String(k.status_aktif || 'Aktif').toLowerCase() === 'aktif';
+        });
+        let lengkap = 0, sebagian = 0, belum = 0, adaKk = 0, adaKtp = 0, sudahKeluarga = 0;
+        const list = activeKk.map(function (k) {
+          const members = (db.warga || []).filter(function (w) { return String(w.kk_id) === String(k.id) && String(w.status_warga || 'Aktif') === 'Aktif'; });
+          const usr = (db.users || []).find(function (x) { return String(x.kk_id) === String(k.id); }) || null;
+          const kepala = members.find(function (w) { return String(w.hubungan_keluarga || '').toLowerCase() === 'kepala keluarga'; }) || members[0] || null;
+          const noHp = String(k.no_hp || '').trim();
+          const email = String(k.email || '').trim().toLowerCase();
+          const noKk = String(k.no_kk || '').trim();
+          const nik = kepala ? String(kepala.nik || '').trim() : '';
+          const hasHp = noHp.replace(/[^0-9]/g, '').length >= 8;
+          const hasEmail = Boolean(email && email.indexOf('@') > 0);
+          const hasNoKk = noKk.replace(/[^0-9]/g, '').length >= 8;
+          const hasNik = nik.replace(/[^0-9]/g, '').length >= 8;
+          const hasKkDoc = Boolean(k.foto_kk_url);
+          const hasKtpDoc = Boolean(k.foto_ktp_url);
+          const hasKelUpd = Boolean(hasNoKk || hasNik || members.length > 1);
+          let st = 'Belum Update';
+          if (hasHp && hasEmail && hasKkDoc && hasKtpDoc) { st = 'Lengkap'; lengkap++; }
+          else if (hasHp || hasEmail || hasKkDoc || hasKtpDoc || hasNoKk || hasNik || k.profile_updated_at) { st = 'Sebagian'; sebagian++; }
+          else { belum++; }
+          if (hasKkDoc) adaKk++;
+          if (hasKtpDoc) adaKtp++;
+          if (hasKelUpd) sudahKeluarga++;
+          const checks = [hasHp, hasEmail, hasNoKk, hasNik, hasKkDoc, hasKtpDoc];
+          const missing = [];
+          if (!hasHp) missing.push('No. HP');
+          if (!hasEmail) missing.push('Email');
+          if (!hasNoKk) missing.push('No. KK');
+          if (!hasNik) missing.push('NIK');
+          if (!hasKkDoc) missing.push('Upload KK');
+          if (!hasKtpDoc) missing.push('Upload KTP');
+          return {
+            id: k.id, no_rumah: k.no_rumah, blok: k.blok, kepala_keluarga: k.kepala_keluarga,
+            status_hunian: k.status_hunian || 'Tetap', no_hp: noHp, email: email, no_kk: noKk, nik_kepala: nik,
+            jumlah_anggota: members.length, anggota_ringkas: members.map(function (w) { return w.nama_lengkap; }),
+            foto_kk_url: k.foto_kk_url || '', foto_kk_id: k.foto_kk_id || '',
+            foto_ktp_url: k.foto_ktp_url || '', foto_ktp_id: k.foto_ktp_id || '',
+            has_hp: hasHp, has_email: hasEmail, has_no_kk: hasNoKk, has_nik: hasNik,
+            has_kk_doc: hasKkDoc, has_ktp_doc: hasKtpDoc, has_keluarga_update: hasKelUpd,
+            has_profile_update: Boolean(k.profile_updated_at || hasKkDoc || hasKtpDoc || (hasHp && hasEmail)),
+            status_kelengkapan: st, completeness_score: Math.round((checks.filter(Boolean).length / 6) * 100),
+            missing_items: missing, profile_updated_at: k.profile_updated_at || '',
+            username: usr ? usr.username : '', last_login_at: usr ? (usr.last_login_at || '') : '', login_count: usr ? Number(usr.login_count || 0) : 0
+          };
+        });
+        return {
+          summary: {
+            total: list.length, lengkap: lengkap, sebagian: sebagian, belum: belum,
+            ada_kk: adaKk, ada_ktp: adaKtp, sudah_update_keluarga: sudahKeluarga,
+            persen_lengkap: list.length ? Math.round((lengkap / list.length) * 100) : 0
+          },
+          list: list
+        };
+      }
       case 'processSurat': {
         needAuth(['admin']);
         const s = db.surat.find(function (x) { return x.id === payload.id; });
@@ -3800,6 +3863,12 @@ window.CompWarga = {
               <q-badge v-if="pendingRegCount > 0" color="deep-orange-7" rounded>{{ pendingRegCount }}</q-badge>
             </div>
           </q-tab>
+          <q-tab v-if="canApproveReg" name="monitoring" icon="fact_check" no-caps>
+            <div class="row items-center no-wrap q-gutter-xs">
+              <span>Monitoring Profil &amp; KK/KTP</span>
+              <q-badge v-if="monitoringSummary.total > 0" color="teal-8" rounded>{{ monitoringSummary.lengkap }}/{{ monitoringSummary.total }}</q-badge>
+            </div>
+          </q-tab>
         </q-tabs>
         <q-separator />
 
@@ -4167,6 +4236,259 @@ window.CompWarga = {
               </q-card>
             </div>
           </q-tab-panel>
+
+          <!-- TAB MONITORING UPDATE PROFIL, KELUARGA & DOKUMEN KK/KTP (KHUSUS SUPERADMIN & KETUA RT) -->
+          <q-tab-panel v-if="canApproveReg" name="monitoring" class="q-pa-sm q-pa-sm-md">
+            <q-banner rounded dense class="bg-teal-1 text-teal-10 q-mb-md" style="border: 1px solid #99f6e4;">
+              <template #avatar><q-icon name="verified_user" color="teal-8" /></template>
+              <div class="text-caption">
+                <strong>Khusus Superadmin &amp; Ketua RT:</strong> Pantau warga aktif yang sudah memperbarui profil (No. HP &amp; Email), data keluarga (No. KK, NIK, anggota), serta mengunggah dokumen <strong>Kartu Keluarga (KK)</strong> dan <strong>KTP</strong>. Rumah berstatus <em>Kosong</em> tidak dihitung.
+              </div>
+            </q-banner>
+
+            <!-- Ringkasan Statistik & Filter Cepat -->
+            <div class="row q-col-gutter-sm q-mb-md">
+              <div class="col-6 col-sm-3">
+                <q-card
+                  flat bordered class="q-pa-sm cursor-pointer"
+                  :style="filterMonitoringStatus === 'Semua' ? 'border: 2px solid #0f766e; background: #f0fdfa;' : 'border-radius: 10px;'"
+                  @click="filterMonitoringStatus = 'Semua'"
+                >
+                  <div class="text-caption text-grey-7">Total Rumah Aktif</div>
+                  <div class="text-h6 text-weight-bolder text-teal-9 mono-num">{{ monitoringSummary.total }}</div>
+                  <div class="text-caption text-teal-8">{{ monitoringSummary.persen_lengkap }}% sudah lengkap</div>
+                </q-card>
+              </div>
+              <div class="col-6 col-sm-3">
+                <q-card
+                  flat bordered class="q-pa-sm cursor-pointer"
+                  :style="filterMonitoringStatus === 'Lengkap' ? 'border: 2px solid #16a34a; background: #f0fdf4;' : 'border-radius: 10px;'"
+                  @click="filterMonitoringStatus = 'Lengkap'"
+                >
+                  <div class="text-caption text-grey-7">Lengkap (Profil+KK+KTP)</div>
+                  <div class="text-h6 text-weight-bolder text-positive mono-num">{{ monitoringSummary.lengkap }}</div>
+                  <div class="text-caption text-grey-6">KK: {{ monitoringSummary.ada_kk }} · KTP: {{ monitoringSummary.ada_ktp }}</div>
+                </q-card>
+              </div>
+              <div class="col-6 col-sm-3">
+                <q-card
+                  flat bordered class="q-pa-sm cursor-pointer"
+                  :style="filterMonitoringStatus === 'Sebagian' ? 'border: 2px solid #d97706; background: #fffbeb;' : 'border-radius: 10px;'"
+                  @click="filterMonitoringStatus = 'Sebagian'"
+                >
+                  <div class="text-caption text-grey-7">Sebagian / Belum Lengkap</div>
+                  <div class="text-h6 text-weight-bolder text-amber-9 mono-num">{{ monitoringSummary.sebagian }}</div>
+                  <div class="text-caption text-grey-6">Update keluarga: {{ monitoringSummary.sudah_update_keluarga }}</div>
+                </q-card>
+              </div>
+              <div class="col-6 col-sm-3">
+                <q-card
+                  flat bordered class="q-pa-sm cursor-pointer"
+                  :style="filterMonitoringStatus === 'Belum Update' ? 'border: 2px solid #dc2626; background: #fef2f2;' : 'border-radius: 10px;'"
+                  @click="filterMonitoringStatus = 'Belum Update'"
+                >
+                  <div class="text-caption text-grey-7">Belum Update</div>
+                  <div class="text-h6 text-weight-bolder text-negative mono-num">{{ monitoringSummary.belum }}</div>
+                  <div class="text-caption text-grey-6">Perlu diingatkan</div>
+                </q-card>
+              </div>
+            </div>
+
+            <!-- Bar Pencarian, Filter Dokumen & Aksi -->
+            <div class="row q-col-gutter-sm q-mb-md items-center">
+              <div class="col-12 col-sm-5 col-md-4">
+                <q-input v-model="searchMonitoring" outlined dense clearable placeholder="Cari No. Rumah, Nama, HP, Email, No. KK...">
+                  <template #prepend><q-icon name="search" /></template>
+                </q-input>
+              </div>
+              <div class="col-12 col-sm-4 col-md-3">
+                <q-select
+                  v-model="filterMonitoringDoc"
+                  :options="['Semua', 'Lengkap KK & KTP', 'Belum Upload KK', 'Belum Upload KTP', 'Sudah Update Keluarga']"
+                  outlined dense label="Filter Dokumen / Data"
+                />
+              </div>
+              <div class="col-12 col-sm-auto row q-gutter-xs">
+                <q-btn outline no-caps dense color="teal-8" icon="refresh" label="Muat Ulang" class="q-px-sm" :loading="monitoringLoading" @click="loadMonitoring" />
+                <q-btn outline no-caps dense color="indigo-8" icon="download" label="Export CSV" class="q-px-sm" :disable="!filteredMonitoring.length" @click="exportMonitoringCsv" />
+              </div>
+            </div>
+
+            <!-- Tampilan Mobile Cards -->
+            <div v-if="$q.screen.lt.md">
+              <div v-if="monitoringLoading" class="text-center q-pa-lg">
+                <q-spinner color="teal-8" size="32px" />
+                <div class="text-caption text-grey-6 q-mt-sm">Memuat status update profil warga...</div>
+              </div>
+              <div v-else-if="!filteredMonitoring.length" class="text-center q-pa-lg text-grey-6">
+                <q-icon name="fact_check" size="40px" color="grey-4" />
+                <div class="text-body2 q-mt-xs">Tidak ada data warga pada filter ini.</div>
+              </div>
+              <div v-else class="q-gutter-sm">
+                <div
+                  v-for="row in filteredMonitoring.slice(0, mobileMonitoringLimit)"
+                  :key="row.id"
+                  class="ipl-mobile-card"
+                  :style="row.status_kelengkapan === 'Lengkap' ? 'border-left: 4px solid #16a34a;' : (row.status_kelengkapan === 'Sebagian' ? 'border-left: 4px solid #d97706;' : 'border-left: 4px solid #dc2626;')"
+                >
+                  <div class="row items-center justify-between no-wrap q-gutter-xs q-mb-xs">
+                    <div class="row items-center q-gutter-xs ellipsis">
+                      <q-badge color="teal-8" class="text-weight-bold">{{ row.no_rumah }}</q-badge>
+                      <span class="text-subtitle2 text-weight-bold text-grey-9 ellipsis">{{ row.kepala_keluarga }}</span>
+                    </div>
+                    <q-badge
+                      :color="row.status_kelengkapan === 'Lengkap' ? 'positive' : (row.status_kelengkapan === 'Sebagian' ? 'amber-9' : 'negative')"
+                      class="text-weight-bold"
+                    >
+                      {{ row.status_kelengkapan }} ({{ row.completeness_score }}%)
+                    </q-badge>
+                  </div>
+
+                  <div class="row wrap q-gutter-xs q-mb-xs">
+                    <q-chip dense size="xs" :color="row.has_hp ? 'green-1' : 'red-1'" :text-color="row.has_hp ? 'green-9' : 'red-9'" :icon="row.has_hp ? 'check_circle' : 'cancel'" class="q-ma-none">HP</q-chip>
+                    <q-chip dense size="xs" :color="row.has_email ? 'green-1' : 'red-1'" :text-color="row.has_email ? 'green-9' : 'red-9'" :icon="row.has_email ? 'check_circle' : 'cancel'" class="q-ma-none">Email</q-chip>
+                    <q-chip dense size="xs" :color="row.has_no_kk ? 'green-1' : 'grey-2'" :text-color="row.has_no_kk ? 'green-9' : 'grey-7'" :icon="row.has_no_kk ? 'check_circle' : 'radio_button_unchecked'" class="q-ma-none">No. KK</q-chip>
+                    <q-chip dense size="xs" :color="row.has_nik ? 'green-1' : 'grey-2'" :text-color="row.has_nik ? 'green-9' : 'grey-7'" :icon="row.has_nik ? 'check_circle' : 'radio_button_unchecked'" class="q-ma-none">NIK</q-chip>
+                    <q-chip dense size="xs" color="teal-1" text-color="teal-9" icon="groups" class="q-ma-none">{{ row.jumlah_anggota }} org</q-chip>
+                  </div>
+
+                  <div class="text-caption text-grey-7">
+                    <span v-if="row.no_hp">HP: <strong class="text-grey-9">{{ row.no_hp }}</strong></span>
+                    <span v-if="row.no_hp && row.email"> · </span>
+                    <span v-if="row.email">{{ row.email }}</span>
+                  </div>
+                  <div v-if="row.profile_updated_at || row.last_login_at" class="text-caption text-grey-6 q-mt-xs">
+                    <span v-if="row.profile_updated_at">Update: <strong class="text-teal-9">{{ formatDateID(row.profile_updated_at) }}</strong></span>
+                    <span v-if="row.profile_updated_at && row.last_login_at"> · </span>
+                    <span v-if="row.last_login_at">Login: {{ formatDateID(row.last_login_at) }}</span>
+                  </div>
+
+                  <div class="row items-center justify-between wrap q-gutter-xs q-mt-sm q-pt-xs" style="border-top: 1px dashed #e2e8f0;">
+                    <div class="row q-gutter-xs">
+                      <q-btn
+                        v-if="row.has_kk_doc"
+                        outline dense no-caps size="xs" color="teal-8" icon="family_restroom" label="Lihat KK"
+                        type="a" :href="row.foto_kk_id ? ('https://drive.google.com/file/d/' + row.foto_kk_id + '/view') : row.foto_kk_url" target="_blank"
+                      />
+                      <q-badge v-else color="amber-1" text-color="amber-10" class="q-pa-xs">Belum KK</q-badge>
+                      <q-btn
+                        v-if="row.has_ktp_doc"
+                        outline dense no-caps size="xs" color="indigo-8" icon="badge" label="Lihat KTP"
+                        type="a" :href="row.foto_ktp_id ? ('https://drive.google.com/file/d/' + row.foto_ktp_id + '/view') : row.foto_ktp_url" target="_blank"
+                      />
+                      <q-badge v-else color="amber-1" text-color="amber-10" class="q-pa-xs">Belum KTP</q-badge>
+                    </div>
+                    <div class="row q-gutter-xs">
+                      <q-btn flat dense no-caps size="xs" color="teal-9" icon="visibility" label="Detail" @click="openMonitoringKkDetail(row)" />
+                      <q-btn v-if="row.no_hp && row.status_kelengkapan !== 'Lengkap'" flat dense no-caps size="xs" color="green-8" icon="chat" label="WA" @click="openWaMonitoringReminder(row)" />
+                    </div>
+                  </div>
+                </div>
+                <div v-if="filteredMonitoring.length > mobileMonitoringLimit" class="text-center q-pt-sm">
+                  <q-btn outline no-caps color="teal-8" size="sm" :label="'Tampilkan lebih banyak (' + (filteredMonitoring.length - mobileMonitoringLimit) + ' rumah lagi)'" @click="mobileMonitoringLimit += 25" />
+                </div>
+              </div>
+            </div>
+
+            <!-- Tampilan Tabel Desktop -->
+            <q-table
+              v-else
+              flat bordered
+              :rows="filteredMonitoring"
+              :columns="monitoringColumns"
+              row-key="id"
+              :loading="monitoringLoading"
+              :pagination="{ rowsPerPage: 15 }"
+            >
+              <template #body-cell-no_rumah="props">
+                <q-td :props="props">
+                  <q-badge color="teal-8" class="text-weight-bold q-px-sm">{{ props.row.no_rumah }}</q-badge>
+                  <div class="text-caption text-grey-6">{{ props.row.status_hunian }}</div>
+                </q-td>
+              </template>
+              <template #body-cell-kepala_keluarga="props">
+                <q-td :props="props">
+                  <div class="text-weight-bold text-grey-9 cursor-pointer" @click="openMonitoringKkDetail(props.row)">{{ props.row.kepala_keluarga }}</div>
+                  <div class="text-caption text-grey-6">
+                    <span v-if="props.row.no_hp">{{ props.row.no_hp }}</span>
+                    <span v-else class="text-negative">HP kosong</span>
+                    ·
+                    <span v-if="props.row.email">{{ props.row.email }}</span>
+                    <span v-else class="text-negative">Email kosong</span>
+                  </div>
+                </q-td>
+              </template>
+              <template #body-cell-status_kelengkapan="props">
+                <q-td :props="props" class="text-center">
+                  <q-badge
+                    :color="props.row.status_kelengkapan === 'Lengkap' ? 'positive' : (props.row.status_kelengkapan === 'Sebagian' ? 'amber-9' : 'negative')"
+                    class="text-weight-bold q-px-sm"
+                  >
+                    {{ props.row.status_kelengkapan }}
+                  </q-badge>
+                  <div class="text-caption mono-num text-grey-7 q-mt-xs">{{ props.row.completeness_score }}%</div>
+                </q-td>
+              </template>
+              <template #body-cell-data_keluarga="props">
+                <q-td :props="props">
+                  <div class="row items-center q-gutter-xs no-wrap">
+                    <q-chip dense size="xs" :color="props.row.has_no_kk ? 'green-1' : 'grey-2'" :text-color="props.row.has_no_kk ? 'green-9' : 'grey-7'" :icon="props.row.has_no_kk ? 'check' : 'close'" class="q-ma-none">KK</q-chip>
+                    <q-chip dense size="xs" :color="props.row.has_nik ? 'green-1' : 'grey-2'" :text-color="props.row.has_nik ? 'green-9' : 'grey-7'" :icon="props.row.has_nik ? 'check' : 'close'" class="q-ma-none">NIK</q-chip>
+                    <q-badge color="teal-1" text-color="teal-9" class="text-weight-bold">{{ props.row.jumlah_anggota }} org</q-badge>
+                  </div>
+                  <div v-if="props.row.no_kk" class="text-caption mono-num text-grey-7 q-mt-xs">No.KK: {{ props.row.no_kk }}</div>
+                </q-td>
+              </template>
+              <template #body-cell-dokumen="props">
+                <q-td :props="props">
+                  <div class="row items-center q-gutter-xs no-wrap">
+                    <q-btn
+                      v-if="props.row.has_kk_doc"
+                      outline dense no-caps size="xs" color="teal-8" icon="family_restroom" label="KK"
+                      type="a" :href="props.row.foto_kk_id ? ('https://drive.google.com/file/d/' + props.row.foto_kk_id + '/view') : props.row.foto_kk_url" target="_blank"
+                    >
+                      <q-tooltip>Lihat Dokumen Kartu Keluarga</q-tooltip>
+                    </q-btn>
+                    <q-badge v-else color="amber-1" text-color="amber-10">Belum KK</q-badge>
+
+                    <q-btn
+                      v-if="props.row.has_ktp_doc"
+                      outline dense no-caps size="xs" color="indigo-8" icon="badge" label="KTP"
+                      type="a" :href="props.row.foto_ktp_id ? ('https://drive.google.com/file/d/' + props.row.foto_ktp_id + '/view') : props.row.foto_ktp_url" target="_blank"
+                    >
+                      <q-tooltip>Lihat Dokumen KTP</q-tooltip>
+                    </q-btn>
+                    <q-badge v-else color="amber-1" text-color="amber-10">Belum KTP</q-badge>
+                  </div>
+                </q-td>
+              </template>
+              <template #body-cell-profile_updated_at="props">
+                <q-td :props="props">
+                  <div v-if="props.row.profile_updated_at" class="text-caption text-teal-9 text-weight-medium">
+                    Update: {{ formatDateID(props.row.profile_updated_at) }}
+                  </div>
+                  <div v-else class="text-caption text-grey-5">Belum tercatat update</div>
+                  <div v-if="props.row.last_login_at" class="text-caption text-grey-6">
+                    Login: {{ formatDateID(props.row.last_login_at) }} ({{ props.row.login_count }}x)
+                  </div>
+                </q-td>
+              </template>
+              <template #body-cell-actions="props">
+                <q-td :props="props" class="text-right">
+                  <q-btn flat dense round size="sm" icon="groups" color="teal-8" @click="openMonitoringKkDetail(props.row)">
+                    <q-tooltip>Lihat Detail Keluarga &amp; Dokumen</q-tooltip>
+                  </q-btn>
+                  <q-btn
+                    v-if="props.row.no_hp && props.row.status_kelengkapan !== 'Lengkap'"
+                    flat dense round size="sm" icon="chat" color="green-8"
+                    @click="openWaMonitoringReminder(props.row)"
+                  >
+                    <q-tooltip>Ingatkan Lengkapi Profil via WhatsApp</q-tooltip>
+                  </q-btn>
+                </q-td>
+              </template>
+            </q-table>
+          </q-tab-panel>
         </q-tab-panels>
       </q-card>
 
@@ -4451,6 +4773,25 @@ window.CompWarga = {
     const filterStatusWarga = ref('Semua');
     const mobileKkLimit = ref(20);
     const mobileWargaLimit = ref(20);
+    const monitoringLoading = ref(false);
+    const monitoringList = ref([]);
+    const monitoringSummary = reactive({
+      total: 0, lengkap: 0, sebagian: 0, belum: 0, ada_kk: 0, ada_ktp: 0, sudah_update_keluarga: 0, persen_lengkap: 0
+    });
+    const searchMonitoring = ref('');
+    const filterMonitoringStatus = ref('Semua');
+    const filterMonitoringDoc = ref('Semua');
+    const mobileMonitoringLimit = ref(25);
+
+    const monitoringColumns = [
+      { name: 'no_rumah', label: 'Rumah', field: 'no_rumah', align: 'left', sortable: true },
+      { name: 'kepala_keluarga', label: 'Kepala Keluarga & Kontak', field: 'kepala_keluarga', align: 'left', sortable: true },
+      { name: 'status_kelengkapan', label: 'Status', field: 'completeness_score', align: 'center', sortable: true },
+      { name: 'data_keluarga', label: 'Data Keluarga', field: 'jumlah_anggota', align: 'left', sortable: true },
+      { name: 'dokumen', label: 'Dokumen KK & KTP', field: 'has_kk_doc', align: 'left' },
+      { name: 'profile_updated_at', label: 'Terakhir Update / Login', field: 'profile_updated_at', align: 'left', sortable: true },
+      { name: 'actions', label: 'Aksi', field: 'id', align: 'right' }
+    ];
 
     const detailDialog = ref(false);
     const selectedKk = ref({});
@@ -4772,16 +5113,111 @@ window.CompWarga = {
       });
     }
 
+    const filteredMonitoring = computed(() => {
+      const q = (searchMonitoring.value || '').toLowerCase().trim();
+      return monitoringList.value.filter(r => {
+        if (filterMonitoringStatus.value !== 'Semua' && r.status_kelengkapan !== filterMonitoringStatus.value) return false;
+        if (filterMonitoringDoc.value === 'Lengkap KK & KTP' && !(r.has_kk_doc && r.has_ktp_doc)) return false;
+        if (filterMonitoringDoc.value === 'Belum Upload KK' && r.has_kk_doc) return false;
+        if (filterMonitoringDoc.value === 'Belum Upload KTP' && r.has_ktp_doc) return false;
+        if (filterMonitoringDoc.value === 'Sudah Update Keluarga' && !r.has_keluarga_update) return false;
+        if (!q) return true;
+        return [r.no_rumah, r.kepala_keluarga, r.no_hp, r.email, r.no_kk, r.nik_kepala, (r.anggota_ringkas || []).join(' ')]
+          .join(' ').toLowerCase().includes(q);
+      });
+    });
+
+    async function loadMonitoring() {
+      if (!canApproveReg.value) return;
+      monitoringLoading.value = true;
+      try {
+        const res = await SiwargaAPI.call('getProfileUpdateMonitoring');
+        monitoringList.value = (res && res.list) || [];
+        Object.assign(monitoringSummary, (res && res.summary) || {
+          total: 0, lengkap: 0, sebagian: 0, belum: 0, ada_kk: 0, ada_ktp: 0, sudah_update_keluarga: 0, persen_lengkap: 0
+        });
+      } catch (err) {
+        $q.notify({ type: 'negative', message: err.message });
+      } finally {
+        monitoringLoading.value = false;
+      }
+    }
+
+    function openMonitoringKkDetail(row) {
+      const kk = keluargaList.value.find(k => String(k.id) === String(row.id));
+      if (kk) {
+        viewKkDetail(kk);
+      } else {
+        viewKkDetail(Object.assign({}, row));
+      }
+    }
+
+    function openWaMonitoringReminder(row) {
+      const phone = normalizeWaPhone(row.no_hp);
+      if (!phone) return;
+      const rtName = [props.settings && props.settings.nama_rt, props.settings && props.settings.nama_lingkungan].filter(Boolean).join(' ') || 'RT 009 / RW 004 Perumahan Griya Kedaung Asri';
+      const kurang = (row.missing_items && row.missing_items.length) ? row.missing_items.join(', ') : 'kelengkapan profil & dokumen KK/KTP';
+      const msg = 'Halo Bapak/Ibu ' + row.kepala_keluarga + ' (Rumah ' + row.no_rumah + '),\n\n' +
+        'Mohon bantuannya untuk melengkapi data profil & keluarga di aplikasi SIWARGA GKA (https://tiny.cc/iplgka) pada menu *Profil & Password*.\n' +
+        'Data yang belum lengkap: *' + kurang + '*.\n\n' +
+        'Terima kasih atas kerjasamanya.\nPengurus ' + rtName;
+      window.open('https://wa.me/' + phone + '?text=' + encodeURIComponent(msg), '_blank');
+    }
+
+    function exportMonitoringCsv() {
+      const rows = filteredMonitoring.value;
+      if (!rows.length) return;
+      const headers = ['No Rumah', 'Kepala Keluarga', 'Status Hunian', 'Status Kelengkapan', 'Skor (%)', 'No HP', 'Email', 'No KK', 'NIK Kepala', 'Jumlah Anggota', 'Upload KK', 'Upload KTP', 'Terakhir Update Profil', 'Terakhir Login', 'Kekurangan'];
+      const esc = (v) => '"' + String(v === undefined || v === null ? '' : v).replace(/"/g, '""') + '"';
+      const lines = [headers.map(esc).join(',')];
+      rows.forEach(r => {
+        lines.push([
+          r.no_rumah,
+          r.kepala_keluarga,
+          r.status_hunian,
+          r.status_kelengkapan,
+          r.completeness_score,
+          r.no_hp ? ("'" + r.no_hp) : '',
+          r.email,
+          r.no_kk ? ("'" + r.no_kk) : '',
+          r.nik_kepala ? ("'" + r.nik_kepala) : '',
+          r.jumlah_anggota,
+          r.has_kk_doc ? 'Sudah' : 'Belum',
+          r.has_ktp_doc ? 'Sudah' : 'Belum',
+          r.profile_updated_at || '',
+          r.last_login_at || '',
+          (r.missing_items || []).join('; ')
+        ].map(esc).join(','));
+      });
+      const blob = new Blob(['\uFEFF' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'Monitoring_Profil_KK_KTP_SIWARGA_' + new Date().toISOString().slice(0, 10) + '.csv';
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      $q.notify({ type: 'positive', message: 'File CSV Monitoring Profil & KK/KTP berhasil diunduh.' });
+    }
+
     watch(() => props.initialTab, (val) => {
-      if (val && (val === 'kk' || val === 'warga' || (val === 'pendaftaran' && canViewPendaftaran.value))) {
+      if (val && (val === 'kk' || val === 'warga' || (val === 'pendaftaran' && canViewPendaftaran.value) || (val === 'monitoring' && canApproveReg.value))) {
         tab.value = val;
         emit('clear-initial-tab');
       }
     }, { immediate: true });
 
+    watch(tab, (val) => {
+      if (val === 'monitoring' && canApproveReg.value && !monitoringList.value.length && !monitoringLoading.value) {
+        loadMonitoring();
+      }
+    });
+
     onMounted(() => {
       loadData();
       if (canViewPendaftaran.value) loadPendaftaran();
+      if (canApproveReg.value) loadMonitoring();
     });
 
     return {
@@ -4790,6 +5226,8 @@ window.CompWarga = {
       approveRegDialog, rejectRegDialog, approvedWaDialog, activeReg, lastApprovedReg, approveForm, rejectForm,
       loadPendaftaran, openApproveRegDialog, submitApproveReg, openRejectRegDialog, submitRejectReg, confirmDeleteReg,
       openWaPendaftar, openWaApproved,
+      monitoringLoading, monitoringList, monitoringSummary, searchMonitoring, filterMonitoringStatus, filterMonitoringDoc,
+      mobileMonitoringLimit, monitoringColumns, filteredMonitoring, loadMonitoring, openMonitoringKkDetail, openWaMonitoringReminder, exportMonitoringCsv,
       searchKk, filterHunian, searchWarga, filterStatusWarga, mobileKkLimit, mobileWargaLimit,
       kkColumns, wargaColumns, filteredKk, filteredWarga, kkSelectOptions,
       detailDialog, selectedKk, selectedKkMembers, kkDialog, kkForm, wargaDialog, wargaForm,
