@@ -1631,8 +1631,17 @@
 
     switch (action) {
       case 'getPublicConfig': {
+        const sessU = token && db.sessions && db.sessions[token] ? db.sessions[token] : null;
+        if (!sessU) {
+          const safePub = {};
+          ['nama_rt', 'nama_lingkungan', 'logo_url', 'kelurahan', 'kota', 'onesignal_app_id', 'push_notif_enabled'].forEach(function (k) {
+            if (db.settings[k] !== undefined) safePub[k] = db.settings[k];
+          });
+          return safePub;
+        }
         const pub = Object.assign({}, db.settings);
         delete pub.wa_api_token;
+        delete pub.onesignal_rest_api_key;
         return pub;
       }
       case 'getAdminSettings':
@@ -3261,6 +3270,25 @@
         saveMockDb(db);
         return Object.assign({}, db.settings);
       }
+      case 'getPrivateDriveFile': {
+        needAuth();
+        const rawUrl = String((payload && payload.url) || '').trim();
+        if (rawUrl && rawUrl.indexOf('data:') === 0) {
+          const mm = rawUrl.match(/^data:([^;]+);/);
+          return { fileId: (payload && payload.file_id) || 'MOCK', fileName: 'dokumen', mimeType: mm ? mm[1] : 'image/jpeg', dataUrl: rawUrl };
+        }
+        throw new Error('Dokumen tidak tersedia pada mode demo lokal.');
+      }
+      case 'lockSensitiveDriveFiles': {
+        needAuth(['superadmin']);
+        return { success: true, locked_folders: 5, locked_files: 0, message: 'Mode demo lokal: seluruh folder sensitif disetel Private.' };
+      }
+      case 'getAuditLogList': {
+        const u = needAuth();
+        const r = String((u && u.role) || '').toLowerCase();
+        if (r !== 'superadmin' && r !== 'ketua_rt') throw new Error('Akses ditolak. Audit Log hanya untuk Superadmin & Ketua RT.');
+        return db.auditLogs || [];
+      }
       default:
         throw new Error('Aksi tidak dikenali: ' + action);
     }
@@ -3514,12 +3542,108 @@
     return true;
   }
 
+  const _privateFileCache = {};
+
+  function _dataUrlToObjectUrl(dataUrl, mimeType) {
+    try {
+      const parts = String(dataUrl || '').split(',');
+      if (parts.length < 2) return dataUrl;
+      const bstr = atob(parts[1]);
+      let n = bstr.length;
+      const u8 = new Uint8Array(n);
+      while (n--) u8[n] = bstr.charCodeAt(n);
+      const blob = new Blob([u8], { type: mimeType || 'application/octet-stream' });
+      return URL.createObjectURL(blob);
+    } catch (e) {
+      return dataUrl;
+    }
+  }
+
+  function _extractClientDriveId(raw) {
+    const s = String(raw || '').trim();
+    if (!s) return '';
+    if (/^[A-Za-z0-9_-]{18,}$/.test(s)) return s;
+    const m1 = s.match(/\/file\/d\/([A-Za-z0-9_-]+)/);
+    if (m1) return m1[1];
+    const m2 = s.match(/[?&]id=([A-Za-z0-9_-]+)/);
+    if (m2) return m2[1];
+    return '';
+  }
+
+  async function fetchPrivateDriveFile(fileId, url) {
+    const rawUrl = String(url || '').trim();
+    if (rawUrl && rawUrl.indexOf('data:') === 0) {
+      const mm = rawUrl.match(/^data:([^;]+);/);
+      const mime = mm ? mm[1] : 'image/jpeg';
+      return { fileId: fileId || '', fileName: 'dokumen', mimeType: mime, dataUrl: rawUrl, objectUrl: _dataUrlToObjectUrl(rawUrl, mime) };
+    }
+    const cleanId = _extractClientDriveId(fileId || rawUrl);
+    if (!cleanId) {
+      return { fileId: '', fileName: 'dokumen', mimeType: '', dataUrl: rawUrl, objectUrl: rawUrl };
+    }
+    const cacheKey = cleanId + '::' + (localStorage.getItem(TOKEN_KEY) || '');
+    if (_privateFileCache[cacheKey]) return _privateFileCache[cacheKey];
+    const res = await window.SiwargaAPI.call('getPrivateDriveFile', { file_id: cleanId, url: rawUrl });
+    const out = {
+      fileId: res.fileId || cleanId,
+      fileName: res.fileName || 'dokumen',
+      mimeType: res.mimeType || 'application/octet-stream',
+      dataUrl: res.dataUrl || '',
+      objectUrl: res.dataUrl ? _dataUrlToObjectUrl(res.dataUrl, res.mimeType) : rawUrl
+    };
+    _privateFileCache[cacheKey] = out;
+    return out;
+  }
+
+  async function openPrivateDriveFile(fileId, url, title) {
+    // Buka tab lebih dulu agar tidak terblokir popup blocker browser saat menunggu fetch async
+    const win = window.open('', '_blank');
+    if (win) {
+      win.document.open();
+      win.document.write('<!DOCTYPE html><html><head><meta charset="utf-8"><title>Memuat Dokumen...</title></head><body style="font-family:Arial,sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;margin:0;background:#f8fafc;color:#334155;"><div>Memuat dokumen terenkripsi dengan aman...</div></body></html>');
+      win.document.close();
+    }
+    try {
+      const res = await fetchPrivateDriveFile(fileId, url);
+      const targetUrl = res.objectUrl || res.dataUrl || url;
+      if (win && !win.closed) {
+        if (res.mimeType && res.mimeType.indexOf('image/') === 0 && res.dataUrl) {
+          win.document.open();
+          win.document.write('<!DOCTYPE html><html lang="id"><head><meta charset="utf-8"><title>' + _escKartuHtml(title || res.fileName || 'Dokumen') + '</title></head><body style="margin:0;background:#0f172a;display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:100vh;font-family:Arial,sans-serif;"><div style="position:fixed;top:0;left:0;right:0;background:#1e293b;color:#fff;padding:10px 16px;display:flex;justify-content:space-between;align-items:center;font-size:13px;"><strong>' + _escKartuHtml(title || res.fileName || 'Dokumen') + '</strong><a href="' + res.dataUrl + '" download="' + _escKartuHtml(res.fileName || 'dokumen.jpg') + '" style="color:#5eead4;text-decoration:none;font-weight:700;">Unduh</a></div><img src="' + res.dataUrl + '" alt="Dokumen" style="max-width:96vw;max-height:88vh;margin-top:46px;object-fit:contain;border-radius:6px;box-shadow:0 8px 30px rgba(0,0,0,0.4);" /></body></html>');
+          win.document.close();
+        } else {
+          win.location.href = targetUrl;
+        }
+      } else if (targetUrl) {
+        window.open(targetUrl, '_blank');
+      }
+      return res;
+    } catch (err) {
+      if (win && !win.closed) win.close();
+      throw err;
+    }
+  }
+
+  function clearPrivateFileCache() {
+    Object.keys(_privateFileCache).forEach(function (k) {
+      try {
+        if (_privateFileCache[k] && _privateFileCache[k].objectUrl && _privateFileCache[k].objectUrl.indexOf('blob:') === 0) {
+          URL.revokeObjectURL(_privateFileCache[k].objectUrl);
+        }
+      } catch (e) {}
+      delete _privateFileCache[k];
+    });
+  }
+
   window.SiwargaAPI = {
     isMockMode: !isGasEnv && !getRemoteApiUrl(),
     isRemoteApiMode: !isGasEnv && !!getRemoteApiUrl(),
     isKeluargaLengkapForKartu: isKeluargaLengkapForKartu,
     buildKartuWargaHtml: buildKartuWargaHtml,
     openPrintKartuWarga: openPrintKartuWarga,
+    fetchPrivateDriveFile: fetchPrivateDriveFile,
+    openPrivateDriveFile: openPrivateDriveFile,
+    clearPrivateFileCache: clearPrivateFileCache,
     DEFAULT_MENU_CONFIG: DEFAULT_MENU_CONFIG,
     CORE_ROLES: CORE_ROLES,
     DEFAULT_CUSTOM_ROLES: DEFAULT_CUSTOM_ROLES,
@@ -3550,7 +3674,10 @@
     getToken: function () { return localStorage.getItem(TOKEN_KEY) || ''; },
     setToken: function (t) {
       if (t) localStorage.setItem(TOKEN_KEY, t);
-      else localStorage.removeItem(TOKEN_KEY);
+      else {
+        localStorage.removeItem(TOKEN_KEY);
+        clearPrivateFileCache();
+      }
     },
     formatRupiah: formatRupiah,
     terbilangRupiah: terbilangRupiah,
@@ -4386,12 +4513,12 @@ window.CompWarga = {
                       <q-btn
                         v-if="reg.foto_kk_url"
                         outline dense no-caps size="sm" color="teal-8" icon="family_restroom" label="Lihat KK"
-                        type="a" :href="reg.foto_kk_id ? ('https://drive.google.com/file/d/' + reg.foto_kk_id + '/view') : reg.foto_kk_url" target="_blank"
+                        @click="openSecureDoc(reg.foto_kk_id, reg.foto_kk_url, 'Kartu Keluarga — ' + reg.no_rumah)"
                       />
                       <q-btn
                         v-if="reg.foto_ktp_url"
                         outline dense no-caps size="sm" color="indigo-8" icon="badge" label="Lihat KTP"
-                        type="a" :href="reg.foto_ktp_id ? ('https://drive.google.com/file/d/' + reg.foto_ktp_id + '/view') : reg.foto_ktp_url" target="_blank"
+                        @click="openSecureDoc(reg.foto_ktp_id, reg.foto_ktp_url, 'KTP — ' + reg.no_rumah)"
                       />
                       <q-btn
                         v-if="reg.no_hp"
@@ -4623,13 +4750,13 @@ window.CompWarga = {
                       <q-btn
                         v-if="row.has_kk_doc"
                         outline dense no-caps size="xs" color="teal-8" icon="family_restroom" label="Lihat KK"
-                        type="a" :href="row.foto_kk_id ? ('https://drive.google.com/file/d/' + row.foto_kk_id + '/view') : row.foto_kk_url" target="_blank"
+                        @click="openSecureDoc(row.foto_kk_id, row.foto_kk_url, 'Kartu Keluarga — ' + row.no_rumah)"
                       />
                       <q-badge v-else color="amber-1" text-color="amber-10" class="q-pa-xs">Belum KK</q-badge>
                       <q-btn
                         v-if="row.has_ktp_doc"
                         outline dense no-caps size="xs" color="indigo-8" icon="badge" label="Lihat KTP"
-                        type="a" :href="row.foto_ktp_id ? ('https://drive.google.com/file/d/' + row.foto_ktp_id + '/view') : row.foto_ktp_url" target="_blank"
+                        @click="openSecureDoc(row.foto_ktp_id, row.foto_ktp_url, 'KTP — ' + row.no_rumah)"
                       />
                       <q-badge v-else color="amber-1" text-color="amber-10" class="q-pa-xs">Belum KTP</q-badge>
                     </div>
@@ -4701,18 +4828,18 @@ window.CompWarga = {
                     <q-btn
                       v-if="props.row.has_kk_doc"
                       outline dense no-caps size="xs" color="teal-8" icon="family_restroom" label="KK"
-                      type="a" :href="props.row.foto_kk_id ? ('https://drive.google.com/file/d/' + props.row.foto_kk_id + '/view') : props.row.foto_kk_url" target="_blank"
+                      @click="openSecureDoc(props.row.foto_kk_id, props.row.foto_kk_url, 'Kartu Keluarga — ' + props.row.no_rumah)"
                     >
-                      <q-tooltip>Lihat Dokumen Kartu Keluarga</q-tooltip>
+                      <q-tooltip>Lihat Dokumen Kartu Keluarga (Private)</q-tooltip>
                     </q-btn>
                     <q-badge v-else color="amber-1" text-color="amber-10">Belum KK</q-badge>
 
                     <q-btn
                       v-if="props.row.has_ktp_doc"
                       outline dense no-caps size="xs" color="indigo-8" icon="badge" label="KTP"
-                      type="a" :href="props.row.foto_ktp_id ? ('https://drive.google.com/file/d/' + props.row.foto_ktp_id + '/view') : props.row.foto_ktp_url" target="_blank"
+                      @click="openSecureDoc(props.row.foto_ktp_id, props.row.foto_ktp_url, 'KTP — ' + props.row.no_rumah)"
                     >
-                      <q-tooltip>Lihat Dokumen KTP</q-tooltip>
+                      <q-tooltip>Lihat Dokumen KTP (Private)</q-tooltip>
                     </q-btn>
                     <q-badge v-else color="amber-1" text-color="amber-10">Belum KTP</q-badge>
                   </div>
@@ -4877,7 +5004,7 @@ window.CompWarga = {
                   v-if="selectedKk.foto_kk_url"
                   outline dense no-caps size="sm" color="teal-8" icon="family_restroom" label="Lihat Kartu Keluarga (KK)"
                   class="q-px-sm bg-white"
-                  type="a" :href="selectedKk.foto_kk_id ? ('https://drive.google.com/file/d/' + selectedKk.foto_kk_id + '/view') : selectedKk.foto_kk_url" target="_blank"
+                  @click="openSecureDoc(selectedKk.foto_kk_id, selectedKk.foto_kk_url, 'Kartu Keluarga — ' + selectedKk.no_rumah)"
                 />
                 <q-badge v-else color="grey-6" class="q-pa-xs">KK: Belum diunggah</q-badge>
 
@@ -4885,7 +5012,7 @@ window.CompWarga = {
                   v-if="selectedKk.foto_ktp_url"
                   outline dense no-caps size="sm" color="indigo-8" icon="badge" label="Lihat KTP"
                   class="q-px-sm bg-white"
-                  type="a" :href="selectedKk.foto_ktp_id ? ('https://drive.google.com/file/d/' + selectedKk.foto_ktp_id + '/view') : selectedKk.foto_ktp_url" target="_blank"
+                  @click="openSecureDoc(selectedKk.foto_ktp_id, selectedKk.foto_ktp_url, 'KTP — ' + selectedKk.no_rumah)"
                 />
                 <q-badge v-else color="grey-6" class="q-pa-xs">KTP: Belum diunggah</q-badge>
 
@@ -5323,6 +5450,14 @@ window.CompWarga = {
       });
     });
 
+    async function openSecureDoc(fileId, url, title) {
+      try {
+        await SiwargaAPI.openPrivateDriveFile(fileId, url, title);
+      } catch (err) {
+        $q.notify({ type: 'negative', message: err.message || 'Gagal membuka dokumen.' });
+      }
+    }
+
     function openKartuWargaDialog(row) {
       if (!row) return;
       const fullKk = keluargaList.value.find(k => String(k.id) === String(row.id)) || row;
@@ -5572,7 +5707,7 @@ window.CompWarga = {
       mobileMonitoringLimit, monitoringColumns, filteredMonitoring, loadMonitoring, openMonitoringKkDetail, openWaMonitoringReminder, exportMonitoringCsv,
       searchKk, filterHunian, searchWarga, filterStatusWarga, mobileKkLimit, mobileWargaLimit,
       kkColumns, wargaColumns, filteredKk, filteredWarga, kkSelectOptions,
-      detailDialog, selectedKk, selectedKkMembers, kartuDialog, activeKartuKk, kartuIncludeRtTtd, kartuPreviewHtml, openKartuWargaDialog, printActiveKartuWarga, kkDialog, kkForm, wargaDialog, wargaForm,
+      detailDialog, selectedKk, selectedKkMembers, kartuDialog, activeKartuKk, kartuIncludeRtTtd, kartuPreviewHtml, openSecureDoc, openKartuWargaDialog, printActiveKartuWarga, kkDialog, kkForm, wargaDialog, wargaForm,
       isKeluargaLengkapForKartu: SiwargaAPI.isKeluargaLengkapForKartu,
       viewKkDetail, openKkDialog, onKkBlokChange, onKkNoRumahChange, onKkNoRumahBlur, submitKk, confirmDeleteKk, openWargaDialog, submitWarga, confirmDeleteWarga,
       formatRupiah: SiwargaAPI.formatRupiah, formatDateID: SiwargaAPI.formatDateID,
@@ -5682,7 +5817,7 @@ window.CompSurat = {
               <div class="row items-center justify-between q-mt-sm q-pt-xs q-gutter-xs" style="border-top: 1px dashed #e2e8f0;">
                 <div class="row items-center q-gutter-xs">
                   <q-btn unelevated dense no-caps size="sm" color="teal-8" icon="visibility" label="Pratinjau / PDF" class="q-px-sm" @click="openPreview(row)" />
-                  <q-btn v-if="row.file_pdf_url" outline dense no-caps size="sm" color="red-7" icon="picture_as_pdf" label="PDF Drive" class="q-px-sm" type="a" :href="row.file_pdf_url" target="_blank" />
+                  <q-btn v-if="row.file_pdf_url" outline dense no-caps size="sm" color="red-7" icon="picture_as_pdf" label="PDF Drive" class="q-px-sm" @click="openSecureSuratPdf(row)" />
                 </div>
                 <div v-if="isAdmin" class="row items-center q-gutter-xs">
                   <q-btn outline dense no-caps size="sm" color="indigo-8" icon="rule" label="Proses" class="q-px-sm" @click="openProcessDialog(row)" />
@@ -5725,7 +5860,7 @@ window.CompSurat = {
           <template #body-cell-actions="props">
             <q-td :props="props" class="q-gutter-xs no-wrap-cell">
               <q-btn flat dense round icon="print" color="teal-8" @click="openPreview(props.row)"><q-tooltip>Pratinjau / Download PDF / Cetak</q-tooltip></q-btn>
-              <q-btn v-if="props.row.file_pdf_url" flat dense round icon="picture_as_pdf" color="red-7" type="a" :href="props.row.file_pdf_url" target="_blank"><q-tooltip>Buka PDF di Google Drive</q-tooltip></q-btn>
+              <q-btn v-if="props.row.file_pdf_url" flat dense round icon="picture_as_pdf" color="red-7" @click="openSecureSuratPdf(props.row)"><q-tooltip>Buka PDF Surat (Private)</q-tooltip></q-btn>
               <q-btn v-if="isAdmin" flat dense round icon="rule" color="indigo-8" @click="openProcessDialog(props.row)"><q-tooltip>Proses / Setujui</q-tooltip></q-btn>
               <q-btn v-if="isAdmin" flat dense round icon="delete" color="negative" @click="deleteSurat(props.row)" />
             </q-td>
@@ -6841,6 +6976,15 @@ window.CompSurat = {
       ensureSigAssetsLoaded();
     }
 
+    async function openSecureSuratPdf(row) {
+      if (!row) return;
+      try {
+        await SiwargaAPI.openPrivateDriveFile(row.file_pdf_id, row.file_pdf_url, (row.jenis_surat || 'Surat') + ' — ' + (row.nama_pemohon || ''));
+      } catch (err) {
+        $q.notify({ type: 'negative', message: err.message || 'Gagal membuka PDF surat.' });
+      }
+    }
+
     function printSurat() {
       window.print();
     }
@@ -6870,7 +7014,7 @@ window.CompSurat = {
       logoTangsel: SiwargaAPI.LOGO_TANGSEL_DATA_URL, logoRtSrc, stempelSrc, ttdKetuaSrc, ttdSek1Src, ttdSek2Src,
       sekretarisDisplayName, previewSigImgStyle, getTemplateType,
       statusColor, statusBorderHex, openCreateDialog, submitCreate,
-      openProcessDialog, submitProcess, openPreview, downloadSuratPdf, printSurat, deleteSurat,
+      openProcessDialog, submitProcess, openPreview, openSecureSuratPdf, downloadSuratPdf, printSurat, deleteSurat,
       formatDateID: SiwargaAPI.formatDateID
     };
   }
@@ -11324,11 +11468,20 @@ window.CompFinanceIpl = {
       }
     }
 
-    function openProofPreview(bill) {
-      proofItem.value = bill || {};
+    async function openProofPreview(bill) {
+      proofItem.value = Object.assign({}, bill || {});
       proofZoom.value = 1;
       proofRotate.value = 0;
       proofDialog.value = true;
+      if (bill && (bill.bukti_id || bill.bukti_url) && !String(bill.bukti_url || '').startsWith('data:')) {
+        try {
+          const res = await SiwargaAPI.fetchPrivateDriveFile(bill.bukti_id, bill.bukti_url);
+          if (res && (res.dataUrl || res.objectUrl)) {
+            const resolvedUrl = (res.mimeType === 'application/pdf') ? (res.objectUrl || res.dataUrl) : (res.dataUrl || res.objectUrl);
+            proofItem.value = Object.assign({}, proofItem.value, { bukti_url: resolvedUrl });
+          }
+        } catch (e) {}
+      }
     }
 
     function zoomProof(delta) {
@@ -12485,11 +12638,20 @@ window.CompFinanceVerif = {
       }
     }
 
-    function openProofPreview(item) {
-      proofItem.value = item || {};
+    async function openProofPreview(item) {
+      proofItem.value = Object.assign({}, item || {});
       proofZoom.value = 1;
       proofRotate.value = 0;
       proofDialog.value = true;
+      if (item && (item.bukti_id || item.bukti_url) && !String(item.bukti_url || '').startsWith('data:')) {
+        try {
+          const res = await SiwargaAPI.fetchPrivateDriveFile(item.bukti_id, item.bukti_url);
+          if (res && (res.dataUrl || res.objectUrl)) {
+            const resolvedUrl = (res.mimeType === 'application/pdf') ? (res.objectUrl || res.dataUrl) : (res.dataUrl || res.objectUrl);
+            proofItem.value = Object.assign({}, proofItem.value, { bukti_url: resolvedUrl });
+          }
+        } catch (e) {}
+      }
     }
 
     function zoomProof(delta) {
@@ -13893,11 +14055,20 @@ window.CompFinanceKas = {
       });
     }
 
-    function viewBukti(row) {
-      buktiItem.value = row || {};
+    async function viewBukti(row) {
+      buktiItem.value = Object.assign({}, row || {});
       buktiZoom.value = 1;
       buktiRotate.value = 0;
       buktiDialog.value = true;
+      if (row && (row.bukti_id || row.bukti_url) && !String(row.bukti_url || '').startsWith('data:')) {
+        try {
+          const res = await SiwargaAPI.fetchPrivateDriveFile(row.bukti_id, row.bukti_url);
+          if (res && (res.dataUrl || res.objectUrl)) {
+            const resolvedUrl = (res.mimeType === 'application/pdf') ? (res.objectUrl || res.dataUrl) : (res.dataUrl || res.objectUrl);
+            buktiItem.value = Object.assign({}, buktiItem.value, { bukti_url: resolvedUrl });
+          }
+        } catch (e) {}
+      }
     }
 
     function zoomBukti(delta) {
@@ -16758,7 +16929,7 @@ window.CompSettings = {
           <q-tab-panel name="users" class="q-pa-md">
             <div class="row items-center justify-between q-mb-sm q-gutter-sm">
               <div class="text-caption text-grey-7">
-                Pola password awal warga: <code>Gka#&lt;NoRumah&gt;@26</code> (contoh <code>A109</code> → <code>Gka#A109@26</code>)
+                Gunakan password kuat &amp; unik acak per akun. Reset/ganti password otomatis mencabut sesi perangkat lain.
               </div>
               <div class="row q-gutter-sm">
                 <q-btn v-if="isSuperadmin" outline color="indigo-8" icon="badge" :label="'Kelola Peran (' + customRoles.length + ')'" @click="openRoleManager" />
@@ -17151,6 +17322,44 @@ window.CompSettings = {
                 </q-item-section>
               </q-item>
             </q-list>
+
+            <!-- Panel Keamanan Google Drive & Audit Log (Khusus Superadmin) -->
+            <q-separator class="q-my-lg" />
+            <div class="row items-center justify-between q-col-gutter-sm q-mb-sm">
+              <div class="col-12 col-sm">
+                <div class="text-subtitle2 text-weight-bold text-grey-9 row items-center q-gutter-xs">
+                  <q-icon name="security" color="teal-8" size="20px" />
+                  <span>Keamanan Google Drive Private &amp; Audit Log</span>
+                </div>
+                <div class="text-caption text-grey-6">
+                  Kunci seluruh file dokumen sensitif lama (KK, KTP, Bukti IPL, Kas, Surat PDF) agar tidak memiliki link publik, serta pantau log aktivitas penting.
+                </div>
+              </div>
+              <div class="col-12 col-sm-auto row q-gutter-xs">
+                <q-btn unelevated no-caps dense color="teal-9" icon="lock" label="Kunci Semua File Drive (Private)" class="q-px-sm" :loading="lockingDrive" @click="runLockDriveFiles" />
+                <q-btn outline no-caps dense color="indigo-8" icon="history" label="Muat Audit Log" class="q-px-sm" :loading="loadingAuditLogs" @click="loadAuditLogs" />
+              </div>
+            </div>
+
+            <div v-if="auditLogs.length" class="q-mt-sm">
+              <q-table
+                flat bordered dense
+                :rows="auditLogs"
+                :columns="auditLogColumns"
+                row-key="id"
+                :loading="loadingAuditLogs"
+                :pagination="{ rowsPerPage: 10 }"
+              >
+                <template #body-cell-result="props">
+                  <q-td :props="props" class="text-center">
+                    <q-badge :color="props.row.result === 'success' ? 'positive' : 'negative'">{{ props.row.result }}</q-badge>
+                  </q-td>
+                </template>
+              </q-table>
+            </div>
+            <div v-else class="q-pa-md text-center text-caption text-grey-6 rounded-borders bg-grey-1" style="border: 1px dashed #cbd5e1;">
+              Klik <strong>Muat Audit Log</strong> untuk melihat riwayat login gagal, perubahan password, akses KK/KTP, verifikasi IPL, dan aktivitas admin.
+            </div>
           </q-tab-panel>
         </q-tab-panels>
       </q-card>
@@ -17246,9 +17455,9 @@ window.CompSettings = {
                 hint="Otomatis terisi dari KK; perubahan Nama, Nomor Rumah & Status ikut tersinkron ke sheet Keluarga & Warga"
               />
               <q-input v-model="userForm.password" type="password" outlined dense :label="userForm.id ? 'Password Baru (Kosongkan jika tidak diubah)' : 'Password *'">
-                <template #after v-if="isWargaBaseRole(userForm.role)">
-                  <q-btn flat dense no-caps size="sm" color="teal-8" icon="auto_fix_high" label="Pola GKA" @click="fillDefaultWargaPwd">
-                    <q-tooltip>Isi otomatis pola Gka#&lt;NoRumah&gt;@26</q-tooltip>
+                <template #after>
+                  <q-btn flat dense no-caps size="sm" color="teal-8" icon="vpn_key" label="Acak Kuat" @click="fillDefaultWargaPwd">
+                    <q-tooltip>Buat password acak unik 10 karakter yang kuat</q-tooltip>
                   </q-btn>
                 </template>
               </q-input>
@@ -17992,16 +18201,19 @@ window.CompSettings = {
     }
 
     function fillDefaultWargaPwd() {
-      const raw = userForm.no_rumah || userForm.username || 'WARGA';
-      const clean = String(raw).replace(/[^A-Za-z0-9]/g, '').toUpperCase() || 'WARGA';
-      userForm.password = 'Gka#' + clean + '@26';
-      $q.notify({ type: 'info', message: 'Password diisi: ' + userForm.password });
+      const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789@#';
+      let pwd = 'Gka';
+      for (let i = 0; i < 7; i++) {
+        pwd += chars.charAt(Math.floor(Math.random() * chars.length));
+      }
+      userForm.password = pwd;
+      $q.notify({ type: 'info', timeout: 7000, message: 'Password acak dibuat: ' + pwd + ' (catat & kirim ke warga secara pribadi)' });
     }
 
     function confirmUpgradeWargaPasswords() {
       $q.dialog({
-        title: 'Upgrade Password Default Warga?',
-        message: 'Semua akun warga yang masih menggunakan password default lama (gka123 / warga123) akan diubah ke pola kuat unik per rumah: Gka#<NoRumah>@26 (contoh: A109 → Gka#A109@26). Akun warga yang sudah mengganti password pribadinya TIDAK akan berubah.',
+        title: 'Upgrade Password Default Lama?',
+        message: 'Semua akun warga yang masih menggunakan password default lama akan ditingkatkan ke password awal yang lebih kuat (hash PBKDF/HMAC-SHA256 bersalt unik). Akun warga yang sudah mengganti password pribadinya TIDAK akan berubah.',
         cancel: { label: 'Batal', flat: true },
         ok: { label: 'Ya, Upgrade Sekarang', color: 'amber-9', unelevated: true },
         persistent: true
@@ -18236,6 +18448,51 @@ window.CompSettings = {
       }
     }
 
+    const lockingDrive = ref(false);
+    const loadingAuditLogs = ref(false);
+    const auditLogs = ref([]);
+    const auditLogColumns = [
+      { name: 'timestamp', label: 'Waktu', field: 'timestamp', align: 'left', sortable: true },
+      { name: 'username', label: 'Pengguna', field: 'username', align: 'left', sortable: true },
+      { name: 'action', label: 'Aktivitas', field: 'action', align: 'left', sortable: true },
+      { name: 'resource', label: 'Objek', field: 'resource', align: 'left' },
+      { name: 'result', label: 'Hasil', field: 'result', align: 'center' },
+      { name: 'detail', label: 'Keterangan', field: 'detail', align: 'left' }
+    ];
+
+    async function loadAuditLogs() {
+      if (!isSuperadmin.value) return;
+      loadingAuditLogs.value = true;
+      try {
+        auditLogs.value = (await SiwargaAPI.call('getAuditLogList', { limit: 150 })) || [];
+      } catch (err) {
+        $q.notify({ type: 'negative', message: err.message });
+      } finally {
+        loadingAuditLogs.value = false;
+      }
+    }
+
+    function runLockDriveFiles() {
+      $q.dialog({
+        title: 'Kunci Semua File Drive Sensitif (Private)?',
+        message: 'Seluruh file lama di folder KK/KTP, Bukti IPL, Bukti Kas, Surat PDF, dan Arsip Database akan dicabut akses publiknya (menjadi 100% Private). Warga & pengurus tetap dapat melihat dokumen sesuai hak akses melalui aplikasi.',
+        cancel: { label: 'Batal', flat: true },
+        ok: { label: 'Ya, Kunci Sekarang', color: 'teal-9', unelevated: true },
+        persistent: true
+      }).onOk(async () => {
+        lockingDrive.value = true;
+        try {
+          const res = await SiwargaAPI.call('lockSensitiveDriveFiles');
+          $q.notify({ type: 'positive', timeout: 7000, message: (res && res.message) || 'Seluruh file Drive sensitif berhasil dikunci Private!' });
+          loadAuditLogs();
+        } catch (err) {
+          $q.notify({ type: 'negative', message: err.message });
+        } finally {
+          lockingDrive.value = false;
+        }
+      });
+    }
+
     watch(tab, (val) => {
       if (val === 'archive' && isSuperadmin.value && !dbStats.sheets.length) {
         loadDbStats();
@@ -18257,6 +18514,7 @@ window.CompSettings = {
       users, userColumns, userPagination, kkOptions, userDialog, userForm, syncingOrphans,
       loadingDbStats, trimmingRows, backingUpDb, archivingYear, dbStats, dbSheetColumns, selectedArchiveYear, archiveYearOptions, selectedYearSummary, archiveConfirmDialog, archiveConfirmInput,
       loadDbStats, runTrimEmptyRows, runBackupOnly, openArchiveConfirmDialog, confirmArchiveCloseBook,
+      lockingDrive, loadingAuditLogs, auditLogs, auditLogColumns, loadAuditLogs, runLockDriveFiles,
       isLoginToday, formatLoginTime, formatRupiah: SiwargaAPI.formatRupiah, formatDateTimeID: SiwargaAPI.formatDateTimeID, formatRibuan: SiwargaAPI.formatRibuan, parseRibuan: SiwargaAPI.parseRibuan, syncRibuanDom: SiwargaAPI.syncRibuanDom, loadUsers,
       addBankAccount, removeBankAccount, resetMenuDefaults, saveMenuConfig,
       fillDefaultWargaPwd, confirmUpgradeWargaPasswords, canLoginAs, confirmLoginAs,
@@ -18558,7 +18816,7 @@ window.CompProfile = {
                                 <div v-else class="row items-center q-gutter-xs q-pa-xs bg-white rounded-borders" style="border: 1px solid #cbd5e1;">
                                   <q-icon name="picture_as_pdf" color="red-7" size="24px" />
                                   <div class="col text-left text-caption text-weight-bold ellipsis">{{ pendingKkPayload ? pendingKkPayload.fileName : 'Dokumen KK (PDF)' }}</div>
-                                  <q-btn v-if="kkForm.foto_kk_url && !pendingKkPayload" flat dense no-caps size="sm" color="indigo-8" icon="open_in_new" label="Buka" type="a" :href="kkForm.foto_kk_url" target="_blank" />
+                                  <q-btn v-if="kkForm.foto_kk_url && !pendingKkPayload" flat dense no-caps size="sm" color="indigo-8" icon="open_in_new" label="Buka" @click="openSecureDoc('kk')" />
                                 </div>
                               </div>
                               <div v-else class="text-caption text-red-9 q-my-xs">
@@ -18604,7 +18862,7 @@ window.CompProfile = {
                                 <div v-else class="row items-center q-gutter-xs q-pa-xs bg-white rounded-borders" style="border: 1px solid #cbd5e1;">
                                   <q-icon name="picture_as_pdf" color="red-7" size="24px" />
                                   <div class="col text-left text-caption text-weight-bold ellipsis">{{ pendingKtpPayload ? pendingKtpPayload.fileName : 'Dokumen KTP (PDF)' }}</div>
-                                  <q-btn v-if="kkForm.foto_ktp_url && !pendingKtpPayload" flat dense no-caps size="sm" color="indigo-8" icon="open_in_new" label="Buka" type="a" :href="kkForm.foto_ktp_url" target="_blank" />
+                                  <q-btn v-if="kkForm.foto_ktp_url && !pendingKtpPayload" flat dense no-caps size="sm" color="indigo-8" icon="open_in_new" label="Buka" @click="openSecureDoc('ktp')" />
                                 </div>
                               </div>
                               <div v-else class="text-caption text-red-9 q-my-xs">
@@ -19104,15 +19362,48 @@ window.CompProfile = {
       return s;
     }
 
+    const kkPrivateDataUrl = ref('');
+    const ktpPrivateDataUrl = ref('');
+
     const kkPreviewSrc = computed(() => {
       if (pendingKkPayload.value && pendingKkPayload.value.base64Data) return pendingKkPayload.value.base64Data;
+      if (kkPrivateDataUrl.value) return kkPrivateDataUrl.value;
       return resolveDocPreviewUrl(kkForm.foto_kk_url, kkForm.foto_kk_id);
     });
 
     const ktpPreviewSrc = computed(() => {
       if (pendingKtpPayload.value && pendingKtpPayload.value.base64Data) return pendingKtpPayload.value.base64Data;
+      if (ktpPrivateDataUrl.value) return ktpPrivateDataUrl.value;
       return resolveDocPreviewUrl(kkForm.foto_ktp_url, kkForm.foto_ktp_id);
     });
+
+    async function hydratePrivateDocs() {
+      kkPrivateDataUrl.value = '';
+      ktpPrivateDataUrl.value = '';
+      if (kkForm.foto_kk_url && !String(kkForm.foto_kk_url).startsWith('data:')) {
+        try {
+          const r = await SiwargaAPI.fetchPrivateDriveFile(kkForm.foto_kk_id, kkForm.foto_kk_url);
+          if (r && r.dataUrl) kkPrivateDataUrl.value = r.dataUrl;
+        } catch (e) {}
+      }
+      if (kkForm.foto_ktp_url && !String(kkForm.foto_ktp_url).startsWith('data:')) {
+        try {
+          const r = await SiwargaAPI.fetchPrivateDriveFile(kkForm.foto_ktp_id, kkForm.foto_ktp_url);
+          if (r && r.dataUrl) ktpPrivateDataUrl.value = r.dataUrl;
+        } catch (e) {}
+      }
+    }
+
+    async function openSecureDoc(kind) {
+      try {
+        const fid = kind === 'kk' ? kkForm.foto_kk_id : kkForm.foto_ktp_id;
+        const url = kind === 'kk' ? kkForm.foto_kk_url : kkForm.foto_ktp_url;
+        const title = kind === 'kk' ? 'Kartu Keluarga (KK)' : 'KTP Kepala Keluarga';
+        await SiwargaAPI.openPrivateDriveFile(fid, url, title);
+      } catch (err) {
+        $q.notify({ type: 'negative', message: err.message || 'Gagal membuka dokumen.' });
+      }
+    }
 
     const hasKkDoc = computed(() => Boolean((pendingKkPayload.value && pendingKkPayload.value.base64Data) || String(kkForm.foto_kk_url || '').trim()));
     const hasKtpDoc = computed(() => Boolean((pendingKtpPayload.value && pendingKtpPayload.value.base64Data) || String(kkForm.foto_ktp_url || '').trim()));
@@ -19379,6 +19670,7 @@ window.CompProfile = {
           kontak_darurat: keluarga.value.kontak_darurat || '',
           catatan_keluarga: keluarga.value.catatan_keluarga || ''
         });
+        hydratePrivateDocs();
       }
     }
 
@@ -19547,7 +19839,7 @@ window.CompProfile = {
       kartuWargaDialog, kartuIncludeRtTtd, isKartuWargaReady, kartuWargaPreviewHtml, openMyKartuWarga, printMyKartuWarga,
       profileUser, keluarga, anggotaList, anggotaDialog, anggotaColumns,
       accountForm, kkForm, wargaForm, pwdForm, initials, roleMeta,
-      isDocImage, triggerDocPick, onPickDocFile, clearPendingDoc, openDocPreview,
+      isDocImage, triggerDocPick, onPickDocFile, clearPendingDoc, openDocPreview, openSecureDoc,
       triggerPickFoto, onAvatarClick, onPickFotoNative, cancelPendingFoto, saveFotoOnly, confirmRemoveFoto,
       openNewAnggotaDialog, openEditAnggotaDialog, submitAnggota, confirmDeleteAnggota, submitProfile, submitPassword,
       formatRupiah: SiwargaAPI.formatRupiah, formatDateID: SiwargaAPI.formatDateID
