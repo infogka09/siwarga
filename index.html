@@ -17431,7 +17431,14 @@ window.CompSettings = {
           </q-card-section>
           <q-card-section>
             <q-form @submit.prevent="submitUser" class="q-gutter-sm">
-              <q-input v-model="userForm.username" outlined dense label="Username / No. Rumah *" :rules="[v=>!!v||'Wajib']" />
+              <q-input
+                :model-value="userForm.username"
+                @update:model-value="onUserUsernameInput"
+                outlined dense
+                label="Username / No. Rumah *"
+                autocapitalize="characters"
+                :rules="[v=>!!v||'Wajib']"
+              />
               <q-input v-model="userForm.nama" outlined dense label="Nama Tampilan *" :rules="[v=>!!v||'Wajib']" />
               <div class="row q-col-gutter-sm">
                 <div class="col-12 col-sm-7">
@@ -18462,6 +18469,13 @@ window.CompSettings = {
       }
     }
 
+    function onUserUsernameInput(val) {
+      const s = String(val || '').replace(/^\s+/, '');
+      const trimmed = s.trim();
+      const isHouse = /^[a-zA-Z]{1,3}\d/.test(trimmed);
+      userForm.username = (isHouse || userForm.role === 'warga') ? s.toUpperCase() : s;
+    }
+
     const lockingDrive = ref(false);
     const loadingAuditLogs = ref(false);
     const auditLogs = ref([]);
@@ -18563,7 +18577,7 @@ window.CompSettings = {
       addBankAccount, removeBankAccount, resetMenuDefaults, saveMenuConfig,
       fillDefaultWargaPwd, confirmUpgradeWargaPasswords, canLoginAs, confirmLoginAs,
       onPickLogo, resetLogo, onChangeWaProvider, appendWaVar, runTestWa, runTestPush,
-      onSelectKk, saveProfile, runSetup, openUserDialog, submitUser, deleteUser, confirmSyncOrphans
+      onSelectKk, onUserUsernameInput, saveProfile, runSetup, openUserDialog, submitUser, deleteUser, confirmSyncOrphans
     };
   }
 };
@@ -20060,13 +20074,15 @@ window.CompProfile = {
               <div>
                 <div class="text-caption text-weight-bold text-grey-8 q-mb-xs">Username (&lt;Blok&gt;&lt;Nomor Rumah&gt;)</div>
                 <q-input
-                  v-model.trim="loginForm.username"
+                  :model-value="loginForm.username"
+                  @update:model-value="onLoginUsernameInput"
                   placeholder="Contoh: C20 atau H01"
                   outlined
                   clearable
                   bg-color="grey-1"
                   class="login-input"
                   autocomplete="username"
+                  autocapitalize="characters"
                   :rules="[v => !!v || 'Username (<Blok><Nomor Rumah>) wajib diisi']"
                 >
                   <template #prepend><q-icon name="person_outline" color="teal-8" /></template>
@@ -21323,10 +21339,21 @@ window.CompProfile = {
           openRegDialog(rm);
         }
         const savedUsername = (function () {
-          try { return localStorage.getItem('siwarga_saved_username') || ''; } catch (e) { return ''; }
+          try {
+            const raw = String(localStorage.getItem('siwarga_saved_username') || '').trim();
+            return /^[a-zA-Z]{1,3}\d/.test(raw) ? raw.toUpperCase() : raw;
+          } catch (e) { return ''; }
         })();
         const rememberUsername = ref(!!savedUsername);
         const loginForm = reactive({ username: savedUsername, password: '' });
+
+        function onLoginUsernameInput(val) {
+          const s = String(val || '').replace(/^\s+/, '');
+          const trimmed = s.trim();
+          // Otomatis kapital untuk format nomor rumah warga (misal f08 -> F08, c22 -> C22, gka2 -> GKA2),
+          // sementara username khusus pengurus (superadmin, admin, bendahara) tetap apa adanya.
+          loginForm.username = /^[a-zA-Z]{1,3}\d/.test(trimmed) ? trimmed.toUpperCase() : s;
+        }
 
         const nowHour = ref(new Date().getHours());
         let greetingTimer = null;
@@ -21986,13 +22013,15 @@ window.CompProfile = {
               clientTz = 'UTC' + sign + absH + (absM ? ':' + pad2(absM) : '');
             }
             const res = await SiwargaAPI.call('login', {
-              username: loginForm.username,
+              username: String(loginForm.username || '').trim(),
               password: loginForm.password,
               client_login_at: clientLoginAt,
               client_tz: clientTz
             });
+            const canonicalUser = (res && res.user && res.user.username) ? String(res.user.username).trim() : String(loginForm.username || '').trim();
+            loginForm.username = canonicalUser;
             try {
-              if (rememberUsername.value) localStorage.setItem('siwarga_saved_username', loginForm.username);
+              if (rememberUsername.value) localStorage.setItem('siwarga_saved_username', canonicalUser);
               else localStorage.removeItem('siwarga_saved_username');
             } catch (e) {}
             SiwargaAPI.setToken(res.token);
@@ -22132,6 +22161,7 @@ window.CompProfile = {
           greetingText,
           greetingIcon,
           loginForm,
+          onLoginUsernameInput,
           settings,
           roleLabel,
           navigate,
