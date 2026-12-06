@@ -2139,9 +2139,18 @@
         db.users[uIdx].password = nw;
         const weakList = ['warga123', 'admin123', 'bendahara123', 'superadmin123'];
         const stillWeak = weakList.indexOf(nw) !== -1;
-        if (token && db.sessions[token]) db.sessions[token].must_change_password = stillWeak;
+        Object.keys(db.sessions || {}).forEach(function (tk) {
+          if (db.sessions[tk] && db.sessions[tk].id === u.id) {
+            delete db.sessions[tk];
+          }
+        });
         saveMockDb(db);
-        return { success: true, must_change_password: stillWeak, message: 'Password berhasil diperbarui.' };
+        return {
+          success: true,
+          must_change_password: stillWeak,
+          require_relogin: true,
+          message: 'Password berhasil diperbarui. Silakan login ulang menggunakan password baru Anda.'
+        };
       }
       case 'getDashboard': {
         const u = needAuth();
@@ -19848,8 +19857,16 @@ window.CompProfile = {
         pwdForm.current_password = '';
         pwdForm.new_password = '';
         pwdForm.confirm_password = '';
-        emit('password-changed', Boolean(res && res.must_change_password));
-        $q.notify({ type: 'positive', message: (res && res.message) || 'Password berhasil diperbarui!' });
+        const requireRelogin = res ? (res.require_relogin !== false) : true;
+        emit('password-changed', {
+          must_change_password: Boolean(res && res.must_change_password),
+          require_relogin: requireRelogin,
+          username: (profileUser.value && profileUser.value.username) || (props.user && props.user.username) || '',
+          message: (res && res.message) || 'Password berhasil diperbarui!'
+        });
+        if (!requireRelogin) {
+          $q.notify({ type: 'positive', message: (res && res.message) || 'Password berhasil diperbarui!' });
+        }
       } catch (err) {
         $q.notify({ type: 'negative', message: err.message });
       } finally {
@@ -20871,6 +20888,52 @@ window.CompProfile = {
         </q-page>
       </q-page-container>
 
+      <!-- Dialog Notifikasi Hitungan Mundur Login Ulang Setelah Ganti Password -->
+      <q-dialog v-model="pwdReloginDialog" persistent>
+        <q-card style="width: 430px; max-width: 94vw; border-radius: 14px;">
+          <q-card-section class="bg-teal-8 text-white row items-center no-wrap q-gutter-sm">
+            <q-icon name="verified_user" size="30px" />
+            <div>
+              <div class="text-subtitle1 text-weight-bold">Password Berhasil Diperbarui!</div>
+              <div class="text-caption text-teal-1">Wajib login ulang demi keamanan akun Anda</div>
+            </div>
+          </q-card-section>
+          <q-card-section class="q-pt-md">
+            <div class="text-body2 text-grey-9 q-mb-sm" style="line-height: 1.6;">
+              Password baru Anda sudah tersimpan dengan aman. Untuk memverifikasi sesi baru, Anda akan dialihkan ke halaman login dalam:
+            </div>
+            <div class="text-center q-my-md">
+              <q-badge color="teal-9" class="text-h5 text-weight-bolder q-px-lg q-py-sm mono-num" style="border-radius: 10px;">
+                {{ pwdReloginCountdownSec }} detik
+              </q-badge>
+            </div>
+            <q-linear-progress
+              :value="Math.max(0, Math.min(1, pwdReloginCountdownSec / 5))"
+              color="teal-8"
+              track-color="grey-3"
+              rounded
+              size="8px"
+              class="q-mb-sm"
+            />
+            <div class="text-caption text-grey-7 text-center">
+              Silakan masuk kembali menggunakan <strong>password baru</strong> Anda.
+            </div>
+          </q-card-section>
+          <q-separator />
+          <q-card-actions align="right" class="q-pa-md">
+            <q-btn
+              unelevated
+              no-caps
+              color="teal-8"
+              icon="login"
+              label="Login Ulang Sekarang"
+              class="full-width text-weight-bold"
+              @click="completePasswordRelogin"
+            />
+          </q-card-actions>
+        </q-card>
+      </q-dialog>
+
       <!-- Dialog Peringatan Auto-Logout Inactivity (30 Detik Sebelum Keluar Otomatis) -->
       <q-dialog v-model="idleWarningDialog" persistent>
         <q-card style="width: 420px; max-width: 94vw; border-radius: 14px;">
@@ -21431,10 +21494,53 @@ window.CompProfile = {
           navigate('finance_ipl');
         }
 
-        function onPasswordChanged(stillWeak) {
-          if (currentUser.value) {
-            currentUser.value = Object.assign({}, currentUser.value, { must_change_password: Boolean(stillWeak) });
+        const pwdReloginDialog = ref(false);
+        const pwdReloginCountdownSec = ref(5);
+        const pwdReloginUsername = ref('');
+        let pwdReloginTimer = null;
+
+        function completePasswordRelogin() {
+          if (pwdReloginTimer) {
+            clearInterval(pwdReloginTimer);
+            pwdReloginTimer = null;
           }
+          pwdReloginDialog.value = false;
+          idleWarningDialog.value = false;
+          const savedUsername = pwdReloginUsername.value || (currentUser.value && currentUser.value.username) || '';
+          SiwargaAPI.setToken('');
+          writeStoredLastActivity(0);
+          currentUser.value = null;
+          if (savedUsername) {
+            loginForm.username = savedUsername;
+          }
+          loginForm.password = '';
+          $q.notify({
+            type: 'positive',
+            timeout: 5500,
+            icon: 'lock_open',
+            message: 'Password baru tersimpan! Silakan login kembali menggunakan password baru Anda.'
+          });
+        }
+
+        function onPasswordChanged(payload) {
+          const isObj = payload && typeof payload === 'object';
+          const stillWeak = isObj ? Boolean(payload.must_change_password) : Boolean(payload);
+          const requireRelogin = isObj ? (payload.require_relogin !== false) : true;
+          if (currentUser.value) {
+            currentUser.value = Object.assign({}, currentUser.value, { must_change_password: stillWeak });
+          }
+          if (!requireRelogin) return;
+          pwdReloginUsername.value = (isObj && payload.username) || (currentUser.value && currentUser.value.username) || '';
+          pwdReloginCountdownSec.value = 5;
+          pwdReloginDialog.value = true;
+          if (pwdReloginTimer) clearInterval(pwdReloginTimer);
+          pwdReloginTimer = setInterval(() => {
+            if (pwdReloginCountdownSec.value <= 1) {
+              completePasswordRelogin();
+            } else {
+              pwdReloginCountdownSec.value -= 1;
+            }
+          }, 1000);
         }
 
         function onUpdateBadges(info) {
@@ -21945,6 +22051,7 @@ window.CompProfile = {
         onUnmounted(() => {
           if (greetingTimer) clearInterval(greetingTimer);
           if (idleIntervalTimer) clearInterval(idleIntervalTimer);
+          if (pwdReloginTimer) clearInterval(pwdReloginTimer);
           ACTIVITY_EVENTS.forEach(ev => window.removeEventListener(ev, onDomActivity));
           document.removeEventListener('visibilitychange', onVisibilityOrFocus);
           window.removeEventListener('focus', onVisibilityOrFocus);
@@ -22043,7 +22150,10 @@ window.CompProfile = {
           idleWarningDialog,
           idleCountdownSec,
           idleTimeoutMinutes,
-          keepSessionAlive
+          keepSessionAlive,
+          pwdReloginDialog,
+          pwdReloginCountdownSec,
+          completePasswordRelogin
         };
       }
     });
