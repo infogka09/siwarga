@@ -1678,9 +1678,7 @@
         const safeTz = /^(WIB|WITA|WIT|UTC[+-]\d{1,2}(:\d{2})?)$/.test(rawTz) ? rawTz : 'WIB';
         found.last_login_at = validClientTime + ' ' + safeTz;
         found.login_count = (Number(found.login_count) || 0) + 1;
-        const weakList = ['gka123', 'warga123', 'admin123', 'bendahara123', 'superadmin123'];
-        const cleanHome = String(found.no_rumah || found.username || 'WARGA').replace(/[^A-Za-z0-9]/g, '').toUpperCase();
-        const patternPwd = 'Gka#' + cleanHome + '@26';
+        const weakList = ['warga123', 'admin123', 'bendahara123', 'superadmin123'];
         const newTok = 'MOCK_' + Date.now() + '_' + found.id;
         const safeUser = {
           id: found.id, username: found.username, nama: found.nama, role: found.role,
@@ -1688,7 +1686,7 @@
           role_label: getRoleMeta(found.role, db.settings).label,
           kk_id: found.kk_id, no_rumah: found.no_rumah,
           foto_url: found.foto_url || '',
-          must_change_password: weakList.indexOf(found.password) !== -1 || found.password === patternPwd
+          must_change_password: weakList.indexOf(found.password) !== -1
         };
         db.sessions[newTok] = safeUser;
         saveMockDb(db);
@@ -1920,12 +1918,14 @@
         needAuth(['admin']);
         const forceAll = Boolean(payload && payload.forceAll);
         let upgraded = 0, skippedCustom = 0;
+        const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789@#';
         db.users.forEach(function (u) {
           if (u.role !== 'warga') return;
-          const isOld = u.password === 'gka123' || u.password === 'warga123';
+          const isOld = u.password === 'warga123';
           if (!forceAll && !isOld) { skippedCustom++; return; }
-          const clean = String(u.no_rumah || u.username || 'WARGA').replace(/[^A-Za-z0-9]/g, '').toUpperCase();
-          u.password = 'Gka#' + clean + '@26';
+          let rnd = '';
+          for (let i = 0; i < 10; i++) rnd += chars.charAt(Math.floor(Math.random() * chars.length));
+          u.password = rnd;
           upgraded++;
         });
         saveMockDb(db);
@@ -1934,7 +1934,7 @@
           upgraded: upgraded,
           skippedCustom: skippedCustom,
           message: upgraded > 0
-            ? ('Berhasil meng-upgrade ' + upgraded + ' akun warga ke pola Gka#<NoRumah>@26 (' + skippedCustom + ' dilewati).')
+            ? ('Berhasil meng-upgrade ' + upgraded + ' akun warga ke password acak aman (' + skippedCustom + ' dilewati).')
             : ('Tidak ada akun warga yang masih memakai password default lama.')
         };
       }
@@ -2137,7 +2137,7 @@
         const uIdx = db.users.findIndex(function (x) { return x.id === u.id; });
         if (uIdx < 0 || db.users[uIdx].password !== cur) throw new Error('Password lama yang Anda masukkan salah.');
         db.users[uIdx].password = nw;
-        const weakList = ['gka123', 'warga123', 'admin123', 'bendahara123', 'superadmin123'];
+        const weakList = ['warga123', 'admin123', 'bendahara123', 'superadmin123'];
         const stillWeak = weakList.indexOf(nw) !== -1;
         if (token && db.sessions[token]) db.sessions[token].must_change_password = stillWeak;
         saveMockDb(db);
