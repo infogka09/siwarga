@@ -17350,6 +17350,11 @@ window.CompSettings = {
                 :loading="loadingAuditLogs"
                 :pagination="{ rowsPerPage: 10 }"
               >
+                <template #body-cell-timestamp="props">
+                  <q-td :props="props" class="mono-num text-grey-9" style="white-space: nowrap;">
+                    {{ formatAuditTime(props.row.timestamp) }}
+                  </q-td>
+                </template>
                 <template #body-cell-result="props">
                   <q-td :props="props" class="text-center">
                     <q-badge :color="props.row.result === 'success' ? 'positive' : 'negative'">{{ props.row.result }}</q-badge>
@@ -18452,13 +18457,43 @@ window.CompSettings = {
     const loadingAuditLogs = ref(false);
     const auditLogs = ref([]);
     const auditLogColumns = [
-      { name: 'timestamp', label: 'Waktu', field: 'timestamp', align: 'left', sortable: true },
+      { name: 'timestamp', label: 'Waktu (WIB)', field: 'timestamp', align: 'left', sortable: true },
       { name: 'username', label: 'Pengguna', field: 'username', align: 'left', sortable: true },
       { name: 'action', label: 'Aktivitas', field: 'action', align: 'left', sortable: true },
       { name: 'resource', label: 'Objek', field: 'resource', align: 'left' },
       { name: 'result', label: 'Hasil', field: 'result', align: 'center' },
       { name: 'detail', label: 'Keterangan', field: 'detail', align: 'left' }
     ];
+
+    const BULAN_ID_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+    function formatAuditTime(val) {
+      if (!val) return '-';
+      const s = String(val).trim();
+      // Jika mengandung zona waktu eksplisit (Z atau +00:00), konversi ke Asia/Jakarta (WIB)
+      if (/(?:Z|[+-]\d{2}:?\d{2})$/i.test(s)) {
+        const dt = new Date(s);
+        if (!isNaN(dt.getTime())) {
+          const parts = new Intl.DateTimeFormat('en-GB', {
+            timeZone: 'Asia/Jakarta',
+            year: 'numeric', month: '2-digit', day: '2-digit',
+            hour: '2-digit', minute: '2-digit', second: '2-digit',
+            hour12: false
+          }).formatToParts(dt);
+          const map = {};
+          parts.forEach(p => { map[p.type] = p.value; });
+          const mon = BULAN_ID_SHORT[Math.max(0, Number(map.month) - 1)] || map.month;
+          return map.day + ' ' + mon + ' ' + map.year + ', ' + map.hour + ':' + map.minute + ':' + map.second + ' WIB';
+        }
+      }
+      // Format lokal WIB dari backend nowIso() -> YYYY-MM-DDTHH:mm:ss
+      const m = s.match(/^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::(\d{2}))?/);
+      if (m) {
+        const mon = BULAN_ID_SHORT[Math.max(0, Number(m[2]) - 1)] || m[2];
+        const sec = m[6] ? (':' + m[6]) : '';
+        return m[3] + ' ' + mon + ' ' + m[1] + ', ' + m[4] + ':' + m[5] + sec + ' WIB';
+      }
+      return SiwargaAPI.formatDateTimeID(s) + ' WIB';
+    }
 
     async function loadAuditLogs() {
       if (!isSuperadmin.value) return;
@@ -18514,7 +18549,7 @@ window.CompSettings = {
       users, userColumns, userPagination, kkOptions, userDialog, userForm, syncingOrphans,
       loadingDbStats, trimmingRows, backingUpDb, archivingYear, dbStats, dbSheetColumns, selectedArchiveYear, archiveYearOptions, selectedYearSummary, archiveConfirmDialog, archiveConfirmInput,
       loadDbStats, runTrimEmptyRows, runBackupOnly, openArchiveConfirmDialog, confirmArchiveCloseBook,
-      lockingDrive, loadingAuditLogs, auditLogs, auditLogColumns, loadAuditLogs, runLockDriveFiles,
+      lockingDrive, loadingAuditLogs, auditLogs, auditLogColumns, formatAuditTime, loadAuditLogs, runLockDriveFiles,
       isLoginToday, formatLoginTime, formatRupiah: SiwargaAPI.formatRupiah, formatDateTimeID: SiwargaAPI.formatDateTimeID, formatRibuan: SiwargaAPI.formatRibuan, parseRibuan: SiwargaAPI.parseRibuan, syncRibuanDom: SiwargaAPI.syncRibuanDom, loadUsers,
       addBankAccount, removeBankAccount, resetMenuDefaults, saveMenuConfig,
       fillDefaultWargaPwd, confirmUpgradeWargaPasswords, canLoginAs, confirmLoginAs,
