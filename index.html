@@ -2318,7 +2318,11 @@
           return normBlokRumah2(r.no_rumah, r.blok) === noRumah && String(r.no_hp || '').replace(/[^0-9]/g, '').slice(-4) === last4;
         });
         if (!found) throw new Error('Data pendaftaran tidak ditemukan.');
-        return { id: found.id, no_rumah: normBlokRumah2(found.no_rumah, found.blok), nama_lengkap: found.nama_lengkap, status: found.status, catatan_ketua_rt: found.catatan_ketua_rt, diproses_oleh: found.diproses_oleh, diproses_at: found.diproses_at, created_at: found.created_at };
+        const words = String(found.nama_lengkap || '').trim().split(/\s+/);
+        const maskedName = words.length <= 1
+          ? (words[0].length <= 2 ? words[0].charAt(0) + '*' : words[0].slice(0, 2) + '***')
+          : words.map(function (w, i) { return i === 0 ? w : (w.charAt(0) + '***'); }).join(' ');
+        return { id: found.id, no_rumah: normBlokRumah2(found.no_rumah, found.blok), nama_lengkap: maskedName, status: found.status, catatan_ketua_rt: found.catatan_ketua_rt, diproses_oleh: found.diproses_oleh ? 'Pengurus RT' : '', diproses_at: found.diproses_at, created_at: found.created_at };
       }
       case 'listPendaftaranWarga': {
         const u = needAuth(['admin', 'bendahara']);
@@ -17341,7 +17345,7 @@ window.CompSettings = {
                   <span>Keamanan Google Drive Private &amp; Audit Log</span>
                 </div>
                 <div class="text-caption text-grey-6">
-                  Kunci seluruh file dokumen sensitif lama (KK, KTP, Bukti IPL, Kas, Surat PDF) agar tidak memiliki link publik, serta pantau log aktivitas penting.
+                  Kunci seluruh file dokumen sensitif lama (KK, KTP, Bukti IPL, Kas, Surat PDF, TTD/Stempel RT, Arsip Database) agar tidak memiliki link publik, serta pantau log aktivitas penting.
                 </div>
               </div>
               <div class="col-12 col-sm-auto row q-gutter-xs">
@@ -18194,6 +18198,10 @@ window.CompSettings = {
           bank_atas_nama: primaryBank.atas_nama,
           bank_accounts_json: JSON.stringify(cleanedBanks)
         });
+        [
+          'ttd_ketua_rt_url', 'ttd_sekretaris_rt_url', 'ttd_sekretaris2_rt_url',
+          'ttd_bendahara_rt_url', 'ttd_bendahara2_rt_url', 'stempel_rt_url'
+        ].forEach(k => delete payload[k]);
         if (logoFile.value) {
           payload.logoFilePayload = await SiwargaAPI.readFileAsPayload(logoFile.value, { preserveTransparency: true, maxDim: 800, maxBytes: 800 * 1024 });
         }
@@ -21599,8 +21607,40 @@ window.CompProfile = {
           }
         }
 
+        let hydratingSignatures = false;
+        async function hydratePrivateSignatures() {
+          if (hydratingSignatures || !SiwargaAPI.getToken()) return;
+          const mapPairs = [
+            ['ttd_ketua_rt', 'ttd_ketua_rt_url'],
+            ['ttd_sekretaris_rt', 'ttd_sekretaris_rt_url'],
+            ['ttd_sekretaris2_rt', 'ttd_sekretaris2_rt_url'],
+            ['ttd_bendahara_rt', 'ttd_bendahara_rt_url'],
+            ['ttd_bendahara2_rt', 'ttd_bendahara2_rt_url'],
+            ['stempel_rt', 'stempel_rt_url']
+          ];
+          const needsHydrate = mapPairs.some(pair => {
+            const u = String(settings[pair[1]] || '').trim();
+            return u && u.indexOf('data:') !== 0 && u.indexOf('drive.google.com') !== -1;
+          });
+          if (!needsHydrate) return;
+          hydratingSignatures = true;
+          try {
+            const res = await SiwargaAPI.call('getReportSignatureDataUrls');
+            if (res && typeof res === 'object') {
+              mapPairs.forEach(pair => {
+                if (res[pair[0]]) settings[pair[1]] = res[pair[0]];
+              });
+            }
+          } catch (e) {
+            // Abaikan bila sesi belum siap
+          } finally {
+            hydratingSignatures = false;
+          }
+        }
+
         function onSettingsUpdated(newSettings) {
           Object.assign(settings, newSettings || {});
+          hydratePrivateSignatures();
         }
 
         function onUserUpdated(updatedUser) {
@@ -21791,6 +21831,7 @@ window.CompProfile = {
             const cfg = await SiwargaAPI.call('getPublicConfig');
             if (cfg && typeof cfg === 'object') {
               Object.assign(settings, cfg);
+              hydratePrivateSignatures();
             }
           } catch (err) {
             console.error('refreshPublicConfig error:', err);
