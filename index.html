@@ -3394,6 +3394,35 @@
         if (r !== 'superadmin' && r !== 'ketua_rt') throw new Error('Akses ditolak. Audit Log hanya untuk Superadmin & Ketua RT.');
         return db.auditLogs || [];
       }
+      case 'getSecurityMonitorStatus': {
+        needAuth(['superadmin']);
+        return {
+          alert_enabled: String(db.settings.security_alert_enabled || 'true') !== 'false',
+          alert_email: db.settings.security_alert_email || 'infogka09@gmail.com',
+          github_repo: db.settings.github_monitor_repo || 'infogka09/siwarga',
+          github_branch: db.settings.github_monitor_branch || 'main',
+          last_check_at: now,
+          drive_ok: true,
+          drive_summary: 'Mode demo lokal: Spreadsheet & 6 folder sensitif 100% Private.',
+          last_commit: { short_sha: 'demo001', author: 'infogka09', message: 'Demo mode commit', commit_date: now }
+        };
+      }
+      case 'saveSecurityMonitorConfig': {
+        needAuth(['superadmin']);
+        db.settings.security_alert_enabled = (payload && payload.alert_enabled !== false) ? 'true' : 'false';
+        db.settings.security_alert_email = (payload && payload.alert_email) || 'infogka09@gmail.com';
+        db.settings.github_monitor_repo = (payload && payload.github_repo) || 'infogka09/siwarga';
+        db.settings.github_monitor_branch = (payload && payload.github_branch) || 'main';
+        saveMockDb(db);
+        return mockDispatch('getSecurityMonitorStatus', token, {});
+      }
+      case 'runSecurityCheckNow': {
+        needAuth(['superadmin']);
+        if (payload && payload.test_email) {
+          return { test_email_sent: true, to: db.settings.security_alert_email || 'infogka09@gmail.com', message: 'Mode demo lokal: simulasi email alert berhasil.' };
+        }
+        return { status: mockDispatch('getSecurityMonitorStatus', token, {}), message: 'Mode demo lokal: GitHub & Drive terverifikasi aman.' };
+      }
       default:
         throw new Error('Aksi tidak dikenali: ' + action);
     }
@@ -18197,8 +18226,82 @@ window.CompSettings = {
               </q-item>
             </q-list>
 
-            <!-- Panel Keamanan Google Drive & Audit Log (Khusus Superadmin) -->
+            <!-- Panel Pemantauan Keamanan Otomatis (Email Alert + GitHub + Google Drive) -->
             <q-separator class="q-my-lg" />
+            <div class="q-pa-md rounded-borders bg-grey-1 q-mb-md" style="border: 1px solid #cbd5e1;">
+              <div class="row items-center justify-between q-col-gutter-sm q-mb-sm">
+                <div class="col-12 col-sm">
+                  <div class="text-subtitle2 text-weight-bold text-grey-9 row items-center q-gutter-xs">
+                    <q-icon name="radar" color="deep-orange-8" size="20px" />
+                    <span>Pemantau Otomatis GitHub, Google Drive &amp; Email Alert Keamanan</span>
+                  </div>
+                  <div class="text-caption text-grey-7">
+                    Mengirim email peringatan otomatis saat ada 5x gagal login (terkunci), percobaan akses data/KK warga lain (IDOR), perubahan commit baru di GitHub, atau izin Drive sensitif yang terbuka publik.
+                  </div>
+                </div>
+                <div class="col-12 col-sm-auto row q-gutter-xs">
+                  <q-btn unelevated no-caps dense color="deep-orange-8" icon="policy" label="Cek GitHub & Drive Sekarang" class="q-px-sm" :loading="checkingSecurity" @click="runSecurityCheckNow(false)" />
+                  <q-btn outline no-caps dense color="teal-9" icon="mark_email_read" label="Tes Email Alert" class="q-px-sm" :loading="testingAlertEmail" @click="runSecurityCheckNow(true)" />
+                </div>
+              </div>
+
+              <div class="row q-col-gutter-sm items-center q-mt-xs">
+                <div class="col-12 col-sm-4">
+                  <q-input v-model="secMonForm.alert_email" outlined dense bg-color="white" label="Email Penerima Alert Keamanan" placeholder="infogka09@gmail.com" />
+                </div>
+                <div class="col-12 col-sm-3">
+                  <q-input v-model="secMonForm.github_repo" outlined dense bg-color="white" label="Repo GitHub Dipantau" placeholder="infogka09/siwarga" />
+                </div>
+                <div class="col-6 col-sm-2">
+                  <q-input v-model="secMonForm.github_branch" outlined dense bg-color="white" label="Branch" placeholder="main" />
+                </div>
+                <div class="col-6 col-sm-auto">
+                  <q-toggle v-model="secMonForm.alert_enabled" dense color="positive" label="Email Alert Aktif" class="text-caption text-weight-medium" />
+                </div>
+                <div class="col-12 col-sm-auto">
+                  <q-btn outline no-caps dense color="indigo-8" icon="save" label="Simpan" class="q-px-sm" :loading="savingSecMon" @click="saveSecurityMonitorConfig" />
+                </div>
+              </div>
+
+              <div class="row q-col-gutter-sm q-mt-sm">
+                <div class="col-12 col-md-6">
+                  <div class="q-pa-sm rounded-borders bg-white" style="border: 1px solid #e2e8f0;">
+                    <div class="row items-center justify-between q-mb-xs">
+                      <span class="text-caption text-weight-bold text-grey-8">Status Repo GitHub ({{ secMonStatus.github_repo || 'infogka09/siwarga' }})</span>
+                      <q-badge :color="secMonStatus.last_commit ? 'teal-8' : 'grey-6'">
+                        {{ secMonStatus.last_commit ? ('Commit ' + secMonStatus.last_commit.short_sha) : 'Belum Dicek' }}
+                      </q-badge>
+                    </div>
+                    <div v-if="secMonStatus.last_commit" class="text-caption text-grey-7" style="line-height: 1.45;">
+                      <div><strong>{{ secMonStatus.last_commit.author }}</strong>: {{ secMonStatus.last_commit.message }}</div>
+                      <div class="text-grey-6">Terakhir dicek: {{ secMonStatus.last_check_at ? formatAuditTime(secMonStatus.last_check_at) : '-' }}</div>
+                    </div>
+                    <div v-else class="text-caption text-grey-6">
+                      Klik <strong>Cek GitHub &amp; Drive Sekarang</strong> untuk menyimpan baseline commit pertama.
+                    </div>
+                  </div>
+                </div>
+                <div class="col-12 col-md-6">
+                  <div class="q-pa-sm rounded-borders bg-white" style="border: 1px solid #e2e8f0;">
+                    <div class="row items-center justify-between q-mb-xs">
+                      <span class="text-caption text-weight-bold text-grey-8">Audit Izin Share Spreadsheet &amp; Drive</span>
+                      <q-badge :color="secMonStatus.drive_ok ? 'positive' : 'negative'">
+                        {{ secMonStatus.drive_ok ? '100% PRIVATE' : 'PERLU PERHATIAN' }}
+                      </q-badge>
+                    </div>
+                    <div class="text-caption text-grey-7" style="line-height: 1.45;">
+                      {{ secMonStatus.drive_summary || 'Belum pernah dicek.' }}
+                    </div>
+                  </div>
+                </div>
+              </div>
+              <div class="text-caption text-grey-6 q-mt-xs">
+                <q-icon name="schedule" size="14px" class="q-mr-xs" />
+                Pemeriksaan berjalan <strong>otomatis tiap 1 jam</strong> saat aplikasi aktif. Untuk cek 24 jam nonstop (termasuk dini hari), Anda juga dapat menambahkan trigger jam-an di Editor Apps Script pada fungsi <code>runSecurityIntegrityMonitor</code>.
+              </div>
+            </div>
+
+            <!-- Panel Keamanan Google Drive & Audit Log (Khusus Superadmin) -->
             <div class="row items-center justify-between q-col-gutter-sm q-mb-sm">
               <div class="col-12 col-sm">
                 <div class="text-subtitle2 text-weight-bold text-grey-9 row items-center q-gutter-xs">
@@ -18231,7 +18334,7 @@ window.CompSettings = {
                 </template>
                 <template #body-cell-result="props">
                   <q-td :props="props" class="text-center">
-                    <q-badge :color="props.row.result === 'success' ? 'positive' : 'negative'">{{ props.row.result }}</q-badge>
+                    <q-badge :color="props.row.result === 'success' ? 'positive' : (props.row.result === 'warning' ? 'amber-9' : 'negative')">{{ props.row.result }}</q-badge>
                   </q-td>
                 </template>
               </q-table>
@@ -19062,7 +19165,8 @@ window.CompSettings = {
         [
           'ttd_ketua_rt_url', 'ttd_sekretaris_rt_url', 'ttd_sekretaris2_rt_url',
           'ttd_bendahara_rt_url', 'ttd_bendahara2_rt_url', 'stempel_rt_url',
-          'popup_info_json', 'report_extra_cards_json'
+          'popup_info_json', 'report_extra_cards_json',
+          'security_alert_enabled', 'security_alert_email', 'github_monitor_repo', 'github_monitor_branch'
         ].forEach(k => delete payload[k]);
         if (logoFile.value) {
           payload.logoFilePayload = await SiwargaAPI.readFileAsPayload(logoFile.value, { preserveTransparency: true, maxDim: 800, maxBytes: 800 * 1024 });
@@ -19349,6 +19453,82 @@ window.CompSettings = {
     const lockingDrive = ref(false);
     const loadingAuditLogs = ref(false);
     const auditLogs = ref([]);
+    const checkingSecurity = ref(false);
+    const testingAlertEmail = ref(false);
+    const savingSecMon = ref(false);
+    const secMonForm = reactive({
+      alert_enabled: true,
+      alert_email: 'infogka09@gmail.com',
+      github_repo: 'infogka09/siwarga',
+      github_branch: 'main'
+    });
+    const secMonStatus = reactive({
+      github_repo: 'infogka09/siwarga',
+      github_branch: 'main',
+      last_check_at: '',
+      drive_ok: true,
+      drive_summary: '',
+      last_commit: null
+    });
+
+    function applySecMonStatus(st) {
+      if (!st || typeof st !== 'object') return;
+      secMonForm.alert_enabled = st.alert_enabled !== false;
+      secMonForm.alert_email = st.alert_email || 'infogka09@gmail.com';
+      secMonForm.github_repo = st.github_repo || 'infogka09/siwarga';
+      secMonForm.github_branch = st.github_branch || 'main';
+      secMonStatus.github_repo = secMonForm.github_repo;
+      secMonStatus.github_branch = secMonForm.github_branch;
+      secMonStatus.last_check_at = st.last_check_at || '';
+      secMonStatus.drive_ok = st.drive_ok !== false;
+      secMonStatus.drive_summary = st.drive_summary || '';
+      secMonStatus.last_commit = st.last_commit || null;
+    }
+
+    async function loadSecurityMonitorStatus() {
+      if (!isSuperadmin.value) return;
+      try {
+        const st = await SiwargaAPI.call('getSecurityMonitorStatus');
+        applySecMonStatus(st);
+      } catch (e) {}
+    }
+
+    async function saveSecurityMonitorConfig() {
+      if (!isSuperadmin.value) return;
+      savingSecMon.value = true;
+      try {
+        const st = await SiwargaAPI.call('saveSecurityMonitorConfig', Object.assign({}, secMonForm));
+        applySecMonStatus(st);
+        $q.notify({ type: 'positive', message: 'Pengaturan pemantau keamanan & email alert berhasil disimpan.' });
+        loadAuditLogs();
+      } catch (err) {
+        $q.notify({ type: 'negative', message: err.message });
+      } finally {
+        savingSecMon.value = false;
+      }
+    }
+
+    async function runSecurityCheckNow(isTestEmail) {
+      if (!isSuperadmin.value) return;
+      if (isTestEmail) testingAlertEmail.value = true;
+      else checkingSecurity.value = true;
+      try {
+        const res = await SiwargaAPI.call('runSecurityCheckNow', { test_email: Boolean(isTestEmail) });
+        if (res && res.status) applySecMonStatus(res.status);
+        const warn = res && res.report && (res.report.github && res.report.github.changed || (res.report.drive && !res.report.drive.ok));
+        $q.notify({
+          type: warn ? 'warning' : 'positive',
+          timeout: 7000,
+          message: (res && res.message) || 'Pemeriksaan keamanan selesai.'
+        });
+        if (!isTestEmail) loadAuditLogs();
+      } catch (err) {
+        $q.notify({ type: 'negative', message: err.message });
+      } finally {
+        testingAlertEmail.value = false;
+        checkingSecurity.value = false;
+      }
+    }
     const auditLogColumns = [
       { name: 'timestamp', label: 'Waktu (WIB)', field: 'timestamp', align: 'left', sortable: true },
       { name: 'username', label: 'Pengguna', field: 'username', align: 'left', sortable: true },
@@ -19422,8 +19602,9 @@ window.CompSettings = {
     }
 
     watch(tab, (val) => {
-      if (val === 'archive' && isSuperadmin.value && !dbStats.sheets.length) {
-        loadDbStats();
+      if (val === 'archive' && isSuperadmin.value) {
+        if (!dbStats.sheets.length) loadDbStats();
+        loadSecurityMonitorStatus();
       }
     });
 
@@ -19443,6 +19624,7 @@ window.CompSettings = {
       loadingDbStats, trimmingRows, backingUpDb, archivingYear, dbStats, dbSheetColumns, selectedArchiveYear, archiveYearOptions, selectedYearSummary, archiveConfirmDialog, archiveConfirmInput,
       loadDbStats, runTrimEmptyRows, runBackupOnly, openArchiveConfirmDialog, confirmArchiveCloseBook,
       lockingDrive, loadingAuditLogs, auditLogs, auditLogColumns, formatAuditTime, loadAuditLogs, runLockDriveFiles,
+      checkingSecurity, testingAlertEmail, savingSecMon, secMonForm, secMonStatus, loadSecurityMonitorStatus, saveSecurityMonitorConfig, runSecurityCheckNow,
       isLoginToday, formatLoginTime, formatRupiah: SiwargaAPI.formatRupiah, formatDateTimeID: SiwargaAPI.formatDateTimeID, formatRibuan: SiwargaAPI.formatRibuan, parseRibuan: SiwargaAPI.parseRibuan, syncRibuanDom: SiwargaAPI.syncRibuanDom, loadUsers,
       addBankAccount, removeBankAccount, resetMenuDefaults, saveMenuConfig,
       fillDefaultWargaPwd, confirmUpgradeWargaPasswords, canLoginAs, confirmLoginAs,
