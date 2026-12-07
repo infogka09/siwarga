@@ -2665,6 +2665,68 @@
         saveMockDb(db);
         return { success: true, member: st.members[idx], structure: st, can_edit: roleCode === 'superadmin' || roleCode === 'ketua_rt', can_update_photo: true };
       }
+      case 'getPopupInfo': {
+        const u = needAuth();
+        const rCode = String((u && u.role) || '').toLowerCase();
+        const rLbl = String((u && u.role_label) || '').toLowerCase();
+        const canEdit = rCode === 'superadmin' || rCode === 'ketua_rt' || rLbl === 'ketua rt';
+        let popup = {
+          enabled: false, title: 'Informasi dari Ketua ' + (db.settings.nama_rt || 'RT 009'),
+          badge: 'Informasi Ketua RT', theme: 'teal', content: '', image_url: '', image_id: '',
+          link_menu: '', link_label: '', display_mode: 'every_login', start_date: '', end_date: '',
+          version_id: '', updated_at: '', updated_by: ''
+        };
+        try {
+          if (db.settings.popup_info_json) {
+            popup = Object.assign({}, popup, JSON.parse(db.settings.popup_info_json));
+          }
+        } catch (e) {}
+        return { popup: popup, can_edit: canEdit };
+      }
+      case 'savePopupInfo': {
+        const u = needAuth();
+        const rCode = String((u && u.role) || '').toLowerCase();
+        const rLbl = String((u && u.role_label) || '').toLowerCase();
+        if (rCode !== 'superadmin' && rCode !== 'ketua_rt' && rLbl !== 'ketua rt') {
+          throw new Error('Akses ditolak. Pengaturan Pop-Up Informasi Ketua RT hanya dapat diubah oleh Superadmin dan Ketua RT.');
+        }
+        const prev = (function () {
+          try { return db.settings.popup_info_json ? JSON.parse(db.settings.popup_info_json) : {}; } catch (e) { return {}; }
+        })();
+        let imgUrl = prev.image_url || '';
+        if (payload && payload.remove_image) imgUrl = '';
+        if (payload && payload.imageFilePayload && payload.imageFilePayload.base64Data) {
+          imgUrl = payload.imageFilePayload.base64Data;
+        }
+        const updatedPopup = {
+          enabled: Boolean(payload && payload.enabled),
+          title: String((payload && payload.title) || '').trim() || 'Informasi Ketua RT',
+          badge: String((payload && payload.badge) || 'Informasi Ketua RT').trim(),
+          theme: String((payload && payload.theme) || 'teal').trim(),
+          content: String((payload && payload.content) || '').trim(),
+          image_url: imgUrl,
+          image_id: '',
+          link_menu: String((payload && payload.link_menu) || '').trim(),
+          link_label: String((payload && payload.link_label) || '').trim(),
+          display_mode: String((payload && payload.display_mode) || 'every_login').trim(),
+          start_date: String((payload && payload.start_date) || '').trim(),
+          end_date: String((payload && payload.end_date) || '').trim(),
+          version_id: 'POP-' + Date.now(),
+          updated_at: now,
+          updated_by: u.nama || u.username || 'Ketua RT'
+        };
+        db.settings.popup_info_json = JSON.stringify(updatedPopup);
+        saveMockDb(db);
+        return {
+          success: true,
+          popup: updatedPopup,
+          popup_info_json: db.settings.popup_info_json,
+          can_edit: true,
+          message: updatedPopup.enabled
+            ? 'Pop-Up Informasi Ketua RT berhasil disimpan & DIAKTIFKAN.'
+            : 'Pop-Up Informasi Ketua RT berhasil disimpan (status: Nonaktif).'
+        };
+      }
       case 'deletePengumuman':
         needAuth(['admin']);
         db.pengumuman = db.pengumuman.filter(function (p) { return p.id !== payload.id; });
@@ -7036,7 +7098,8 @@ window.CompSurat = {
 
   <script>
 window.CompInfo = {
-  props: ['user', 'settings'],
+  props: ['user', 'settings', 'openPopupEditor'],
+  emits: ['settings-updated', 'preview-popup', 'clear-open-popup-editor'],
   template: `
     <div>
       <div class="row items-center justify-between q-mb-md q-col-gutter-sm no-print">
@@ -7044,11 +7107,24 @@ window.CompInfo = {
           <div class="text-subtitle1 text-sm-h6 text-weight-bold text-grey-9">Informasi &amp; Pengumuman RT</div>
           <div class="text-caption text-grey-6">Pengumuman warga, dokumentasi kegiatan, arsip berita lama, dan bagan struktur organisasi RT</div>
         </div>
-        <div v-if="canManage && activeTab !== 'struktur'" class="col-12 col-sm-auto">
-          <q-btn unelevated no-caps color="teal-8" icon="campaign" label="Buat Pengumuman" :class="$q.screen.lt.sm ? 'full-width' : ''" @click="openForm()" />
-        </div>
-        <div v-else-if="canEditOrg && activeTab === 'struktur'" class="col-12 col-sm-auto">
-          <q-btn unelevated no-caps color="teal-8" icon="person_add" label="Tambah Pengurus" :class="$q.screen.lt.sm ? 'full-width' : ''" @click="openOrgMemberDialog()" />
+        <div class="col-12 col-sm-auto row items-center q-gutter-xs">
+          <q-btn
+            v-if="canEditOrg"
+            :outline="!popupSummary.enabled"
+            :unelevated="popupSummary.enabled"
+            no-caps
+            :color="popupSummary.enabled ? 'amber-9' : 'teal-9'"
+            icon="notifications_active"
+            :class="$q.screen.lt.sm ? 'full-width' : ''"
+            @click="openPopupEditorDialog"
+          >
+            <span>Pop-Up Ketua RT</span>
+            <q-badge :color="popupSummary.enabled ? 'positive' : 'grey-6'" class="q-ml-xs text-weight-bold">
+              {{ popupSummary.enabled ? 'AKTIF' : 'OFF' }}
+            </q-badge>
+          </q-btn>
+          <q-btn v-if="canManage && activeTab !== 'struktur'" unelevated no-caps color="teal-8" icon="campaign" label="Buat Pengumuman" :class="$q.screen.lt.sm ? 'full-width' : ''" @click="openForm()" />
+          <q-btn v-else-if="canEditOrg && activeTab === 'struktur'" unelevated no-caps color="teal-8" icon="person_add" label="Tambah Pengurus" :class="$q.screen.lt.sm ? 'full-width' : ''" @click="openOrgMemberDialog()" />
         </div>
       </div>
 
@@ -7940,9 +8016,171 @@ window.CompInfo = {
           </q-card-section>
         </q-card>
       </q-dialog>
+
+      <!-- Dialog Editor Pop-Up Informasi Ketua RT (Khusus Superadmin & Ketua RT) -->
+      <q-dialog v-model="popupEditorDialog" persistent>
+        <q-card style="width: 660px; max-width: 96vw; border-radius: 14px;">
+          <q-card-section class="bg-teal-9 text-white row items-center justify-between no-wrap">
+            <div class="row items-center q-gutter-sm">
+              <q-icon name="notifications_active" size="26px" />
+              <div>
+                <div class="text-subtitle1 text-weight-bold">Pop-Up Informasi Ketua RT</div>
+                <div class="text-caption text-teal-1">Muncul otomatis saat warga &amp; pengurus berhasil login (Khusus Superadmin &amp; Ketua RT)</div>
+              </div>
+            </div>
+            <q-btn flat round dense icon="close" v-close-popup />
+          </q-card-section>
+
+          <q-card-section class="scroll" style="max-height: 76vh;">
+            <div v-if="popupLoading" class="text-center q-pa-lg">
+              <q-spinner color="teal-8" size="34px" />
+              <div class="text-caption text-grey-6 q-mt-xs">Memuat pengaturan pop-up...</div>
+            </div>
+
+            <q-form v-else @submit.prevent="submitPopupInfo" class="q-gutter-sm">
+              <div class="q-pa-sm rounded-borders row items-center justify-between" :class="popupForm.enabled ? 'bg-green-1' : 'bg-grey-2'" :style="popupForm.enabled ? 'border: 1px solid #86efac;' : 'border: 1px solid #e2e8f0;'">
+                <div>
+                  <div class="text-body2 text-weight-bold" :class="popupForm.enabled ? 'text-green-10' : 'text-grey-8'">
+                    {{ popupForm.enabled ? 'Pop-Up Informasi AKTIF' : 'Pop-Up Informasi NONAKTIF' }}
+                  </div>
+                  <div class="text-caption text-grey-7">
+                    {{ popupForm.enabled ? 'Akan tampil otomatis ke semua warga & pengurus setelah login.' : 'Aktifkan saklar di samping agar pop-up tampil setelah warga/pengurus login.' }}
+                  </div>
+                </div>
+                <q-toggle v-model="popupForm.enabled" color="positive" keep-color size="md" />
+              </div>
+
+              <q-input
+                v-model="popupForm.title"
+                outlined dense
+                label="Judul Informasi Pop-Up *"
+                placeholder="Contoh: Informasi Penting Kerja Bakti & Iuran IPL Bulan Ini"
+                maxlength="140"
+                counter
+                :rules="[v => !popupForm.enabled || !!String(v || '').trim() || 'Judul wajib diisi saat pop-up aktif']"
+              />
+
+              <div class="row q-col-gutter-sm">
+                <div class="col-12 col-sm-6">
+                  <q-input
+                    v-model="popupForm.badge"
+                    outlined dense
+                    label="Label / Kategori Singkat"
+                    placeholder="Contoh: Informasi Ketua RT"
+                    maxlength="40"
+                  />
+                </div>
+                <div class="col-12 col-sm-6">
+                  <q-select
+                    v-model="popupForm.theme"
+                    :options="popupThemeOptions"
+                    emit-value map-options
+                    outlined dense
+                    label="Warna Tema Header Pop-Up"
+                  />
+                </div>
+              </div>
+
+              <q-input
+                v-model="popupForm.content"
+                type="textarea"
+                rows="5"
+                autogrow
+                outlined dense
+                label="Isi Pesan / Informasi dari Ketua RT *"
+                placeholder="Tulis informasi penting, himbauan, jadwal, atau pengumuman apa saja untuk warga & pengurus..."
+                maxlength="4000"
+                counter
+                :rules="[v => !popupForm.enabled || !!String(v || '').trim() || 'Isi informasi wajib diisi saat pop-up aktif']"
+              />
+
+              <!-- Lampiran Foto / Poster Opsional -->
+              <div class="q-pa-sm rounded-borders bg-grey-1" style="border: 1px dashed #cbd5e1;">
+                <div class="row items-center justify-between q-mb-xs">
+                  <div class="text-caption text-weight-bold text-teal-9">Lampiran Gambar / Poster (Opsional)</div>
+                  <q-btn
+                    v-if="popupImagePreview || popupForm.image_url"
+                    flat dense no-caps size="sm" color="negative" icon="delete" label="Hapus Gambar"
+                    @click="clearPopupImage"
+                  />
+                </div>
+                <q-file
+                  v-model="popupImageFile"
+                  outlined dense clearable
+                  bg-color="white"
+                  accept="image/*"
+                  label="Pilih gambar poster / foto (JPG, PNG, WEBP — otomatis dikompres)"
+                  @update:model-value="onPickPopupImage"
+                >
+                  <template #prepend><q-icon name="add_photo_alternate" color="teal-8" /></template>
+                </q-file>
+                <div v-if="popupImagePreview || popupForm.image_url" class="q-mt-sm text-center">
+                  <img
+                    :src="popupImagePreview || popupForm.image_url"
+                    alt="Preview gambar pop-up"
+                    style="max-width: 100%; max-height: 200px; object-fit: contain; border-radius: 8px; border: 1px solid #cbd5e1; background: #fff;"
+                  />
+                </div>
+              </div>
+
+              <q-select
+                v-model="popupForm.display_mode"
+                :options="popupDisplayModeOptions"
+                emit-value map-options
+                outlined dense
+                label="Aturan Muncul Setelah Login"
+              />
+
+              <div class="row q-col-gutter-sm">
+                <div class="col-12 col-sm-6">
+                  <q-input v-model="popupForm.start_date" type="date" outlined dense label="Mulai Berlaku (Opsional)" hint="Kosongkan agar langsung berlaku" />
+                </div>
+                <div class="col-12 col-sm-6">
+                  <q-input v-model="popupForm.end_date" type="date" outlined dense label="Berakhir Tanggal (Opsional)" hint="Kosongkan jika berlaku terus sampai dimatikan" />
+                </div>
+              </div>
+
+              <div class="row q-col-gutter-sm">
+                <div class="col-12 col-sm-6">
+                  <q-select
+                    v-model="popupForm.link_menu"
+                    :options="popupLinkMenuOptions"
+                    emit-value map-options
+                    outlined dense
+                    label="Tombol Pintasan ke Menu (Opsional)"
+                  />
+                </div>
+                <div class="col-12 col-sm-6">
+                  <q-input
+                    v-model="popupForm.link_label"
+                    outlined dense
+                    :disable="!popupForm.link_menu"
+                    label="Teks Tombol Pintasan"
+                    placeholder="Contoh: Buka Menu Terkait"
+                    maxlength="50"
+                  />
+                </div>
+              </div>
+
+              <div v-if="popupForm.updated_at" class="text-caption text-grey-6 q-pt-xs">
+                Terakhir diperbarui oleh <strong>{{ popupForm.updated_by || 'Ketua RT' }}</strong> · {{ formatDateID(popupForm.updated_at) }}
+              </div>
+
+              <q-separator class="q-my-sm" />
+              <div class="row items-center justify-between q-gutter-xs">
+                <q-btn outline no-caps color="indigo-8" icon="visibility" label="Pratinjau Pop-Up" @click="triggerPreviewPopup" />
+                <div class="row q-gutter-xs">
+                  <q-btn flat no-caps color="grey-8" label="Batal" v-close-popup />
+                  <q-btn type="submit" unelevated no-caps color="teal-8" icon="save" label="Simpan Pop-Up" :loading="popupSaving" />
+                </div>
+              </div>
+            </q-form>
+          </q-card-section>
+        </q-card>
+      </q-dialog>
     </div>
   `,
-  setup(props) {
+  setup(props, { emit }) {
     const { ref, reactive, computed, watch, onMounted } = Vue;
     const $q = Quasar.useQuasar();
     const isAdmin = computed(() => SiwargaAPI.isAdminRole(props.user));
@@ -8932,10 +9170,193 @@ window.CompInfo = {
       });
     }
 
-    onMounted(loadData);
+    // State Pop-Up Informasi Ketua RT (Khusus Superadmin & Ketua RT)
+    const popupEditorDialog = ref(false);
+    const popupLoading = ref(false);
+    const popupSaving = ref(false);
+    const popupImageFile = ref(null);
+    const popupImagePreview = ref('');
+    const popupRemoveImage = ref(false);
+    const popupForm = reactive({
+      enabled: false,
+      title: '',
+      badge: 'Informasi Ketua RT',
+      theme: 'teal',
+      content: '',
+      image_url: '',
+      image_id: '',
+      link_menu: '',
+      link_label: '',
+      display_mode: 'every_login',
+      start_date: '',
+      end_date: '',
+      version_id: '',
+      updated_at: '',
+      updated_by: ''
+    });
+
+    const popupThemeOptions = [
+      { value: 'teal', label: 'Hijau Tosca (Resmi RT)' },
+      { value: 'amber', label: 'Kuning Emas (Himbauan)' },
+      { value: 'red', label: 'Merah (Penting / Darurat)' },
+      { value: 'indigo', label: 'Biru Indigo (Agenda & Program)' }
+    ];
+
+    const popupDisplayModeOptions = [
+      { value: 'every_login', label: 'Setiap kali berhasil login (1x per sesi login)' },
+      { value: 'once_per_day', label: 'Maksimal 1 kali sehari per akun' },
+      { value: 'once_per_update', label: 'Sekali per pembaruan (warga bisa centang Jangan tampilkan lagi)' }
+    ];
+
+    const popupLinkMenuOptions = [
+      { value: '', label: 'Tidak ada tombol pintasan' },
+      { value: 'info', label: 'Berita & Pengumuman RT' },
+      { value: 'kegiatan', label: 'Agenda Kegiatan & Pengaduan' },
+      { value: 'finance_ipl', label: 'Tagihan & Bayar IPL' },
+      { value: 'finance_kas', label: 'Buku Arus Kas RT' },
+      { value: 'finance_report', label: 'Laporan Keuangan RT' },
+      { value: 'surat', label: 'Layanan Surat Pengantar' },
+      { value: 'profile', label: 'Profil, KK/KTP & Password' },
+      { value: 'warga', label: 'Data Warga & Keluarga' }
+    ];
+
+    const popupSummary = computed(() => {
+      try {
+        const raw = props.settings && props.settings.popup_info_json;
+        if (raw && String(raw).trim()) {
+          const parsed = JSON.parse(String(raw));
+          if (parsed && typeof parsed === 'object') return parsed;
+        }
+      } catch (e) {}
+      return { enabled: false };
+    });
+
+    function fillPopupForm(p) {
+      const cfg = p || {};
+      popupForm.enabled = Boolean(cfg.enabled);
+      popupForm.title = String(cfg.title || '');
+      popupForm.badge = String(cfg.badge || 'Informasi Ketua RT');
+      popupForm.theme = String(cfg.theme || 'teal');
+      popupForm.content = String(cfg.content || '');
+      popupForm.image_url = String(cfg.image_url || '');
+      popupForm.image_id = String(cfg.image_id || '');
+      popupForm.link_menu = String(cfg.link_menu || '');
+      popupForm.link_label = String(cfg.link_label || '');
+      popupForm.display_mode = String(cfg.display_mode || 'every_login');
+      popupForm.start_date = String(cfg.start_date || '');
+      popupForm.end_date = String(cfg.end_date || '');
+      popupForm.version_id = String(cfg.version_id || '');
+      popupForm.updated_at = String(cfg.updated_at || '');
+      popupForm.updated_by = String(cfg.updated_by || '');
+      popupImageFile.value = null;
+      popupImagePreview.value = '';
+      popupRemoveImage.value = false;
+    }
+
+    async function openPopupEditorDialog() {
+      if (!canEditOrg.value) return;
+      fillPopupForm(popupSummary.value);
+      popupEditorDialog.value = true;
+      popupLoading.value = true;
+      try {
+        const res = await SiwargaAPI.call('getPopupInfo');
+        if (res && res.popup) {
+          fillPopupForm(res.popup);
+        }
+      } catch (err) {
+        $q.notify({ type: 'negative', message: err.message });
+      } finally {
+        popupLoading.value = false;
+      }
+    }
+
+    function onPickPopupImage(file) {
+      popupRemoveImage.value = false;
+      if (!file) {
+        popupImagePreview.value = '';
+        return;
+      }
+      const reader = new FileReader();
+      reader.onload = () => {
+        popupImagePreview.value = String(reader.result || '');
+      };
+      reader.readAsDataURL(file);
+    }
+
+    function clearPopupImage() {
+      popupImageFile.value = null;
+      popupImagePreview.value = '';
+      popupForm.image_url = '';
+      popupForm.image_id = '';
+      popupRemoveImage.value = true;
+    }
+
+    function triggerPreviewPopup() {
+      const draft = Object.assign({}, popupForm, {
+        enabled: true,
+        image_url: popupImagePreview.value || popupForm.image_url || '',
+        updated_at: popupForm.updated_at || new Date().toISOString().substring(0, 19),
+        updated_by: popupForm.updated_by || (props.user && props.user.nama) || 'Ketua RT'
+      });
+      emit('preview-popup', draft);
+    }
+
+    async function submitPopupInfo() {
+      if (!canEditOrg.value) return;
+      popupSaving.value = true;
+      try {
+        const payload = {
+          enabled: Boolean(popupForm.enabled),
+          title: String(popupForm.title || '').trim(),
+          badge: String(popupForm.badge || 'Informasi Ketua RT').trim(),
+          theme: popupForm.theme || 'teal',
+          content: String(popupForm.content || '').trim(),
+          link_menu: popupForm.link_menu || '',
+          link_label: String(popupForm.link_label || '').trim(),
+          display_mode: popupForm.display_mode || 'every_login',
+          start_date: popupForm.start_date || '',
+          end_date: popupForm.end_date || '',
+          remove_image: Boolean(popupRemoveImage.value)
+        };
+        if (popupImageFile.value) {
+          payload.imageFilePayload = await SiwargaAPI.readFileAsPayload(popupImageFile.value, { maxDim: 1400, maxBytes: 950 * 1024 });
+        }
+        const res = await SiwargaAPI.call('savePopupInfo', payload);
+        if (res && res.popup) {
+          fillPopupForm(res.popup);
+        }
+        if (res && res.popup_info_json) {
+          emit('settings-updated', { popup_info_json: res.popup_info_json });
+        }
+        popupEditorDialog.value = false;
+        $q.notify({ type: 'positive', timeout: 4500, message: (res && res.message) || 'Pop-Up Informasi Ketua RT berhasil disimpan!' });
+      } catch (err) {
+        $q.notify({ type: 'negative', message: err.message });
+      } finally {
+        popupSaving.value = false;
+      }
+    }
+
+    watch(() => props.openPopupEditor, (val) => {
+      if (val && canEditOrg.value) {
+        openPopupEditorDialog();
+        emit('clear-open-popup-editor');
+      }
+    });
+
+    onMounted(() => {
+      loadData();
+      if (props.openPopupEditor && canEditOrg.value) {
+        openPopupEditorDialog();
+        emit('clear-open-popup-editor');
+      }
+    });
 
     return {
       isAdmin, canManage, canEditOrg, canUpdateOrgPhoto, loading, saving, activeTab, search, filterKategori,
+      popupEditorDialog, popupLoading, popupSaving, popupImageFile, popupImagePreview, popupForm,
+      popupThemeOptions, popupDisplayModeOptions, popupLinkMenuOptions, popupSummary,
+      openPopupEditorDialog, onPickPopupImage, clearPopupImage, triggerPreviewPopup, submitPopupInfo,
       activeNewsList, archivedNewsList, unreadNewCount, filteredList,
       dialog, readDialog, readItem, form, uploadFile,
       infoCameraRef, infoMultiRef, uploadingGaleri, uploadGaleriProgressText, removingPhotoId,
@@ -18200,7 +18621,8 @@ window.CompSettings = {
         });
         [
           'ttd_ketua_rt_url', 'ttd_sekretaris_rt_url', 'ttd_sekretaris2_rt_url',
-          'ttd_bendahara_rt_url', 'ttd_bendahara2_rt_url', 'stempel_rt_url'
+          'ttd_bendahara_rt_url', 'ttd_bendahara2_rt_url', 'stempel_rt_url',
+          'popup_info_json'
         ].forEach(k => delete payload[k]);
         if (logoFile.value) {
           payload.logoFilePayload = await SiwargaAPI.readFileAsPayload(logoFile.value, { preserveTransparency: true, maxDim: 800, maxBytes: 800 * 1024 });
@@ -20861,6 +21283,10 @@ window.CompProfile = {
               v-else-if="activePage === 'info'"
               :user="currentUser"
               :settings="settings"
+              :open-popup-editor="openInfoPopupEditor"
+              @settings-updated="onSettingsUpdated"
+              @preview-popup="openKetuaPopupPreview"
+              @clear-open-popup-editor="openInfoPopupEditor = false"
             />
             <comp-kegiatan
               v-else-if="activePage === 'kegiatan'"
@@ -20911,6 +21337,100 @@ window.CompProfile = {
           </div>
         </q-page>
       </q-page-container>
+
+      <!-- Dialog Pop-Up Informasi Ketua RT (Muncul Otomatis Setelah Login) -->
+      <q-dialog v-model="ketuaPopupDialog" @hide="onCloseKetuaPopup">
+        <q-card style="width: 520px; max-width: 95vw; border-radius: 16px; overflow: hidden;">
+          <q-card-section :class="ketuaPopupHeaderClass" class="q-py-md">
+            <div class="row items-start justify-between no-wrap q-gutter-sm">
+              <div class="row items-start no-wrap q-gutter-sm">
+                <q-avatar size="40px" color="white" :text-color="ketuaPopupAccentColor" class="shadow-1" style="flex-shrink: 0;">
+                  <q-icon :name="ketuaPopupIcon" size="22px" />
+                </q-avatar>
+                <div>
+                  <div class="row items-center q-gutter-xs q-mb-xs">
+                    <q-badge color="white" :text-color="ketuaPopupAccentColor" class="text-weight-bold">
+                      {{ ketuaPopupData.badge || 'Informasi Ketua RT' }}
+                    </q-badge>
+                    <q-badge v-if="ketuaPopupPreviewMode" color="dark" text-color="white" class="text-weight-bold">
+                      PRATINJAU
+                    </q-badge>
+                  </div>
+                  <div class="text-subtitle1 text-weight-bolder" style="line-height: 1.3;">
+                    {{ ketuaPopupData.title || 'Informasi dari Ketua RT' }}
+                  </div>
+                </div>
+              </div>
+              <q-btn flat round dense icon="close" color="white" @click="closeKetuaPopup" />
+            </div>
+          </q-card-section>
+
+          <q-card-section class="scroll q-pt-md q-pb-sm" style="max-height: 68vh;">
+            <div v-if="ketuaPopupData.image_url" class="q-mb-md text-center">
+              <img
+                :src="ketuaPopupData.image_url"
+                alt="Lampiran Informasi Ketua RT"
+                style="max-width: 100%; max-height: 290px; object-fit: contain; border-radius: 10px; border: 1px solid #e2e8f0; background: #f8fafc;"
+              />
+            </div>
+
+            <div class="text-body2 text-grey-9" style="white-space: pre-line; line-height: 1.68; font-size: 14.5px;">
+              {{ ketuaPopupData.content }}
+            </div>
+
+            <div class="q-mt-md q-pt-sm row items-center justify-between text-caption text-grey-6" style="border-top: 1px dashed #cbd5e1;">
+              <div>
+                <q-icon name="person" size="14px" class="q-mr-xs" />
+                <span>Disampaikan oleh <strong>{{ ketuaPopupData.updated_by || settings.ketua_rt || 'Ketua RT' }}</strong></span>
+              </div>
+              <div v-if="ketuaPopupData.updated_at">
+                {{ formatPopupDateID(ketuaPopupData.updated_at) }}
+              </div>
+            </div>
+
+            <div v-if="ketuaPopupData.display_mode === 'once_per_update' && !ketuaPopupPreviewMode" class="q-mt-sm">
+              <q-checkbox
+                v-model="ketuaPopupDontShowAgain"
+                dense
+                size="sm"
+                color="teal-8"
+                label="Jangan tampilkan lagi untuk informasi ini"
+                class="text-caption text-grey-7"
+              />
+            </div>
+          </q-card-section>
+
+          <q-separator />
+          <q-card-actions class="q-pa-md row items-center justify-between q-gutter-xs">
+            <div>
+              <q-btn
+                v-if="canEditKetuaPopup && !ketuaPopupPreviewMode"
+                flat dense no-caps size="sm"
+                color="teal-9" icon="edit" label="Edit Pop-Up"
+                @click="editKetuaPopupFromModal"
+              />
+            </div>
+            <div class="row items-center q-gutter-xs">
+              <q-btn
+                v-if="ketuaPopupData.link_menu && !ketuaPopupPreviewMode && (ketuaPopupData.link_menu === 'dashboard' || ketuaPopupData.link_menu === 'profile' || isMenuVisible(ketuaPopupData.link_menu))"
+                outline no-caps
+                :color="ketuaPopupAccentColor"
+                icon="open_in_new"
+                :label="ketuaPopupData.link_label || 'Buka Menu Terkait'"
+                @click="goKetuaPopupLink"
+              />
+              <q-btn
+                unelevated no-caps
+                :color="ketuaPopupAccentColor"
+                icon="check"
+                label="Mengerti & Tutup"
+                class="q-px-md text-weight-bold"
+                @click="closeKetuaPopup"
+              />
+            </div>
+          </q-card-actions>
+        </q-card>
+      </q-dialog>
 
       <!-- Dialog Notifikasi Hitungan Mundur Login Ulang Setelah Ganti Password -->
       <q-dialog v-model="pwdReloginDialog" persistent>
@@ -21407,6 +21927,7 @@ window.CompProfile = {
           menu_config_json: '',
           custom_roles_json: '',
           payroll_staff_json: '[]',
+          popup_info_json: '',
           push_notif_enabled: 'false',
           onesignal_app_id: '',
           kontak_darurat: '',
@@ -21415,6 +21936,147 @@ window.CompProfile = {
         });
 
         const isSuperadmin = computed(() => currentUser.value && currentUser.value.role === 'superadmin');
+
+        const canEditKetuaPopup = computed(() => {
+          const u = currentUser.value;
+          if (!u) return false;
+          const r = String(u.role || '').trim().toLowerCase();
+          const lbl = String(u.role_label || '').trim().toLowerCase();
+          return r === 'superadmin' || r === 'ketua_rt' || lbl === 'ketua rt';
+        });
+
+        const openInfoPopupEditor = ref(false);
+        const ketuaPopupDialog = ref(false);
+        const ketuaPopupPreviewMode = ref(false);
+        const ketuaPopupDontShowAgain = ref(false);
+        const ketuaPopupData = ref({});
+
+        const ketuaPopupHeaderClass = computed(() => {
+          const t = String((ketuaPopupData.value && ketuaPopupData.value.theme) || 'teal');
+          if (t === 'amber') return 'bg-amber-9 text-white';
+          if (t === 'red') return 'bg-red-8 text-white';
+          if (t === 'indigo') return 'bg-indigo-8 text-white';
+          return 'bg-teal-8 text-white';
+        });
+
+        const ketuaPopupAccentColor = computed(() => {
+          const t = String((ketuaPopupData.value && ketuaPopupData.value.theme) || 'teal');
+          if (t === 'amber') return 'amber-9';
+          if (t === 'red') return 'red-8';
+          if (t === 'indigo') return 'indigo-8';
+          return 'teal-8';
+        });
+
+        const ketuaPopupIcon = computed(() => {
+          const t = String((ketuaPopupData.value && ketuaPopupData.value.theme) || 'teal');
+          if (t === 'amber') return 'info';
+          if (t === 'red') return 'priority_high';
+          if (t === 'indigo') return 'event_note';
+          return 'campaign';
+        });
+
+        function formatPopupDateID(isoVal) {
+          if (!isoVal) return '';
+          const s = String(isoVal).trim();
+          const m = s.match(/^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2}))?/);
+          if (!m) return SiwargaAPI.formatDateID(s);
+          const months = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+          const mon = months[Math.max(0, Number(m[2]) - 1)] || m[2];
+          return m[3] + ' ' + mon + ' ' + m[1] + (m[4] ? (', ' + m[4] + ':' + m[5] + ' WIB') : '');
+        }
+
+        function getTodayYmdLocal() {
+          const d = new Date();
+          const p = n => (n < 10 ? '0' + n : String(n));
+          return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate());
+        }
+
+        function parseActiveKetuaPopup() {
+          try {
+            const raw = settings.popup_info_json;
+            if (!raw || !String(raw).trim()) return null;
+            const parsed = JSON.parse(String(raw));
+            if (!parsed || !parsed.enabled) return null;
+            if (!String(parsed.title || '').trim() && !String(parsed.content || '').trim()) return null;
+            const today = getTodayYmdLocal();
+            if (parsed.start_date && /^\d{4}-\d{2}-\d{2}$/.test(parsed.start_date) && today < parsed.start_date) return null;
+            if (parsed.end_date && /^\d{4}-\d{2}-\d{2}$/.test(parsed.end_date) && today > parsed.end_date) return null;
+            return parsed;
+          } catch (e) {
+            return null;
+          }
+        }
+
+        function maybeShowPostLoginPopup(userObj, isFreshLogin) {
+          if (!userObj || pwdReloginDialog.value || idleWarningDialog.value) return;
+          const popup = parseActiveKetuaPopup();
+          if (!popup) return;
+
+          const tok = SiwargaAPI.getToken() || 'active';
+          const uid = String(userObj.id || userObj.username || 'user').trim();
+          const ver = String(popup.version_id || popup.updated_at || 'v1');
+          const mode = String(popup.display_mode || 'every_login');
+          const today = getTodayYmdLocal();
+
+          try {
+            if (mode === 'once_per_update') {
+              const dismissedVer = localStorage.getItem('siwarga_popup_dismissed_' + uid);
+              if (dismissedVer && dismissedVer === ver) return;
+            } else if (mode === 'once_per_day') {
+              const shownDay = localStorage.getItem('siwarga_popup_day_' + uid);
+              if (shownDay === (today + '|' + ver)) return;
+            } else {
+              // every_login: selalu tampil saat login baru; saat F5/refresh dengan token sama tidak spam ulang
+              if (!isFreshLogin && sessionStorage.getItem('siwarga_popup_shown_tok') === (tok + '|' + ver)) {
+                return;
+              }
+            }
+            sessionStorage.setItem('siwarga_popup_shown_tok', tok + '|' + ver);
+            if (mode === 'once_per_day') {
+              localStorage.setItem('siwarga_popup_day_' + uid, today + '|' + ver);
+            }
+          } catch (e) {}
+
+          ketuaPopupPreviewMode.value = false;
+          ketuaPopupDontShowAgain.value = false;
+          ketuaPopupData.value = popup;
+          ketuaPopupDialog.value = true;
+        }
+
+        function openKetuaPopupPreview(draftPopup) {
+          if (!draftPopup) return;
+          ketuaPopupPreviewMode.value = true;
+          ketuaPopupDontShowAgain.value = false;
+          ketuaPopupData.value = Object.assign({}, draftPopup);
+          ketuaPopupDialog.value = true;
+        }
+
+        function onCloseKetuaPopup() {
+          if (!ketuaPopupPreviewMode.value && ketuaPopupDontShowAgain.value && currentUser.value) {
+            const uid = String(currentUser.value.id || currentUser.value.username || 'user').trim();
+            const ver = String((ketuaPopupData.value && (ketuaPopupData.value.version_id || ketuaPopupData.value.updated_at)) || 'v1');
+            try {
+              localStorage.setItem('siwarga_popup_dismissed_' + uid, ver);
+            } catch (e) {}
+          }
+        }
+
+        function closeKetuaPopup() {
+          onCloseKetuaPopup();
+          ketuaPopupDialog.value = false;
+        }
+
+        function goKetuaPopupLink() {
+          const targetMenu = String((ketuaPopupData.value && ketuaPopupData.value.link_menu) || '').trim();
+          closeKetuaPopup();
+          if (targetMenu) navigate(targetMenu);
+        }
+
+        function editKetuaPopupFromModal() {
+          closeKetuaPopup();
+          openInfoPopupEditor.value = true;
+          navigate('info');
+        }
 
         const canManageFinance = computed(() =>
           SiwargaAPI.canManageFinance(currentUser.value, settings)
@@ -22022,6 +22684,7 @@ window.CompProfile = {
                   applyDeepLinkPage();
                   refreshBadgeCounts();
                   initOneSignalIfReady();
+                  maybeShowPostLoginPopup(sess.user, false);
                 } else {
                   SiwargaAPI.setToken('');
                   writeStoredLastActivity(0);
@@ -22074,6 +22737,7 @@ window.CompProfile = {
             $q.notify({ type: 'positive', message: 'Selamat datang, ' + res.user.nama });
             refreshBadgeCounts();
             initOneSignalIfReady();
+            maybeShowPostLoginPopup(res.user, true);
           } catch (err) {
             $q.notify({ type: 'negative', message: err.message });
           } finally {
@@ -22094,6 +22758,7 @@ window.CompProfile = {
 
         async function handleLogout() {
           idleWarningDialog.value = false;
+          ketuaPopupDialog.value = false;
           try {
             await SiwargaAPI.call('logout');
           } catch (e) {}
@@ -22177,6 +22842,21 @@ window.CompProfile = {
           useApprovedLogin,
           reregisterFromStatus,
           isSuperadmin,
+          canEditKetuaPopup,
+          openInfoPopupEditor,
+          ketuaPopupDialog,
+          ketuaPopupPreviewMode,
+          ketuaPopupDontShowAgain,
+          ketuaPopupData,
+          ketuaPopupHeaderClass,
+          ketuaPopupAccentColor,
+          ketuaPopupIcon,
+          formatPopupDateID,
+          openKetuaPopupPreview,
+          onCloseKetuaPopup,
+          closeKetuaPopup,
+          goKetuaPopupLink,
+          editKetuaPopupFromModal,
           canManageFinance,
           canAccessSettings,
           hasAnyPortalMenu,
