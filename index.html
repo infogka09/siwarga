@@ -2967,25 +2967,34 @@
           let grandTotal = 0;
           targets.forEach(function (x) { grandTotal += Number(x.total || x.nominal || 0); });
           const first = targets[0];
-          const rekSuffix = first.rekening_tujuan ? (' [' + first.rekening_tujuan + ']') : '';
-          const desk = targets.length > 1
-            ? ('Pembayaran IPL Rapel ' + formatPeriodsSummary(targets.map(function (x) { return x.periode; }), true) + ' - Rumah ' + first.no_rumah + ' (' + first.kepala_keluarga + ')' + rekSuffix)
-            : ('Pembayaran IPL ' + formatPeriodeID(first.periode) + ' - Rumah ' + first.no_rumah + ' (' + first.kepala_keluarga + ')' + rekSuffix);
-          const kasObj = {
-            id: mockId('KAS'), tanggal: today, tipe: 'Masuk', kategori: 'IPL Bulanan',
-            deskripsi: desk, nominal: grandTotal, metode: first.metode_bayar || 'Transfer Bank',
-            referensi_id: targets.length > 1 ? batchId : first.id, bukti_url: first.bukti_url || '', dicatat_oleh: u.nama, created_at: now
-          };
-          db.kas.unshift(kasObj);
+          const skipKas = Boolean(payload.skip_kas);
+          const rekLamaInfo = String(payload.rekening_lama_info || '').trim();
+          const finalRekTujuan = skipKas
+            ? (rekLamaInfo ? ('Rekening Lama — ' + rekLamaInfo) : 'Rekening Lama (Non-Kas Rekening Aktif)')
+            : (first.rekening_tujuan || '');
+          let kasObj = null;
+          if (!skipKas) {
+            const rekSuffix = finalRekTujuan ? (' [' + finalRekTujuan + ']') : '';
+            const desk = targets.length > 1
+              ? ('Pembayaran IPL Rapel ' + formatPeriodsSummary(targets.map(function (x) { return x.periode; }), true) + ' - Rumah ' + first.no_rumah + ' (' + first.kepala_keluarga + ')' + rekSuffix)
+              : ('Pembayaran IPL ' + formatPeriodeID(first.periode) + ' - Rumah ' + first.no_rumah + ' (' + first.kepala_keluarga + ')' + rekSuffix);
+            kasObj = {
+              id: mockId('KAS'), tanggal: today, tipe: 'Masuk', kategori: 'IPL Bulanan',
+              deskripsi: desk, nominal: grandTotal, metode: first.metode_bayar || 'Transfer Bank',
+              referensi_id: targets.length > 1 ? batchId : first.id, bukti_url: first.bukti_url || '', dicatat_oleh: u.nama, created_at: now
+            };
+            db.kas.unshift(kasObj);
+          }
           targets.forEach(function (x) {
             x.status = 'Lunas';
             x.diverifikasi_oleh = u.nama;
             x.tanggal_verifikasi = today;
-            x.catatan_bendahara = payload.catatan_bendahara || 'Pembayaran terverifikasi';
-            x.kas_id = kasObj.id;
+            x.catatan_bendahara = payload.catatan_bendahara || (skipKas ? ('Terverifikasi Lunas via ' + finalRekTujuan) : 'Pembayaran terverifikasi');
+            x.kas_id = kasObj ? kasObj.id : '';
+            if (skipKas) x.rekening_tujuan = finalRekTujuan;
           });
           saveMockDb(db);
-          return { tagihan: targets[0], updatedCount: targets.length, kas: kasObj };
+          return { tagihan: targets[0], updatedCount: targets.length, kas: kasObj, skip_kas: skipKas };
         } else if (payload.action === 'revert') {
           const cfg = parseMenuConfig(db.settings);
           const allowedRev = (cfg._permissions && cfg._permissions.verif_revisi_roles) || ['superadmin', 'admin', 'bendahara'];
@@ -12537,7 +12546,7 @@ window.CompFinanceIpl = {
   <script>
 window.CompFinanceVerif = {
   props: ['user', 'settings'],
-  emits: ['refresh-badges'],
+  emits: ['refresh-badges', 'settings-updated'],
   template: `
     <div>
       <div class="row items-center justify-between q-mb-md q-gutter-sm">
@@ -12710,7 +12719,10 @@ window.CompFinanceVerif = {
                       <q-badge color="teal-8" class="text-weight-bold">{{ row.no_rumah }}</q-badge>
                       <span class="text-subtitle2 text-weight-bold text-grey-9 ellipsis">{{ row.kepala_keluarga }}</span>
                     </div>
-                    <q-badge :color="row.status === 'Lunas' ? 'positive' : 'negative'">{{ row.status }}</q-badge>
+                    <div class="row items-center q-gutter-xs no-wrap">
+                      <q-badge :color="row.status === 'Lunas' ? 'positive' : 'negative'">{{ row.status }}</q-badge>
+                      <q-badge v-if="isLegacyApproved(row)" color="amber-9" style="font-size: 10px;">Rek. Lama</q-badge>
+                    </div>
                   </div>
                   <div class="row items-center justify-between q-mt-xs">
                     <div class="text-caption text-grey-7">
@@ -12755,6 +12767,9 @@ window.CompFinanceVerif = {
               <template #body-cell-status="props">
                 <q-td :props="props" class="no-wrap-cell">
                   <q-badge :color="props.row.status === 'Lunas' ? 'positive' : 'negative'">{{ props.row.status }}</q-badge>
+                  <q-badge v-if="isLegacyApproved(props.row)" color="amber-9" class="q-ml-xs" style="font-size:10px">
+                    Rek. Lama (Non-Kas)
+                  </q-badge>
                 </q-td>
               </template>
               <template #body-cell-tanggal_verifikasi="props">
@@ -12791,13 +12806,13 @@ window.CompFinanceVerif = {
 
       <!-- Dialog Konfirmasi Setuju / Tolak / Revisi -->
       <q-dialog v-model="actionDialog" persistent>
-        <q-card style="width: 480px; max-width: 95vw;">
+        <q-card style="width: 520px; max-width: 95vw;">
           <q-card-section
-            :class="actionType === 'approve' ? 'bg-positive text-white' : (actionType === 'revert' ? 'bg-amber-9 text-white' : 'bg-negative text-white')"
+            :class="actionType === 'approve' ? (approveMode === 'rekening_lama' ? 'bg-amber-9 text-white' : 'bg-positive text-white') : (actionType === 'revert' ? 'bg-amber-9 text-white' : 'bg-negative text-white')"
             class="row items-center justify-between"
           >
             <div class="text-subtitle1 text-weight-bold">
-              {{ actionType === 'approve' ? 'Setujui Pembayaran IPL' : (actionType === 'revert' ? 'Revisi / Verifikasi Ulang IPL' : 'Tolak Bukti Pembayaran') }}
+              {{ actionType === 'approve' ? (approveMode === 'rekening_lama' ? 'Setujui Lunas — Rekening Lama (Tanpa Kas Aktif)' : 'Setujui Pembayaran IPL') : (actionType === 'revert' ? 'Revisi / Verifikasi Ulang IPL' : 'Tolak Bukti Pembayaran') }}
             </div>
             <q-btn flat round dense icon="close" v-close-popup />
           </q-card-section>
@@ -12811,8 +12826,29 @@ window.CompFinanceVerif = {
               <div v-if="selectedItem.rekening_tujuan" class="text-caption text-teal-9 text-weight-bold mono-num q-mt-xs">
                 <q-icon name="account_balance" size="14px" class="q-mr-xs" />Tujuan: {{ selectedItem.rekening_tujuan }}
               </div>
+              <div v-if="selectedItem.catatan_warga" class="text-caption text-grey-8 q-mt-xs">
+                <strong>Catatan Warga:</strong> {{ selectedItem.catatan_warga }}
+              </div>
             </div>
-            <q-banner v-if="actionType === 'approve'" dense rounded class="bg-teal-1 text-teal-10 q-mb-md">
+
+            <!-- Pilihan Mode Persetujuan: Catat ke Kas Aktif vs Transfer Rekening Lama (Tanpa Tambah Saldo Kas) -->
+            <div v-if="actionType === 'approve'" class="q-mb-md">
+              <div v-if="hasLegacyNoteHint" class="q-pa-xs q-px-sm rounded-borders bg-amber-1 text-amber-10 text-caption q-mb-sm" style="border: 1px solid #fcd34d;">
+                <q-icon name="info" size="15px" class="q-mr-xs" />
+                Catatan warga menyebut <strong>rekening lama</strong>. Pilih opsi <strong>Rekening Lama</strong> di bawah agar tidak menambah saldo rekening aktif.
+              </div>
+              <div class="text-caption text-weight-bold text-grey-8 q-mb-xs">Pilih Pencatatan Saldo Kas:</div>
+              <q-option-group
+                v-model="approveMode"
+                :options="approveModeOptions"
+                :color="approveMode === 'rekening_lama' ? 'amber-9' : 'positive'"
+                dense
+                class="text-body2"
+                @update:model-value="onChangeApproveMode"
+              />
+            </div>
+
+            <q-banner v-if="actionType === 'approve' && approveMode !== 'rekening_lama'" dense rounded class="bg-teal-1 text-teal-10 q-mb-md">
               <span v-if="selectedItem.isBatch">
                 Seluruh <strong>{{ selectedItem.count }} bulan</strong> dalam paket rapel akan ditandai <strong>Lunas</strong> dan <strong>1 transaksi Kas Masuk gabungan ({{ formatRupiah(selectedItem.total) }})</strong> akan otomatis tercatat di Buku Kas.
               </span>
@@ -12820,9 +12856,35 @@ window.CompFinanceVerif = {
                 Tagihan akan ditandai <strong>Lunas</strong> dan transaksi <strong>Kas Masuk (IPL Bulanan)</strong> akan otomatis tercatat di Buku Kas.
               </span>
             </q-banner>
+            <q-banner v-if="actionType === 'approve' && approveMode === 'rekening_lama'" dense rounded class="bg-amber-1 text-amber-10 q-mb-md" style="border: 1px solid #fcd34d;">
+              <template #avatar><q-icon name="account_balance_wallet" color="amber-9" /></template>
+              <div>
+                Tagihan {{ selectedItem.isBatch ? (selectedItem.count + ' bulan rapel') : 'IPL' }} akan ditandai <strong>Lunas</strong> (kwitansi warga tetap terbit),
+                <strong>TIDAK dicatat ke Buku Kas</strong>, dan <strong>TIDAK menambah saldo rekening aktif</strong>.
+              </div>
+            </q-banner>
+
+            <div v-if="actionType === 'approve' && approveMode === 'rekening_lama'" class="q-mb-md q-gutter-sm">
+              <q-input
+                v-model="rekeningLamaInfo"
+                outlined dense
+                label="Keterangan Rekening Lama (Opsional)"
+                placeholder="Contoh: BCA 067-056-2395 a.n. Tubagus Muhammad Irhas"
+                maxlength="120"
+              />
+              <q-checkbox
+                v-if="canEditLegacyCard"
+                v-model="addToLegacyCard"
+                dense
+                color="amber-9"
+                :label="'Sekalian tambahkan ' + formatRupiah(selectedItem.total) + ' ke Kolom Info Saldo Rekening Lama di Laporan Keuangan'"
+                class="text-caption text-grey-9"
+              />
+            </div>
+
             <q-banner v-if="actionType === 'revert' && selectedItem.status === 'Lunas'" dense rounded class="bg-amber-1 text-amber-10 q-mb-md" style="border: 1px solid #fcd34d;">
               <template #avatar><q-icon name="warning" color="amber-9" /></template>
-              Status <strong>Lunas</strong> akan dibatalkan dan <strong>transaksi Kas Masuk IPL terkait akan otomatis dihapus</strong> dari Buku Kas agar saldo tetap akurat.
+              Status <strong>Lunas</strong> akan dibatalkan<span v-if="selectedItem.kas_id"> dan <strong>transaksi Kas Masuk IPL terkait akan otomatis dihapus</strong> dari Buku Kas agar saldo tetap akurat</span><span v-else> (pembayaran ini sebelumnya bertanda Rekening Lama / Non-Kas, sehingga tidak mengubah Buku Kas)</span>.
               <span v-if="selectedItem.batch_id"> (Karena ini bagian dari paket <strong>Rapel</strong>, seluruh bulan dalam paket rapel yang sama akan ikut direvisi agar saldo kas tetap sinkron.)</span>
             </q-banner>
             <q-option-group
@@ -12842,14 +12904,14 @@ window.CompFinanceVerif = {
               type="textarea"
               rows="3"
               :label="actionType === 'approve' ? 'Catatan Bendahara (Opsional)' : (actionType === 'revert' ? 'Alasan Revisi / Salah Klik (Wajib diisi) *' : 'Alasan Penolakan (Wajib diisi) *')"
-              :placeholder="actionType === 'approve' ? 'Mutasi BCA sesuai' : (actionType === 'revert' ? 'Contoh: Salah klik setujui, bukti transfer perlu dicek ulang' : 'Contoh: Nominal transfer kurang / foto bukti buram')"
+              :placeholder="actionType === 'approve' ? (approveMode === 'rekening_lama' ? 'Terverifikasi transfer ke rekening lama' : 'Mutasi BCA sesuai') : (actionType === 'revert' ? 'Contoh: Salah klik setujui, bukti transfer perlu dicek ulang' : 'Contoh: Nominal transfer kurang / foto bukti buram')"
             />
             <div class="row justify-end q-gutter-sm q-mt-md">
               <q-btn flat label="Batal" v-close-popup />
               <q-btn
                 unelevated
-                :color="actionType === 'approve' ? 'positive' : (actionType === 'revert' ? 'amber-9' : 'negative')"
-                :label="actionType === 'approve' ? 'Konfirmasi Lunas' : (actionType === 'revert' ? 'Ya, Revisi Sekarang' : 'Tolak Bukti')"
+                :color="actionType === 'approve' ? (approveMode === 'rekening_lama' ? 'amber-9' : 'positive') : (actionType === 'revert' ? 'amber-9' : 'negative')"
+                :label="actionType === 'approve' ? (approveMode === 'rekening_lama' ? 'Konfirmasi Lunas (Tanpa Kas)' : 'Konfirmasi Lunas & Catat Kas') : (actionType === 'revert' ? 'Ya, Revisi Sekarang' : 'Tolak Bukti')"
                 :loading="saving"
                 @click="submitVerify"
               />
@@ -12931,7 +12993,7 @@ window.CompFinanceVerif = {
             <div class="row q-gutter-xs">
               <template v-if="String(proofItem.status || '').trim() === 'Menunggu Verifikasi'">
                 <q-btn outline dense color="negative" icon="close" label="Tolak" @click="verifyFromPreview('reject')" />
-                <q-btn unelevated dense color="positive" icon="check_circle" label="Setujui & Catat Kas" @click="verifyFromPreview('approve')" />
+                <q-btn unelevated dense color="positive" icon="check_circle" label="Setujui" @click="verifyFromPreview('approve')" />
               </template>
               <q-btn flat dense label="Tutup" color="grey-8" v-close-popup />
             </div>
@@ -12957,6 +13019,38 @@ window.CompFinanceVerif = {
     const selectedItem = ref({});
     const catatanBendahara = ref('');
     const revertTargetStatus = ref('Menunggu Verifikasi');
+    const approveMode = ref('catat_kas');
+    const rekeningLamaInfo = ref('');
+    const addToLegacyCard = ref(false);
+    const approveModeOptions = [
+      { value: 'catat_kas', label: 'Catat ke Kas Rekening Aktif (menambah saldo Buku Kas)' },
+      { value: 'rekening_lama', label: 'Transfer ke Rekening Lama (Lunas SAJA — TANPA tambah saldo Kas Rekening Aktif)' }
+    ];
+    const canEditLegacyCard = computed(() => {
+      const r = String((props.user && props.user.role) || '').trim().toLowerCase();
+      const lbl = String((props.user && props.user.role_label) || '').trim().toLowerCase();
+      return r === 'superadmin' || r === 'ketua_rt' || lbl === 'ketua rt';
+    });
+    const hasLegacyNoteHint = computed(() => {
+      const txt = String((selectedItem.value && selectedItem.value.catatan_warga) || '').toLowerCase();
+      return /rek(?:ening)?\s*lama|pengurus\s*lama|rt\s*lama/.test(txt);
+    });
+    function isLegacyApproved(row) {
+      if (!row || String(row.status || '').trim() !== 'Lunas') return false;
+      const rek = String(row.rekening_tujuan || '').toLowerCase();
+      return !String(row.kas_id || '').trim() || rek.indexOf('rekening lama') !== -1;
+    }
+    function onChangeApproveMode(val) {
+      if (val === 'rekening_lama') {
+        if (!catatanBendahara.value || catatanBendahara.value === 'Mutasi rekening terkonfirmasi') {
+          catatanBendahara.value = 'Terverifikasi transfer ke rekening lama (tidak masuk saldo kas rekening aktif)';
+        }
+      } else {
+        if (catatanBendahara.value.indexOf('rekening lama') !== -1) {
+          catatanBendahara.value = 'Mutasi rekening terkonfirmasi';
+        }
+      }
+    }
     const proofDialog = ref(false);
     const proofItem = ref({});
     const proofZoom = ref(1);
@@ -13133,7 +13227,14 @@ window.CompFinanceVerif = {
       selectedItem.value = item;
       actionType.value = type;
       revertTargetStatus.value = 'Menunggu Verifikasi';
-      catatanBendahara.value = type === 'approve' ? 'Mutasi rekening terkonfirmasi' : '';
+      const noteLow = String((item && item.catatan_warga) || '').toLowerCase();
+      const looksLegacy = type === 'approve' && /rek(?:ening)?\s*lama|pengurus\s*lama|rt\s*lama/.test(noteLow);
+      approveMode.value = looksLegacy ? 'rekening_lama' : 'catat_kas';
+      rekeningLamaInfo.value = '';
+      addToLegacyCard.value = false;
+      catatanBendahara.value = type === 'approve'
+        ? (looksLegacy ? 'Terverifikasi transfer ke rekening lama (tidak masuk saldo kas rekening aktif)' : 'Mutasi rekening terkonfirmasi')
+        : '';
       actionDialog.value = true;
     }
 
@@ -13144,6 +13245,7 @@ window.CompFinanceVerif = {
       }
       saving.value = true;
       try {
+        const isSkipKas = actionType.value === 'approve' && approveMode.value === 'rekening_lama';
         const res = await SiwargaAPI.call('verifyIplPayment', {
           tagihan_id: selectedItem.value.id,
           row_num: selectedItem.value._row_num || 0,
@@ -13153,14 +13255,22 @@ window.CompFinanceVerif = {
           batch_id: selectedItem.value.isBatch ? selectedItem.value.batch_id : (actionType.value === 'revert' && selectedItem.value.batch_id ? selectedItem.value.batch_id : ''),
           action: actionType.value,
           target_status: revertTargetStatus.value,
-          catatan_bendahara: catatanBendahara.value
+          catatan_bendahara: catatanBendahara.value,
+          skip_kas: isSkipKas,
+          rekening_lama_info: isSkipKas ? rekeningLamaInfo.value : '',
+          add_to_legacy_card: isSkipKas && canEditLegacyCard.value && Boolean(addToLegacyCard.value)
         });
+        if (res && res.report_extra_cards_json) {
+          emit('settings-updated', { report_extra_cards_json: res.report_extra_cards_json });
+        }
         const cnt = (res && res.updatedCount && res.updatedCount > 1) ? (' (' + res.updatedCount + ' bulan)') : '';
         const emailNote = (res && res.emailResult && res.emailResult.sent)
           ? (' Notifikasi email terkirim ke ' + res.emailResult.to + '.')
           : '';
         const msg = actionType.value === 'approve'
-          ? ('Pembayaran' + cnt + ' disetujui Lunas & otomatis tercatat di Kas Masuk!' + emailNote)
+          ? (isSkipKas
+            ? ('Pembayaran' + cnt + ' disetujui Lunas (Rekening Lama — TIDAK menambah saldo Kas Rekening Aktif)!' + emailNote)
+            : ('Pembayaran' + cnt + ' disetujui Lunas & otomatis tercatat di Kas Masuk!' + emailNote))
           : (actionType.value === 'revert'
             ? ('Verifikasi' + cnt + ' direvisi: dikembalikan ke status ' + revertTargetStatus.value + '.')
             : ('Bukti' + cnt + ' ditolak. Warga dapat mengunggah ulang bukti pembayaran.' + emailNote));
@@ -13189,6 +13299,7 @@ window.CompFinanceVerif = {
       historyList, filteredHistoryList, historyPeriodeOptions, histColumns,
       searchPending, searchHistory, filterHistoryStatus, filterHistoryPeriode, mobileHistLimit,
       actionDialog, actionType, selectedItem, catatanBendahara, revertTargetStatus,
+      approveMode, approveModeOptions, rekeningLamaInfo, addToLegacyCard, canEditLegacyCard, hasLegacyNoteHint, isLegacyApproved, onChangeApproveMode,
       proofDialog, proofItem, proofZoom, proofRotate,
       loadData, openActionDialog, submitVerify, openProofPreview, zoomProof, rotateProof, resetProofView, verifyFromPreview,
       formatRupiah: SiwargaAPI.formatRupiah, formatDateID: SiwargaAPI.formatDateID, formatPeriodeID: SiwargaAPI.formatPeriodeID
@@ -21635,6 +21746,7 @@ window.CompProfile = {
               :user="currentUser"
               :settings="settings"
               @refresh-badges="refreshBadgeCounts"
+              @settings-updated="onSettingsUpdated"
             />
             <comp-finance-kas
               v-else-if="activePage === 'finance_kas'"
