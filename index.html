@@ -439,6 +439,9 @@
     .report-summary-grid {
       grid-template-columns: repeat(6, minmax(0, 1fr));
     }
+    .report-summary-grid.has-extra-cards {
+      grid-template-columns: repeat(auto-fit, minmax(168px, 1fr));
+    }
   }
 
   @media (max-width: 767px) {
@@ -3344,6 +3347,24 @@
         db.settings.payroll_staff_json = JSON.stringify(arr);
         saveMockDb(db);
         return Object.assign({}, db.settings);
+      }
+      case 'saveReportExtraCards': {
+        const u = needAuth();
+        const rCode = String((u && u.role) || '').toLowerCase();
+        const rLbl = String((u && u.role_label) || '').toLowerCase();
+        if (rCode !== 'superadmin' && rCode !== 'ketua_rt' && rLbl !== 'ketua rt') {
+          throw new Error('Akses ditolak. Kolom info tambahan saldo rekening lama hanya dapat dikelola oleh Superadmin dan Ketua RT.');
+        }
+        const arr = Array.isArray(payload && payload.cards) ? payload.cards : [];
+        db.settings.report_extra_cards_json = JSON.stringify(arr);
+        saveMockDb(db);
+        return {
+          success: true,
+          cards: arr,
+          settings: Object.assign({}, db.settings),
+          report_extra_cards_json: db.settings.report_extra_cards_json,
+          message: 'Kolom info tambahan saldo rekening lama berhasil disimpan (' + arr.length + ' kolom).'
+        };
       }
       case 'getPrivateDriveFile': {
         needAuth();
@@ -8025,7 +8046,7 @@ window.CompInfo = {
               <q-icon name="notifications_active" size="26px" />
               <div>
                 <div class="text-subtitle1 text-weight-bold">Pop-Up Informasi Ketua RT</div>
-                <div class="text-caption text-teal-1">Muncul otomatis saat warga &amp; pengurus berhasil login (Khusus Superadmin &amp; Ketua RT)</div>
+                <div class="text-caption text-teal-1">Muncul otomatis saat warga &amp; pengurus berhasil login</div>
               </div>
             </div>
             <q-btn flat round dense icon="close" v-close-popup />
@@ -15465,6 +15486,17 @@ window.CompFinanceReport = {
         <div class="col-12 col-lg-auto">
           <div class="row wrap q-gutter-xs">
             <q-btn
+              v-if="canManageExtraCards"
+              outline
+              no-caps
+              color="amber-9"
+              icon="account_balance_wallet"
+              label="Info Saldo Rek. Lama"
+              @click="openExtraCardsDialog"
+            >
+              <q-badge v-if="activeExtraCards.length" color="amber-9" class="q-ml-xs">{{ activeExtraCards.length }}</q-badge>
+            </q-btn>
+            <q-btn
               v-if="canManageSignatures"
               outline
               no-caps
@@ -15545,8 +15577,8 @@ window.CompFinanceReport = {
           <div style="width: 56px;" class="gt-xs"></div>
         </div>
 
-        <!-- Ringkasan Saldo 6 Kartu (Saldo Awal, Penerimaan IPL Bulan Berjalan, Pemasukan Lainnya, Deposit IPL, Pengeluaran, Saldo Akhir) -->
-        <div class="report-summary-grid q-mb-md">
+        <!-- Ringkasan Saldo (6 Kartu Utama + Kolom Info Tambahan Saldo Rekening Lama bila ada) -->
+        <div class="report-summary-grid q-mb-md" :class="{ 'has-extra-cards': activeExtraCards.length > 0 }">
           <div class="q-pa-sm q-pa-sm-md rounded-borders bg-grey-1" style="border: 1px solid #e2e8f0;">
             <div class="text-caption text-grey-7">Saldo Awal</div>
             <div class="text-body1 text-sm-subtitle1 text-weight-bold text-grey-9 mono-num q-mt-xs">{{ formatRupiah(report.saldoAwalPeriode) }}</div>
@@ -15589,6 +15621,38 @@ window.CompFinanceReport = {
             <div class="text-subtitle1 text-sm-h6 text-weight-bolder text-teal-9 mono-num q-mt-xs">{{ formatRupiah(report.saldoAkhir) }}</div>
             <div v-if="report.deferredFutureTotal > 0" class="text-teal-8 q-mt-xs" style="font-size: 11px; line-height: 1.3;">
               Kas Riil (+Deposit): <strong class="mono-num">{{ formatRupiah(report.saldoKasPerPeriode || report.saldoKasRiil) }}</strong>
+            </div>
+          </div>
+
+          <!-- Kolom Info Tambahan Saldo Rekening Lama (dikelola Superadmin & Ketua RT) -->
+          <div
+            v-for="ec in activeExtraCards"
+            :key="ec.id"
+            class="q-pa-sm q-pa-sm-md rounded-borders"
+            :style="extraCardStyle(ec.theme)"
+          >
+            <div class="row items-start justify-between no-wrap q-gutter-xs">
+              <div class="text-caption text-weight-bold" :class="extraCardTitleClass(ec.theme)" style="line-height: 1.25;">
+                {{ ec.judul }}
+              </div>
+              <q-btn
+                v-if="canManageExtraCards"
+                flat round dense size="xs" icon="edit"
+                :color="extraCardBtnColor(ec.theme)"
+                class="no-print"
+                @click="openExtraCardsDialog"
+              >
+                <q-tooltip>Edit Kolom Info Saldo Rekening Lama</q-tooltip>
+              </q-btn>
+            </div>
+            <div v-if="ec.nominal > 0" class="text-body1 text-sm-subtitle1 text-weight-bold mono-num q-mt-xs" :class="extraCardValueClass(ec.theme)">
+              {{ formatRupiah(ec.nominal) }}
+            </div>
+            <div v-if="ec.keterangan" class="q-mt-xs" :class="extraCardSubClass(ec.theme)" style="font-size: 11px; line-height: 1.35;">
+              {{ ec.keterangan }}
+            </div>
+            <div v-else class="text-grey-7 q-mt-xs" style="font-size: 10.5px; line-height: 1.3;">
+              Info tambahan di luar mutasi kas berjalan
             </div>
           </div>
         </div>
@@ -15970,6 +16034,111 @@ window.CompFinanceReport = {
           </q-card-actions>
         </q-card>
       </q-dialog>
+
+      <!-- Dialog Kelola Kolom Info Tambahan Saldo Rekening Lama (Superadmin & Ketua RT) -->
+      <q-dialog v-model="extraCardsDialog" persistent>
+        <q-card style="width: 660px; max-width: 96vw; border-radius: 14px;">
+          <q-card-section class="bg-amber-9 text-white row items-center justify-between no-wrap">
+            <div class="row items-center q-gutter-sm">
+              <q-icon name="account_balance_wallet" size="26px" />
+              <div>
+                <div class="text-subtitle1 text-weight-bold">Kolom Info Tambahan — Saldo Rekening Lama</div>
+                <div class="text-caption text-amber-1">Tampil di ringkasan Laporan Buku Kas, Cetak &amp; PDF tanpa mengubah saldo berjalan</div>
+              </div>
+            </div>
+            <q-btn flat round dense icon="close" v-close-popup :disable="savingExtraCards" />
+          </q-card-section>
+
+          <q-card-section class="scroll" style="max-height: 72vh;">
+            <div class="row items-center justify-between q-mb-sm q-gutter-xs">
+              <div class="text-caption text-grey-7">
+                Tambahkan 1 atau lebih kolom informasi saldo rekening lama / dana RT sebelumnya (maksimal 8 kolom).
+              </div>
+              <q-btn
+                outline dense no-caps color="amber-9" icon="add"
+                label="Tambah Kolom"
+                :disable="extraCardsDraft.length >= 8"
+                @click="addExtraCardRow"
+              />
+            </div>
+
+            <div v-if="!extraCardsDraft.length" class="q-pa-lg text-center rounded-borders bg-grey-1" style="border: 1px dashed #cbd5e1;">
+              <q-icon name="account_balance" size="34px" color="amber-8" />
+              <div class="text-body2 text-weight-bold text-grey-8 q-mt-xs">Belum ada kolom info saldo rekening lama</div>
+              <div class="text-caption text-grey-6 q-mb-md">Klik tombol di bawah untuk menambahkan kolom info tambahan di laporan keuangan.</div>
+              <q-btn unelevated no-caps color="amber-9" icon="add" label="Tambah Kolom Saldo Rekening Lama" @click="addExtraCardRow" />
+            </div>
+
+            <div v-else class="q-gutter-md">
+              <div
+                v-for="(item, idx) in extraCardsDraft"
+                :key="item.id || idx"
+                class="q-pa-md rounded-borders bg-grey-1"
+                style="border: 1px solid #e2e8f0;"
+              >
+                <div class="row items-center justify-between q-mb-sm">
+                  <div class="row items-center q-gutter-xs">
+                    <q-badge color="amber-9">Kolom #{{ idx + 1 }}</q-badge>
+                    <q-toggle v-model="item.aktif" dense color="positive" :label="item.aktif ? 'Tampil di Laporan' : 'Disembunyikan'" class="text-caption" />
+                  </div>
+                  <q-btn flat dense round size="sm" icon="delete" color="negative" @click="removeExtraCardRow(idx)">
+                    <q-tooltip>Hapus Kolom Ini</q-tooltip>
+                  </q-btn>
+                </div>
+
+                <div class="row q-col-gutter-sm">
+                  <div class="col-12 col-sm-6">
+                    <q-input
+                      v-model="item.judul"
+                      outlined dense bg-color="white"
+                      label="Judul Kolom *"
+                      placeholder="Contoh: Saldo Rekening Lama"
+                      maxlength="80"
+                    />
+                  </div>
+                  <div class="col-12 col-sm-6">
+                    <q-input
+                      :model-value="formatRibuan(item.nominal, false)"
+                      @update:model-value="v => item.nominal = v === '' ? 0 : parseRibuan(v)"
+                      @input="e => syncRibuanDom(e, false)"
+                      inputmode="numeric"
+                      prefix="Rp"
+                      class="mono-num"
+                      outlined dense bg-color="white"
+                      label="Nominal Saldo (Rp)"
+                      hint="Isi 0 jika hanya menampilkan teks keterangan"
+                    />
+                  </div>
+                  <div class="col-12 col-sm-7">
+                    <q-input
+                      v-model="item.keterangan"
+                      outlined dense bg-color="white"
+                      label="Keterangan / Info Rekening Lama"
+                      placeholder="Contoh: Sisa saldo Rek. BCA RT lama (dalam proses transfer)"
+                      maxlength="180"
+                    />
+                  </div>
+                  <div class="col-12 col-sm-5">
+                    <q-select
+                      v-model="item.theme"
+                      :options="extraCardThemeOptions"
+                      emit-value map-options
+                      outlined dense bg-color="white"
+                      label="Warna Kartu"
+                    />
+                  </div>
+                </div>
+              </div>
+            </div>
+          </q-card-section>
+
+          <q-separator />
+          <q-card-actions align="right" class="q-pa-md q-gutter-xs">
+            <q-btn flat no-caps color="grey-8" label="Batal" v-close-popup :disable="savingExtraCards" />
+            <q-btn unelevated no-caps color="amber-9" icon="save" label="Simpan Kolom Info" :loading="savingExtraCards" @click="saveExtraCards" />
+          </q-card-actions>
+        </q-card>
+      </q-dialog>
     </div>
   `,
   setup(props, { emit }) {
@@ -15978,6 +16147,137 @@ window.CompFinanceReport = {
     const loading = ref(false);
     const exportingPdf = ref(false);
     const canManageSignatures = computed(() => SiwargaAPI.canManageReportSignatures(props.user, props.settings));
+    const canManageExtraCards = computed(() => {
+      const r = String((props.user && props.user.role) || '').trim().toLowerCase();
+      const lbl = String((props.user && props.user.role_label) || '').trim().toLowerCase();
+      return r === 'superadmin' || r === 'ketua_rt' || lbl === 'ketua rt';
+    });
+    const extraCardsDialog = ref(false);
+    const savingExtraCards = ref(false);
+    const extraCardsDraft = ref([]);
+    const extraCardThemeOptions = [
+      { value: 'amber', label: 'Kuning Emas (Info Rekening Lama)' },
+      { value: 'slate', label: 'Abu-abu Netral' },
+      { value: 'blue', label: 'Biru' },
+      { value: 'teal', label: 'Hijau Tosca' },
+      { value: 'purple', label: 'Ungu' }
+    ];
+
+    const allExtraCards = computed(() => {
+      try {
+        const raw = props.settings && props.settings.report_extra_cards_json;
+        if (raw && String(raw).trim()) {
+          const parsed = JSON.parse(String(raw));
+          if (Array.isArray(parsed)) return parsed;
+        }
+      } catch (e) {}
+      return [];
+    });
+
+    const activeExtraCards = computed(() =>
+      allExtraCards.value.filter(c => c && c.aktif !== false && String(c.judul || '').trim())
+    );
+
+    function extraCardStyle(theme) {
+      if (theme === 'slate') return 'background:#f8fafc; border: 1px solid #cbd5e1;';
+      if (theme === 'blue') return 'background:#eff6ff; border: 1px solid #bfdbfe;';
+      if (theme === 'teal') return 'background:#f0fdfa; border: 1px solid #99f6e4;';
+      if (theme === 'purple') return 'background:#f5f3ff; border: 1px solid #ddd6fe;';
+      return 'background:#fffbeb; border: 1px solid #fde68a;';
+    }
+    function extraCardTitleClass(theme) {
+      if (theme === 'slate') return 'text-blue-grey-9';
+      if (theme === 'blue') return 'text-blue-9';
+      if (theme === 'teal') return 'text-teal-9';
+      if (theme === 'purple') return 'text-deep-purple-9';
+      return 'text-amber-10';
+    }
+    function extraCardValueClass(theme) {
+      if (theme === 'slate') return 'text-grey-9';
+      if (theme === 'blue') return 'text-blue-9';
+      if (theme === 'teal') return 'text-teal-9';
+      if (theme === 'purple') return 'text-deep-purple-9';
+      return 'text-amber-10';
+    }
+    function extraCardSubClass(theme) {
+      if (theme === 'slate') return 'text-grey-7';
+      if (theme === 'blue') return 'text-blue-8';
+      if (theme === 'teal') return 'text-teal-8';
+      if (theme === 'purple') return 'text-deep-purple-7';
+      return 'text-amber-9';
+    }
+    function extraCardBtnColor(theme) {
+      if (theme === 'slate') return 'blue-grey-7';
+      if (theme === 'blue') return 'blue-8';
+      if (theme === 'teal') return 'teal-8';
+      if (theme === 'purple') return 'deep-purple-7';
+      return 'amber-9';
+    }
+
+    function openExtraCardsDialog() {
+      if (!canManageExtraCards.value) return;
+      extraCardsDraft.value = allExtraCards.value.map((c, idx) => ({
+        id: c.id || ('REKOLD-' + (idx + 1)),
+        judul: String(c.judul || ''),
+        nominal: Number(c.nominal) || 0,
+        keterangan: String(c.keterangan || ''),
+        theme: c.theme || 'amber',
+        aktif: c.aktif !== false
+      }));
+      extraCardsDialog.value = true;
+    }
+
+    function addExtraCardRow() {
+      if (extraCardsDraft.value.length >= 8) return;
+      extraCardsDraft.value.push({
+        id: 'REKOLD-' + Date.now() + '-' + (extraCardsDraft.value.length + 1),
+        judul: extraCardsDraft.value.length === 0 ? 'Saldo Rekening Lama' : '',
+        nominal: 0,
+        keterangan: '',
+        theme: 'amber',
+        aktif: true
+      });
+    }
+
+    function removeExtraCardRow(idx) {
+      extraCardsDraft.value.splice(idx, 1);
+    }
+
+    async function saveExtraCards() {
+      if (!canManageExtraCards.value) return;
+      const cleaned = extraCardsDraft.value
+        .map((c, idx) => ({
+          id: c.id || ('REKOLD-' + (idx + 1)),
+          judul: String(c.judul || '').trim(),
+          nominal: Math.max(0, Number(c.nominal) || 0),
+          keterangan: String(c.keterangan || '').trim(),
+          theme: c.theme || 'amber',
+          aktif: c.aktif !== false
+        }))
+        .filter(c => c.judul);
+
+      if (extraCardsDraft.value.some(c => !String(c.judul || '').trim())) {
+        $q.notify({ type: 'warning', message: 'Judul kolom tidak boleh kosong (isi judul atau hapus baris yang kosong).' });
+        return;
+      }
+
+      savingExtraCards.value = true;
+      try {
+        const res = await SiwargaAPI.call('saveReportExtraCards', { cards: cleaned });
+        if (res && res.report_extra_cards_json !== undefined) {
+          emit('settings-updated', { report_extra_cards_json: res.report_extra_cards_json });
+        } else if (res && res.settings) {
+          emit('settings-updated', res.settings);
+        }
+        extraCardsDialog.value = false;
+        $q.notify({ type: 'positive', message: (res && res.message) || 'Kolom info saldo rekening lama berhasil disimpan!' });
+      } catch (err) {
+        $q.notify({ type: 'negative', message: err.message });
+      } finally {
+        savingExtraCards.value = false;
+      }
+    }
+
     const sigDialog = ref(false);
     const savingSig = ref(false);
 
@@ -16500,6 +16800,23 @@ window.CompFinanceReport = {
           { label: 'Pengeluaran Bulan Berjalan', val: report.totalKeluar > 0 ? ('- ' + SiwargaAPI.formatRupiah(report.totalKeluar)) : 'Rp 0', sub: '', bg: [255, 247, 237], txt: [194, 65, 12] },
           { label: 'Saldo Akhir', val: SiwargaAPI.formatRupiah(report.saldoAkhir), sub: report.deferredFutureTotal > 0 ? ('Kas Riil (+Deposit): ' + SiwargaAPI.formatRupiah(report.saldoKasPerPeriode || report.saldoKasRiil)) : '', bg: [240, 253, 250], txt: [15, 118, 110] }
         ];
+        const pdfThemeMap = {
+          amber: { bg: [255, 251, 235], txt: [146, 64, 14] },
+          slate: { bg: [248, 250, 252], txt: [30, 41, 59] },
+          blue: { bg: [239, 246, 255], txt: [30, 64, 175] },
+          teal: { bg: [240, 253, 250], txt: [15, 118, 110] },
+          purple: { bg: [245, 243, 255], txt: [109, 40, 217] }
+        };
+        activeExtraCards.value.forEach(ec => {
+          const pal = pdfThemeMap[ec.theme] || pdfThemeMap.amber;
+          boxes.push({
+            label: String(ec.judul || 'Info Saldo Rekening Lama'),
+            val: ec.nominal > 0 ? SiwargaAPI.formatRupiah(ec.nominal) : '-',
+            sub: String(ec.keterangan || 'Info tambahan di luar mutasi kas berjalan'),
+            bg: pal.bg,
+            txt: pal.txt
+          });
+        });
         boxes.forEach((b, i) => {
           const col = i % 3;
           const row = Math.floor(i / 3);
@@ -16527,7 +16844,8 @@ window.CompFinanceReport = {
         });
 
         // Catatan Dana Rapel Bulan Berikutnya (jika ada — otomatis wrap multi-baris agar tidak keluar batas kertas)
-        const boxesBottomY = boxY + boxH * 2 + gapY;
+        const boxRowCount = Math.max(2, Math.ceil(boxes.length / 3));
+        const boxesBottomY = boxY + boxH * boxRowCount + gapY * (boxRowCount - 1);
         let curY = boxesBottomY + 6.5;
         if (report.deferredFutureTotal > 0) {
           const depositNote =
@@ -16853,6 +17171,13 @@ window.CompFinanceReport = {
         ].map(v => '"' + String(v || '').replace(/"/g, '""') + '"');
         lines.push(vals.join(','));
       });
+      if (activeExtraCards.value.length > 0) {
+        lines.push('');
+        lines.push('"INFO TAMBAHAN SALDO REKENING LAMA","Nominal","Keterangan"');
+        activeExtraCards.value.forEach(ec => {
+          lines.push([ec.judul, ec.nominal || 0, ec.keterangan || ''].map(v => '"' + String(v || '').replace(/"/g, '""') + '"').join(','));
+        });
+      }
       const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
@@ -16868,13 +17193,17 @@ window.CompFinanceReport = {
     onMounted(loadReport);
 
     return {
-      loading, exportingPdf, canManageSignatures, sigDialog, savingSig, sigSlots, sigNames, sigDraft, sigStyles, savedSigStyles, combinedSekretarisName, combinedBendaharaName,
+      loading, exportingPdf, canManageSignatures, canManageExtraCards, extraCardsDialog, savingExtraCards, extraCardsDraft, extraCardThemeOptions, activeExtraCards,
+      extraCardStyle, extraCardTitleClass, extraCardValueClass, extraCardSubClass, extraCardBtnColor,
+      openExtraCardsDialog, addExtraCardRow, removeExtraCardRow, saveExtraCards,
+      sigDialog, savingSig, sigSlots, sigNames, sigDraft, sigStyles, savedSigStyles, combinedSekretarisName, combinedBendaharaName,
       boldLabel, sigPreviewImgStyle, sigReportImgStyle, resetSigStyle,
       openSigDialog, sigSlotPreview, triggerSigFile, onPickSigFile, markRemoveSig, saveSignatures,
       currentYm, filterMode, selectedPeriode, periodeOptions, activePeriodLabel,
       filters, report, ledgerColumns, loadReport, onChangeFilterMode, shiftMonth, goCurrentMonth, selectRecapMonth,
       resetFilters, printReport, exportPdf, exportCsv, formatFuturePeriods, nonIplCategoriesLabel,
-      formatRupiah: SiwargaAPI.formatRupiah, formatDateID: SiwargaAPI.formatDateID, formatPeriodeID: SiwargaAPI.formatPeriodeID
+      formatRupiah: SiwargaAPI.formatRupiah, formatRibuan: SiwargaAPI.formatRibuan, parseRibuan: SiwargaAPI.parseRibuan, syncRibuanDom: SiwargaAPI.syncRibuanDom,
+      formatDateID: SiwargaAPI.formatDateID, formatPeriodeID: SiwargaAPI.formatPeriodeID
     };
   }
 };
@@ -18622,7 +18951,7 @@ window.CompSettings = {
         [
           'ttd_ketua_rt_url', 'ttd_sekretaris_rt_url', 'ttd_sekretaris2_rt_url',
           'ttd_bendahara_rt_url', 'ttd_bendahara2_rt_url', 'stempel_rt_url',
-          'popup_info_json'
+          'popup_info_json', 'report_extra_cards_json'
         ].forEach(k => delete payload[k]);
         if (logoFile.value) {
           payload.logoFilePayload = await SiwargaAPI.readFileAsPayload(logoFile.value, { preserveTransparency: true, maxDim: 800, maxBytes: 800 * 1024 });
@@ -21928,6 +22257,7 @@ window.CompProfile = {
           custom_roles_json: '',
           payroll_staff_json: '[]',
           popup_info_json: '',
+          report_extra_cards_json: '[]',
           push_notif_enabled: 'false',
           onesignal_app_id: '',
           kontak_darurat: '',
