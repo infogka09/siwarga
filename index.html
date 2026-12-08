@@ -9871,7 +9871,7 @@ window.CompKegiatan = {
             <q-form @submit.prevent="submitKeg" class="q-gutter-sm">
               <q-input v-model="kegForm.judul" outlined dense label="Nama Kegiatan *" :rules="[v=>!!v||'Wajib']" />
               <div class="row q-col-gutter-sm">
-                <div class="col-6"><q-select v-model="kegForm.kategori" :options="['Kerja Bakti', 'Rapat RT', 'Sosial', 'Olahraga', 'Keagamaan']" outlined dense label="Kategori" /></div>
+                <div class="col-6"><q-select v-model="kegForm.kategori" :options="['Kerja Bakti', 'Rapat RT', 'Sosial', 'Olahraga', 'Keagamaan', 'Sarana dan Lingkungan']" outlined dense label="Kategori" /></div>
                 <div class="col-6"><q-select v-model="kegForm.status" :options="['Akan Datang', 'Berlangsung', 'Selesai', 'Dibatalkan']" outlined dense label="Status" /></div>
                 <div class="col-4"><q-input v-model="kegForm.tanggal" type="date" outlined dense label="Tanggal *" :rules="[v=>!!v||'Wajib']" /></div>
                 <div class="col-4"><q-input v-model="kegForm.waktu_mulai" type="time" outlined dense label="Mulai" /></div>
