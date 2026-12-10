@@ -2632,22 +2632,64 @@
         return { deleted: true };
       case 'getSuratTemplates': {
         const u = needAuth();
+        const st = db.settings || {};
         return {
-          templates: parseSuratTemplates(db.settings),
+          templates: parseSuratTemplates(st),
           default_templates: JSON.parse(JSON.stringify(DEFAULT_SURAT_TEMPLATES)),
-          can_edit: isAdminRole(u, db.settings)
+          identity: {
+            nama_rt: st.nama_rt || '',
+            nama_lingkungan: st.nama_lingkungan || '',
+            ketua_rt: st.ketua_rt || '',
+            ketua_rw: st.ketua_rw || '',
+            sekretaris_rt: st.sekretaris_rt || '',
+            alamat_sekretariat: st.alamat_sekretariat || '',
+            kelurahan: st.kelurahan || '',
+            kota: st.kota || '',
+            kode_pos: st.kode_pos || ''
+          },
+          can_edit: isAdminRole(u, st)
         };
       }
       case 'saveSuratTemplates': {
         const u = needAuth();
         if (!isAdminRole(u, db.settings)) throw new Error('Hanya pengurus RT / admin yang dapat mengubah template surat.');
-        const list = (payload && payload.reset_default)
-          ? JSON.parse(JSON.stringify(DEFAULT_SURAT_TEMPLATES))
-          : (Array.isArray(payload && payload.templates) ? payload.templates : []);
-        if (!list.length) throw new Error('Minimal harus tersedia 1 template surat.');
-        db.settings.surat_templates_json = JSON.stringify(list);
+        const settingsPatch = {};
+        let list = parseSuratTemplates(db.settings);
+        if (payload && payload.reset_default) {
+          list = JSON.parse(JSON.stringify(DEFAULT_SURAT_TEMPLATES));
+          db.settings.surat_templates_json = JSON.stringify(list);
+          settingsPatch.surat_templates_json = db.settings.surat_templates_json;
+        } else if (Array.isArray(payload && payload.templates)) {
+          if (!payload.templates.length) throw new Error('Minimal harus tersedia 1 template surat.');
+          list = payload.templates;
+          db.settings.surat_templates_json = JSON.stringify(list);
+          settingsPatch.surat_templates_json = db.settings.surat_templates_json;
+        }
+        if (payload && payload.identity && typeof payload.identity === 'object') {
+          ['nama_rt', 'nama_lingkungan', 'ketua_rt', 'ketua_rw', 'sekretaris_rt', 'alamat_sekretariat', 'kelurahan', 'kota', 'kode_pos'].forEach(function (k) {
+            if (payload.identity[k] !== undefined) {
+              db.settings[k] = String(payload.identity[k] || '').trim();
+              settingsPatch[k] = db.settings[k];
+            }
+          });
+        }
         saveMockDb(db);
-        return { templates: list, surat_templates_json: db.settings.surat_templates_json };
+        return {
+          templates: list,
+          surat_templates_json: db.settings.surat_templates_json || JSON.stringify(list),
+          identity: {
+            nama_rt: db.settings.nama_rt || '',
+            nama_lingkungan: db.settings.nama_lingkungan || '',
+            ketua_rt: db.settings.ketua_rt || '',
+            ketua_rw: db.settings.ketua_rw || '',
+            sekretaris_rt: db.settings.sekretaris_rt || '',
+            alamat_sekretariat: db.settings.alamat_sekretariat || '',
+            kelurahan: db.settings.kelurahan || '',
+            kota: db.settings.kota || '',
+            kode_pos: db.settings.kode_pos || ''
+          },
+          settings_patch: settingsPatch
+        };
       }
       case 'getSuratList': {
         const u = needAuth();
@@ -2871,10 +2913,17 @@
           s.nomor_surat = String(payload.nomor_surat).trim();
         } else if (payload.status === 'Disetujui' && !s.nomor_surat) {
           const seq = String(db.surat.filter(function (x) { return !!x.nomor_surat; }).length + 1).padStart(3, '0');
-          const tpl = getSuratTemplateType(s.jenis_surat);
-          s.nomor_surat = (tpl === 'domisili' || tpl === 'pengantar')
-            ? (seq + '/RT.09 - RW.04/' + new Date().getFullYear())
-            : (seq + '/RT-GKA/XI/' + new Date().getFullYear());
+          const tList = parseSuratTemplates(db.settings);
+          const tplObj = resolveSuratTemplate(s, tList);
+          const rtStr = String((db.settings && db.settings.nama_rt) || 'RT 009 / RW 004');
+          const mRt = rtStr.match(/RT\.?\s*0*(\d+)/i);
+          const mRw = rtStr.match(/RW\.?\s*0*(\d+)/i);
+          const rt2 = String(mRt ? parseInt(mRt[1], 10) : 9).padStart(2, '0');
+          const rw2 = String(mRw ? parseInt(mRw[1], 10) : 4).padStart(2, '0');
+          const rom = ['I','II','III','IV','V','VI','VII','VIII','IX','X','XI','XII'][new Date().getMonth()] || 'I';
+          s.nomor_surat = (tplObj && tplObj.nomor_format === 'rt_gka')
+            ? (seq + '/RT-GKA/' + rom + '/' + new Date().getFullYear())
+            : (seq + '/RT.' + rt2 + ' - RW.' + rw2 + '/' + new Date().getFullYear());
         }
         s.updated_at = now;
         saveMockDb(db);
@@ -6295,7 +6344,7 @@ window.CompSurat = {
           <q-btn
             v-if="isAdmin"
             outline no-caps color="indigo-8" icon="edit_document"
-            label="Kelola Template Surat"
+            label="Kelola Template & Pejabat"
             :class="$q.screen.lt.sm ? 'col' : ''"
             @click="openTemplateManager"
           />
@@ -6546,6 +6595,13 @@ window.CompSurat = {
               <div class="text-caption">Pemohon: {{ procForm.nama_pemohon }} (Rumah {{ procForm.no_rumah }})</div>
               <div class="text-caption">Keperluan: {{ procForm.keperluan }}</div>
             </div>
+            <div class="q-mb-sm q-pa-xs q-px-sm rounded-borders row items-center justify-between" style="background: #eef2ff; border: 1px solid #c7d2fe;">
+              <div class="text-caption text-indigo-10">
+                <div><strong>Kop &amp; Pejabat Aktif:</strong> {{ activeIdentitySummary.nama_rt }}</div>
+                <div>Ketua RT: <strong>{{ activeIdentitySummary.ketua_rt }}</strong> · Ketua RW: <strong>{{ activeIdentitySummary.ketua_rw }}</strong></div>
+              </div>
+              <q-btn flat dense no-caps size="sm" color="indigo-9" icon="edit" label="Ubah" @click="openTemplateManagerFromProcess" />
+            </div>
             <q-form @submit.prevent="submitProcess" class="q-gutter-sm">
               <q-select v-model="procForm.status" :options="['Diajukan', 'Diproses', 'Disetujui', 'Ditolak']" outlined dense label="Status Baru" />
               <q-input
@@ -6737,7 +6793,7 @@ window.CompSurat = {
         <q-card class="column no-wrap bg-grey-1">
           <q-bar class="bg-indigo-9 text-white col-auto" style="min-height: 50px;">
             <q-icon name="edit_document" size="22px" class="q-mr-xs" />
-            <div class="text-weight-bold ellipsis">Kelola Master Template Surat Dinamis</div>
+            <div class="text-weight-bold ellipsis">Kelola Master Template &amp; Identitas Pejabat Surat</div>
             <q-space />
             <q-btn
               outline dense no-caps color="amber-3" icon="restart_alt"
@@ -6748,7 +6804,7 @@ window.CompSurat = {
             />
             <q-btn
               unelevated dense no-caps color="teal-6" icon="save"
-              label="Simpan Semua Template"
+              label="Simpan Semua"
               class="q-px-md q-mr-xs"
               :loading="savingTemplates"
               @click="saveAllTemplates"
@@ -6757,6 +6813,52 @@ window.CompSurat = {
           </q-bar>
 
           <q-card-section class="col scroll q-pa-sm q-pa-md-md">
+            <!-- Panel Identitas Kop Surat & Penandatangan (Nama RT/RW, Ketua RT, Ketua RW Dinamis) -->
+            <q-card flat bordered class="bg-white q-mb-md">
+              <q-expansion-item
+                v-model="identityPanelOpen"
+                header-class="bg-teal-1 text-teal-10 text-weight-bold"
+                icon="badge"
+                label="Identitas Kop Surat & Penandatangan (Nama RT/RW, Ketua RT, Ketua RW — Dinamis)"
+                :caption="identityDraft.nama_rt + ' · Ketua RT: ' + (identityDraft.ketua_rt || '-') + ' · Ketua RW: ' + (identityDraft.ketua_rw || '-')"
+              >
+                <q-card-section class="q-pt-sm">
+                  <div class="text-caption text-grey-7 q-mb-sm">
+                    Jika <strong>Nama RT / RW</strong>, <strong>Ketua RT</strong>, atau <strong>Ketua RW</strong> berganti, cukup ubah di sini lalu klik <strong>Simpan Semua</strong> (atau <strong>Simpan Identitas Saja</strong>). Perubahan otomatis berlaku di seluruh Kop Surat, penomoran, isi surat, pratinjau, &amp; PDF tanpa edit kode.
+                  </div>
+                  <div class="row q-col-gutter-sm">
+                    <div class="col-12 col-sm-4">
+                      <q-input v-model="identityDraft.nama_rt" outlined dense label="Nama RT / RW *" placeholder="Contoh: RT 009 / RW 004" />
+                    </div>
+                    <div class="col-12 col-sm-4">
+                      <q-input v-model="identityDraft.ketua_rt" outlined dense label="Nama Ketua RT *" placeholder="Nama lengkap Ketua RT aktif" />
+                    </div>
+                    <div class="col-12 col-sm-4">
+                      <q-input v-model="identityDraft.ketua_rw" outlined dense label="Nama Ketua RW *" placeholder="Nama lengkap Ketua RW aktif" />
+                    </div>
+                    <div class="col-12 col-sm-4">
+                      <q-input v-model="identityDraft.sekretaris_rt" outlined dense label="Nama Sekretaris RT (Opsional)" />
+                    </div>
+                    <div class="col-12 col-sm-5">
+                      <q-input v-model="identityDraft.alamat_sekretariat" outlined dense label="Alamat Sekretariat (Kop Surat)" placeholder="Griya Kedaung Asri Blok B13 RT. 009 RW. 004" />
+                    </div>
+                    <div class="col-12 col-sm-3">
+                      <q-input v-model="identityDraft.kode_pos" outlined dense label="Kode Pos" placeholder="15414" />
+                    </div>
+                    <div class="col-12 col-sm-6">
+                      <q-input v-model="identityDraft.kelurahan" outlined dense label="Kelurahan & Kecamatan" placeholder="Kelurahan Serua Indah, Kecamatan Ciputat" />
+                    </div>
+                    <div class="col-12 col-sm-6">
+                      <q-input v-model="identityDraft.kota" outlined dense label="Kota / Kabupaten" placeholder="Kota Tangerang Selatan" />
+                    </div>
+                  </div>
+                  <div class="row justify-end q-mt-sm">
+                    <q-btn outline dense no-caps color="teal-9" icon="save" label="Simpan Identitas Kop & Pejabat Saja" class="q-px-sm" :loading="savingTemplates" @click="saveIdentityOnly" />
+                  </div>
+                </q-card-section>
+              </q-expansion-item>
+            </q-card>
+
             <div class="row q-col-gutter-md">
               <!-- Kolom Kiri: Daftar Template -->
               <div class="col-12 col-md-4">
@@ -6837,7 +6939,7 @@ window.CompSurat = {
                     <div class="col-12 col-sm-6">
                       <q-select
                         v-model="editingTpl.nomor_format"
-                        :options="[{ label: 'Resmi RT/RW (001/RT.09 - RW.04/2026)', value: 'rt_rw' }, { label: 'Internal GKA (001/RT-GKA/XII/2026)', value: 'rt_gka' }]"
+                        :options="nomorFormatOptions"
                         emit-value map-options outlined dense label="Format Penomoran Otomatis"
                       />
                     </div>
@@ -7024,12 +7126,68 @@ window.CompSurat = {
     const previewItem = ref({});
     const previewIncludeTtd = ref(true);
 
-    // State Kelola Template Surat
+    // State Kelola Template Surat & Identitas Kop/Pejabat Dinamis
     const templateMgrDialog = ref(false);
     const savingTemplates = ref(false);
     const templatesDraft = ref([]);
     const selectedTplIndex = ref(0);
     const editingKetentuanText = ref('');
+    const identityPanelOpen = ref(true);
+    const serverIdentity = reactive({
+      nama_rt: '', nama_lingkungan: '', ketua_rt: '', ketua_rw: '',
+      sekretaris_rt: '', alamat_sekretariat: '', kelurahan: '', kota: '', kode_pos: ''
+    });
+    const identityDraft = reactive({
+      nama_rt: '', nama_lingkungan: '', ketua_rt: '', ketua_rw: '',
+      sekretaris_rt: '', alamat_sekretariat: '', kelurahan: '', kota: '', kode_pos: ''
+    });
+
+    function parseRtRwLocal(namaRtStr) {
+      const s = String(namaRtStr || 'RT 009 / RW 004');
+      const mRt = s.match(/RT\.?\s*0*(\d+)/i);
+      const mRw = s.match(/RW\.?\s*0*(\d+)/i);
+      const rtNum = mRt ? parseInt(mRt[1], 10) : 9;
+      const rwNum = mRw ? parseInt(mRw[1], 10) : 4;
+      return {
+        rt2: String(rtNum).padStart(2, '0'),
+        rw2: String(rwNum).padStart(2, '0'),
+        rt3: String(rtNum).padStart(3, '0'),
+        rw3: String(rwNum).padStart(3, '0')
+      };
+    }
+
+    function getEffectiveSettings(overrideCfg) {
+      const base = Object.assign({}, props.settings || {});
+      Object.keys(serverIdentity).forEach(k => {
+        if (serverIdentity[k]) base[k] = serverIdentity[k];
+      });
+      if (overrideCfg && typeof overrideCfg === 'object') {
+        Object.keys(overrideCfg).forEach(k => {
+          if (overrideCfg[k] !== undefined) base[k] = overrideCfg[k];
+        });
+      }
+      return base;
+    }
+
+    const activeIdentitySummary = computed(() => {
+      const cfg = getEffectiveSettings();
+      const n = parseRtRwLocal(cfg.nama_rt);
+      return {
+        nama_rt: String(cfg.nama_rt || ('RT ' + n.rt3 + ' / RW ' + n.rw3)),
+        ketua_rt: String(cfg.ketua_rt || ('Ketua RT.' + n.rt2)).trim(),
+        ketua_rw: String(cfg.ketua_rw || ('Ketua RW.' + n.rw2)).trim()
+      };
+    });
+
+    const nomorFormatOptions = computed(() => {
+      const n = parseRtRwLocal(identityDraft.nama_rt || (props.settings && props.settings.nama_rt));
+      const yr = new Date().getFullYear();
+      const rom = ROMAN_MONTHS[new Date().getMonth()] || 'I';
+      return [
+        { label: 'Resmi RT/RW (001/RT.' + n.rt2 + ' - RW.' + n.rw2 + '/' + yr + ')', value: 'rt_rw' },
+        { label: 'Internal GKA (001/RT-GKA/' + rom + '/' + yr + ')', value: 'rt_gka' }
+      ];
+    });
 
     // Cache data URL base64 untuk TTD, Stempel, dan Logo RT
     const sigAssets = reactive({
@@ -7089,7 +7247,7 @@ window.CompSurat = {
     });
 
     const availableVarChips = computed(() => {
-      const base = ['{nama}', '{nik}', '{no_kk}', '{ttl}', '{alamat}', '{keperluan}', '{rt2}', '{rw2}', '{kelurahan}', '{kota}', '{tanggal}'];
+      const base = ['{nama}', '{nik}', '{no_kk}', '{ttl}', '{alamat}', '{keperluan}', '{rt2}', '{rw2}', '{kelurahan}', '{kota}', '{ketua_rt}', '{ketua_rw}', '{sekretaris_rt}', '{tanggal}'];
       const tpl = editingTpl.value;
       if (tpl && Array.isArray(tpl.custom_fields)) {
         tpl.custom_fields.forEach(cf => {
@@ -7229,8 +7387,12 @@ window.CompSurat = {
 
     const procNomorPlaceholder = computed(() => {
       const tpl = getResolvedTemplate({ jenis_surat: procForm.jenis_surat, template_id: procForm.template_id });
-      if (tpl && tpl.nomor_format === 'rt_gka') return 'Contoh: 001/RT-GKA/XII/2026';
-      return 'Contoh: 001/RT.09 - RW.04/2026';
+      const cfg = getEffectiveSettings();
+      const n = parseRtRwLocal(cfg.nama_rt);
+      const yr = new Date().getFullYear();
+      const rom = ROMAN_MONTHS[new Date().getMonth()] || 'I';
+      if (tpl && tpl.nomor_format === 'rt_gka') return 'Contoh: 001/RT-GKA/' + rom + '/' + yr;
+      return 'Contoh: 001/RT.' + n.rt2 + ' - RW.' + n.rw2 + '/' + yr;
     });
 
     function formatLongDateID(val) {
@@ -7242,23 +7404,13 @@ window.CompSurat = {
       return parseInt(p[2], 10) + ' ' + (MONTH_NAMES_FULL[mIdx] || p[1]) + ' ' + p[0];
     }
 
-    function buildSuratRenderModel(it, overrideTemplate) {
+    function buildSuratRenderModel(it, overrideTemplate, overrideSettings) {
       const item = it || {};
-      const cfg = props.settings || {};
+      const cfg = getEffectiveSettings(overrideSettings);
       const tpl = overrideTemplate || getResolvedTemplate(item);
       const extraData = parseExtraDataObj(item);
 
-      const s = String(cfg.nama_rt || 'RT 009 / RW 004');
-      const mRt = s.match(/RT\.?\s*0*(\d+)/i);
-      const mRw = s.match(/RW\.?\s*0*(\d+)/i);
-      const rtNum = mRt ? parseInt(mRt[1], 10) : 9;
-      const rwNum = mRw ? parseInt(mRw[1], 10) : 4;
-      const n = {
-        rt2: String(rtNum).padStart(2, '0'),
-        rw2: String(rwNum).padStart(2, '0'),
-        rt3: String(rtNum).padStart(3, '0'),
-        rw3: String(rwNum).padStart(3, '0')
-      };
+      const n = parseRtRwLocal(cfg.nama_rt);
 
       const kelKec = String(cfg.kelurahan || 'Kelurahan Serua Indah, Kecamatan Ciputat').trim();
       const kelKecClean = kelKec.replace(/,/g, '');
@@ -7273,8 +7425,8 @@ window.CompSurat = {
         kotaShort,
         sekretariat: String(cfg.alamat_sekretariat || ('Griya Kedaung Asri Blok B13 RT. ' + n.rt3 + ' RW. ' + n.rw3)).trim(),
         kodePos: String(cfg.kode_pos || '15414').trim(),
-        ketuaRw: String(cfg.ketua_rw || 'FIRMAN SUTANTO').trim().toUpperCase(),
-        ketuaRt: String(cfg.ketua_rt || 'SANDI MEILANDI').trim().toUpperCase()
+        ketuaRw: String(cfg.ketua_rw || ('Ketua RW.' + n.rw2)).trim().toUpperCase(),
+        ketuaRt: String(cfg.ketua_rt || ('Ketua RT.' + n.rt2)).trim().toUpperCase()
       };
 
       const w = wargaList.value.find(x => String(x.id) === String(item.warga_id)) || {};
@@ -7320,7 +7472,12 @@ window.CompSurat = {
         kelurahan: kop.kelKecClean,
         kota: kop.kotaFull,
         kota_short: kop.kotaShort,
-        tanggal: tglLong
+        tanggal: tglLong,
+        ketua_rt: String(cfg.ketua_rt || '').trim() || ('Ketua RT.' + n.rt2),
+        ketua_rw: String(cfg.ketua_rw || '').trim() || ('Ketua RW.' + n.rw2),
+        sekretaris_rt: String(cfg.sekretaris_rt || '').trim() || 'Sekretaris RT',
+        sekretariat: kop.sekretariat,
+        kode_pos: kop.kodePos
       });
       Object.keys(extraData).forEach(ek => { vars[ek] = extraData[ek] || '-'; });
 
@@ -7367,7 +7524,8 @@ window.CompSurat = {
     }
 
     const previewOverrideTpl = ref(null);
-    const previewRender = computed(() => buildSuratRenderModel(previewItem.value, previewOverrideTpl.value));
+    const previewOverrideSettings = ref(null);
+    const previewRender = computed(() => buildSuratRenderModel(previewItem.value, previewOverrideTpl.value, previewOverrideSettings.value));
 
     /* ===================== EXPORT PDF A4 RESMI DINAMIS (jsPDF + TTD & STEMPEL) ===================== */
     function loadExternalScript(src) {
@@ -7427,7 +7585,7 @@ window.CompSurat = {
       });
     }
 
-    async function buildSuratJsPdfDoc(item, includeTtdFlag, overrideTpl) {
+    async function buildSuratJsPdfDoc(item, includeTtdFlag, overrideTpl, overrideSettings) {
       const jsPDF = await ensureJsPdf();
       await ensureSigAssetsLoaded();
       const styles = parseTtdStyles();
@@ -7454,7 +7612,7 @@ window.CompSurat = {
         }
       }
 
-      const model = buildSuratRenderModel(item, overrideTpl);
+      const model = buildSuratRenderModel(item, overrideTpl, overrideSettings);
       const { tpl, n, kop, bio } = model;
       const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
       const pageW = doc.internal.pageSize.getWidth();
@@ -7671,7 +7829,7 @@ window.CompSurat = {
     async function downloadSuratPdf() {
       exportingPdf.value = true;
       try {
-        const doc = await buildSuratJsPdfDoc(previewItem.value, previewIncludeTtd.value, previewOverrideTpl.value);
+        const doc = await buildSuratJsPdfDoc(previewItem.value, previewIncludeTtd.value, previewOverrideTpl.value, previewOverrideSettings.value);
         const safeName = ('Surat_' + (previewItem.value.nomor_surat || previewItem.value.id || 'Draft') + '_' + (previewItem.value.nama_pemohon || 'Warga')).replace(/[^a-zA-Z0-9_-]+/g, '_');
         doc.save(safeName + '.pdf');
         $q.notify({ type: 'positive', message: 'PDF surat berhasil diunduh: ' + safeName + '.pdf' });
@@ -7720,6 +7878,9 @@ window.CompSurat = {
           templatesList.value = tplRes.templates;
         } else {
           templatesList.value = SiwargaAPI.parseSuratTemplates(props.settings);
+        }
+        if (tplRes && tplRes.identity && typeof tplRes.identity === 'object') {
+          Object.assign(serverIdentity, tplRes.identity);
         }
       } catch (err) {
         $q.notify({ type: 'negative', message: err.message });
@@ -7830,8 +7991,9 @@ window.CompSurat = {
       }
     }
 
-    function openPreview(row, overrideTpl) {
+    function openPreview(row, overrideTpl, overrideCfg) {
       previewOverrideTpl.value = overrideTpl || null;
+      previewOverrideSettings.value = overrideCfg || null;
       previewItem.value = row;
       previewIncludeTtd.value = true;
       previewDialog.value = true;
@@ -7863,14 +8025,35 @@ window.CompSurat = {
       });
     }
 
-    /* ===================== KELOLA MASTER TEMPLATE SURAT DINAMIS ===================== */
+    /* ===================== KELOLA MASTER TEMPLATE & IDENTITAS PEJABAT SURAT ===================== */
+    function syncIdentityDraftFromActive() {
+      const cfg = getEffectiveSettings();
+      Object.assign(identityDraft, {
+        nama_rt: String(cfg.nama_rt || ''),
+        nama_lingkungan: String(cfg.nama_lingkungan || ''),
+        ketua_rt: String(cfg.ketua_rt || ''),
+        ketua_rw: String(cfg.ketua_rw || ''),
+        sekretaris_rt: String(cfg.sekretaris_rt || ''),
+        alamat_sekretariat: String(cfg.alamat_sekretariat || ''),
+        kelurahan: String(cfg.kelurahan || ''),
+        kota: String(cfg.kota || ''),
+        kode_pos: String(cfg.kode_pos || '')
+      });
+    }
+
     function openTemplateManager() {
       templatesDraft.value = JSON.parse(JSON.stringify(templatesList.value || []));
       if (!templatesDraft.value.length) {
         templatesDraft.value = JSON.parse(JSON.stringify(SiwargaAPI.DEFAULT_SURAT_TEMPLATES || []));
       }
+      syncIdentityDraftFromActive();
       selectTemplateForEdit(0);
       templateMgrDialog.value = true;
+    }
+
+    function openTemplateManagerFromProcess() {
+      identityPanelOpen.value = true;
+      openTemplateManager();
     }
 
     function selectTemplateForEdit(idx) {
@@ -8012,18 +8195,42 @@ window.CompSurat = {
         extra_data: sampleEx,
         created_at: new Date().toISOString()
       };
-      openPreview(sampleRow, JSON.parse(JSON.stringify(editingTpl.value)));
+      openPreview(sampleRow, JSON.parse(JSON.stringify(editingTpl.value)), Object.assign({}, identityDraft));
+    }
+
+    async function saveIdentityOnly() {
+      savingTemplates.value = true;
+      try {
+        const res = await SiwargaAPI.call('saveSuratTemplates', {
+          identity: Object.assign({}, identityDraft)
+        });
+        if (res && res.identity) Object.assign(serverIdentity, res.identity);
+        const patch = (res && res.settings_patch) || Object.assign({}, identityDraft);
+        emit('settings-updated', Object.assign({}, props.settings || {}, patch));
+        $q.notify({ type: 'positive', message: 'Identitas RT/RW, Ketua RT, & Ketua RW berhasil diperbarui dan otomatis berlaku di seluruh surat.' });
+      } catch (err) {
+        $q.notify({ type: 'negative', message: err.message });
+      } finally {
+        savingTemplates.value = false;
+      }
     }
 
     async function saveAllTemplates() {
       savingTemplates.value = true;
       try {
-        const res = await SiwargaAPI.call('saveSuratTemplates', { templates: templatesDraft.value });
+        const res = await SiwargaAPI.call('saveSuratTemplates', {
+          templates: templatesDraft.value,
+          identity: Object.assign({}, identityDraft)
+        });
         templatesList.value = (res && res.templates) || templatesDraft.value;
-        if (res && res.surat_templates_json !== undefined) {
-          emit('settings-updated', Object.assign({}, props.settings || {}, { surat_templates_json: res.surat_templates_json }));
-        }
-        $q.notify({ type: 'positive', message: 'Master Template Surat (' + templatesList.value.length + ' format) berhasil disimpan.' });
+        if (res && res.identity) Object.assign(serverIdentity, res.identity);
+        const patch = Object.assign(
+          {},
+          (res && res.settings_patch) || {},
+          res && res.surat_templates_json !== undefined ? { surat_templates_json: res.surat_templates_json } : {}
+        );
+        emit('settings-updated', Object.assign({}, props.settings || {}, patch));
+        $q.notify({ type: 'positive', message: 'Identitas Pejabat & Master Template Surat (' + templatesList.value.length + ' format) berhasil disimpan.' });
         templateMgrDialog.value = false;
       } catch (err) {
         $q.notify({ type: 'negative', message: err.message });
@@ -8071,6 +8278,7 @@ window.CompSurat = {
       statusColor, statusBorderHex, onSelectTemplate, openCreateDialog, submitCreate,
       openProcessDialog, submitProcess, openPreview, openSecureSuratPdf, downloadSuratPdf, printSurat, deleteSurat,
       templateMgrDialog, savingTemplates, templatesDraft, selectedTplIndex, editingTpl, editingKetentuanText,
+      identityPanelOpen, identityDraft, activeIdentitySummary, nomorFormatOptions, openTemplateManagerFromProcess, saveIdentityOnly,
       bioCatalogOptions, availableVarChips, openTemplateManager, selectTemplateForEdit, addNewTemplate,
       duplicateTemplate, removeTemplate, moveTemplate, moveArrayItem, addBioFieldRow, onBioFieldKeyChange,
       addCustomFieldRow, autoSyncCustomKey, copyPlaceholderToken, previewEditingTemplate, saveAllTemplates,
@@ -23455,9 +23663,9 @@ window.CompProfile = {
           kelurahan: '',
           kota: '',
           ketua_rt: '',
-          ketua_rw: 'FIRMAN SUSANTO',
-          alamat_sekretariat: 'Griya Kedaung Asri Blok B13 RT. 009 RW. 004',
-          kode_pos: '15414',
+          ketua_rw: '',
+          alamat_sekretariat: '',
+          kode_pos: '',
           sekretaris_rt: '',
           sekretaris2_rt: '',
           bendahara_rt: '',
