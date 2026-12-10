@@ -6873,17 +6873,21 @@ window.CompSurat = {
                     </div>
                   </q-card-section>
                   <q-separator />
-                  <q-list separator style="max-height: 70vh; overflow-y: auto;">
+                  <q-list ref="tplListRef" separator style="max-height: 70vh; overflow-y: auto;">
                     <q-item
                       v-for="(tpl, idx) in templatesDraft"
                       :key="'tpl-list-' + tpl.id + '-' + idx"
                       clickable
                       :active="selectedTplIndex === idx"
                       active-class="bg-teal-1 text-teal-10"
+                      :style="tpl._isNew ? 'border-left: 4px solid #f59e0b; background: #fffbeb;' : ''"
                       @click="selectTemplateForEdit(idx)"
                     >
                       <q-item-section>
-                        <q-item-label class="text-weight-bold">{{ tpl.nama || '(Tanpa Nama)' }}</q-item-label>
+                        <q-item-label class="text-weight-bold row items-center q-gutter-xs">
+                          <span>{{ tpl.nama || '(Tanpa Nama)' }}</span>
+                          <q-badge v-if="tpl._isNew" color="deep-orange-7" text-color="white" style="font-size: 10px;">BARU</q-badge>
+                        </q-item-label>
                         <q-item-label caption class="ellipsis">{{ tpl.judul }}</q-item-label>
                         <div class="row q-gutter-xs q-mt-xs">
                           <q-badge :color="tpl.aktif !== false ? 'positive' : 'grey-6'">
@@ -6915,11 +6919,20 @@ window.CompSurat = {
               </div>
 
               <!-- Kolom Kanan: Editor Detail Template Terpilih -->
-              <div class="col-12 col-md-8" v-if="editingTpl">
-                <q-card flat bordered class="bg-white q-pa-md">
+              <div ref="tplEditorRef" class="col-12 col-md-8" v-if="editingTpl">
+                <q-card flat bordered class="bg-white q-pa-md" :style="editingTpl._isNew ? 'border: 2px solid #f59e0b;' : ''">
+                  <q-banner v-if="editingTpl._isNew" dense rounded class="bg-amber-1 text-amber-10 q-mb-md" style="border: 1px solid #fbbf24;">
+                    <template #avatar><q-icon name="fiber_new" color="deep-orange-7" size="26px" /></template>
+                    <div class="text-caption">
+                      <strong>Format Surat Baru (Belum Disimpan):</strong> Silakan ubah <strong>Nama Jenis Surat</strong>, <strong>Judul Resmi</strong>, dan isi paragraf di bawah ini, lalu klik tombol <strong>Simpan Semua</strong> di kanan atas.
+                    </div>
+                  </q-banner>
                   <div class="row items-center justify-between q-mb-sm q-col-gutter-xs">
                     <div class="col-12 col-sm">
-                      <div class="text-subtitle1 text-weight-bold text-indigo-9">Edit Format: {{ editingTpl.nama || 'Template Baru' }}</div>
+                      <div class="text-subtitle1 text-weight-bold text-indigo-9 row items-center q-gutter-xs">
+                        <span>{{ editingTpl._isNew ? 'Buat Format Baru:' : 'Edit Format:' }} {{ editingTpl.nama || 'Template Baru' }}</span>
+                        <q-badge v-if="editingTpl._isNew" color="deep-orange-7" text-color="white">BARU</q-badge>
+                      </div>
                       <div class="text-caption text-grey-6">Setiap perubahan isi teks, biodata, atau kolom isian akan langsung berlaku di pratinjau, cetak, &amp; PDF.</div>
                     </div>
                     <div class="col-12 col-sm-auto row q-gutter-xs items-center">
@@ -6931,7 +6944,7 @@ window.CompSurat = {
 
                   <div class="row q-col-gutter-sm">
                     <div class="col-12 col-sm-6">
-                      <q-input v-model="editingTpl.nama" outlined dense label="Nama Jenis Surat (di Pilihan Warga) *" />
+                      <q-input ref="tplNamaInputRef" v-model="editingTpl.nama" outlined dense label="Nama Jenis Surat (di Pilihan Warga) *" />
                     </div>
                     <div class="col-12 col-sm-6">
                       <q-input v-model="editingTpl.judul" outlined dense label="Judul Resmi di Atas Surat (Huruf Kapital) *" />
@@ -7103,7 +7116,7 @@ window.CompSurat = {
     </div>
   `,
   setup(props, { emit }) {
-    const { ref, reactive, computed, onMounted, watch } = Vue;
+    const { ref, reactive, computed, onMounted, watch, nextTick } = Vue;
     const $q = Quasar.useQuasar();
     const isAdmin = computed(() => SiwargaAPI.isAdminRole(props.user, props.settings));
     const loading = ref(false);
@@ -7132,7 +7145,10 @@ window.CompSurat = {
     const templatesDraft = ref([]);
     const selectedTplIndex = ref(0);
     const editingKetentuanText = ref('');
-    const identityPanelOpen = ref(true);
+    const tplListRef = ref(null);
+    const tplEditorRef = ref(null);
+    const tplNamaInputRef = ref(null);
+    const identityPanelOpen = ref(false);
     const serverIdentity = reactive({
       nama_rt: '', nama_lingkungan: '', ketua_rt: '', ketua_rw: '',
       sekretaris_rt: '', alamat_sekretariat: '', kelurahan: '', kota: '', kode_pos: ''
@@ -8062,9 +8078,33 @@ window.CompSurat = {
       editingKetentuanText.value = cur && Array.isArray(cur.ketentuan) ? cur.ketentuan.join('\n') : '';
     }
 
+    function focusNewTemplateEditor() {
+      identityPanelOpen.value = false;
+      nextTick(() => {
+        try {
+          const listEl = tplListRef.value && tplListRef.value.$el ? tplListRef.value.$el : tplListRef.value;
+          if (listEl && typeof listEl.scrollTop === 'number') listEl.scrollTop = 0;
+        } catch (e) {}
+        try {
+          const edEl = tplEditorRef.value;
+          if (edEl && typeof edEl.scrollIntoView === 'function') {
+            edEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          }
+        } catch (e) {}
+        setTimeout(() => {
+          try {
+            if (tplNamaInputRef.value && typeof tplNamaInputRef.value.focus === 'function') {
+              tplNamaInputRef.value.focus();
+              if (typeof tplNamaInputRef.value.select === 'function') tplNamaInputRef.value.select();
+            }
+          } catch (e) {}
+        }, 120);
+      });
+    }
+
     function addNewTemplate() {
       const num = templatesDraft.value.length + 1;
-      templatesDraft.value.push({
+      templatesDraft.value.unshift({
         id: 'surat_baru_' + Date.now().toString(36),
         nama: 'Surat Keterangan Baru ' + num,
         judul: 'SURAT KETERANGAN',
@@ -8092,9 +8132,16 @@ window.CompSurat = {
         ketentuan: [],
         penutup: 'Demikian surat keterangan ini dibuat untuk dapat dipergunakan sebagaimana mestinya.',
         ttd_kiri: 'ketua_rw',
-        aktif: true
+        aktif: true,
+        _isNew: true
       });
-      selectTemplateForEdit(templatesDraft.value.length - 1);
+      selectTemplateForEdit(0);
+      focusNewTemplateEditor();
+      $q.notify({
+        type: 'info',
+        icon: 'fiber_new',
+        message: 'Format surat baru ditambahkan di urutan paling atas (berlabel BARU). Silakan ubah nama & isinya lalu klik Simpan Semua.'
+      });
     }
 
     function duplicateTemplate(idx) {
@@ -8103,8 +8150,15 @@ window.CompSurat = {
       const copy = JSON.parse(JSON.stringify(src));
       copy.id = (src.id || 'tpl') + '_copy_' + Date.now().toString(36).slice(-4);
       copy.nama = (src.nama || 'Template') + ' (Salinan)';
+      copy._isNew = true;
       templatesDraft.value.splice(idx + 1, 0, copy);
       selectTemplateForEdit(idx + 1);
+      focusNewTemplateEditor();
+      $q.notify({
+        type: 'info',
+        icon: 'content_copy',
+        message: 'Template berhasil diduplikat (berlabel BARU). Silakan sesuaikan lalu klik Simpan Semua.'
+      });
     }
 
     function removeTemplate(idx) {
@@ -8218,8 +8272,13 @@ window.CompSurat = {
     async function saveAllTemplates() {
       savingTemplates.value = true;
       try {
+        const cleanTemplates = (templatesDraft.value || []).map(t => {
+          const c = Object.assign({}, t);
+          delete c._isNew;
+          return c;
+        });
         const res = await SiwargaAPI.call('saveSuratTemplates', {
-          templates: templatesDraft.value,
+          templates: cleanTemplates,
           identity: Object.assign({}, identityDraft)
         });
         templatesList.value = (res && res.templates) || templatesDraft.value;
@@ -8278,6 +8337,7 @@ window.CompSurat = {
       statusColor, statusBorderHex, onSelectTemplate, openCreateDialog, submitCreate,
       openProcessDialog, submitProcess, openPreview, openSecureSuratPdf, downloadSuratPdf, printSurat, deleteSurat,
       templateMgrDialog, savingTemplates, templatesDraft, selectedTplIndex, editingTpl, editingKetentuanText,
+      tplListRef, tplEditorRef, tplNamaInputRef,
       identityPanelOpen, identityDraft, activeIdentitySummary, nomorFormatOptions, openTemplateManagerFromProcess, saveIdentityOnly,
       bioCatalogOptions, availableVarChips, openTemplateManager, selectTemplateForEdit, addNewTemplate,
       duplicateTemplate, removeTemplate, moveTemplate, moveArrayItem, addBioFieldRow, onBioFieldKeyChange,
