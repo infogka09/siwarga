@@ -24689,16 +24689,16 @@ window.CompProfile = {
             minHeight: size + 'px',
             maxHeight: size + 'px',
             flex: '0 0 ' + size + 'px',
-            borderRadius: Math.round(size * 0.24) + 'px',
-            background: variant === 'light' ? '#ffffff' : 'linear-gradient(135deg, #0f766e 0%, #115e59 100%)',
-            boxShadow: '0 2px 8px rgba(15, 118, 110, 0.22)'
+            borderRadius: src ? '0px' : (Math.round(size * 0.24) + 'px'),
+            background: src ? 'transparent' : (variant === 'light' ? '#ffffff' : 'linear-gradient(135deg, #0f766e 0%, #115e59 100%)'),
+            boxShadow: src ? 'none' : '0 2px 8px rgba(15, 118, 110, 0.22)'
           }"
         >
           <img
             v-if="src"
             :src="src"
             alt="Logo Perumahan GKA"
-            style="width:100%;height:100%;object-fit:contain;padding:3px;"
+            style="width:100%;height:100%;object-fit:contain;display:block;background:transparent;"
           />
           <svg v-else viewBox="0 0 64 64" :width="size" :height="size" xmlns="http://www.w3.org/2000/svg" aria-label="Logo Perumahan GKA">
             <!-- Siluet atap cluster perumahan + aksen emas -->
