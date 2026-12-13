@@ -3440,6 +3440,19 @@
         saveMockDb(db);
         return t;
       }
+      case 'deleteBuktiIpl': {
+        const u = needAuth();
+        const tid = String((payload && (payload.tagihan_id || payload.id)) || '').trim();
+        const t = db.tagihan.find(function (x) { return String(x.id) === tid; });
+        if (!t) throw new Error('Tagihan tidak ditemukan.');
+        if (!canManageFinance(u, db.settings) && String(t.kk_id) !== String(u.kk_id)) throw new Error('Bukan tagihan rumah tangga Anda.');
+        if (String(t.status || '').toLowerCase() === 'lunas') throw new Error('Tagihan Lunas tidak dapat dihapus buktinya.');
+        t.bukti_url = '';
+        t.bukti_id = '';
+        t.tanggal_upload = '';
+        saveMockDb(db);
+        return { tagihan: t, updatedCount: 1, drive_trashed: true, file_id: 'mock_deleted' };
+      }
       case 'submitRapelIpl': {
         const u = needAuth();
         const isStaff = canManageFinance(u, db.settings);
@@ -11927,6 +11940,13 @@ window.CompFinanceIpl = {
                   @click="openProofPreview(row)"
                 />
                 <q-btn
+                  v-if="canDeleteProof(row)"
+                  outline dense no-caps size="sm"
+                  color="negative" icon="delete_forever" label="Hapus Bukti"
+                  :loading="deletingProofId === row.id"
+                  @click="confirmDeleteProof(row)"
+                />
+                <q-btn
                   v-if="canManage && (row.status === 'Belum Bayar' || row.status === 'Ditolak')"
                   outline dense size="sm" color="green-7" icon="chat"
                   :loading="sendingSingleId === row.id"
@@ -12028,6 +12048,14 @@ window.CompFinanceIpl = {
                 outline dense size="sm" color="indigo-8" icon="image" label="Bukti"
                 @click="openProofPreview(props.row)"
               />
+              <q-btn
+                v-if="canDeleteProof(props.row)"
+                outline dense size="sm" color="negative" icon="delete_forever" label="Hapus Bukti"
+                :loading="deletingProofId === props.row.id"
+                @click="confirmDeleteProof(props.row)"
+              >
+                <q-tooltip>Hapus gambar bukti dari aplikasi &amp; Google Drive</q-tooltip>
+              </q-btn>
               <q-btn
                 v-if="isSuperadmin && props.row.status !== 'Lunas'"
                 outline dense size="sm" color="negative" icon="delete_outline"
@@ -12629,16 +12657,26 @@ window.CompFinanceIpl = {
               <span class="text-caption text-grey-6 gt-xs q-ml-xs">(Klik gambar untuk zoom cepat)</span>
             </div>
             <div v-else class="text-caption text-grey-7">Pratinjau Dokumen Drive</div>
-            <q-btn
-              v-if="proofItem.bukti_url"
-              outline dense size="sm"
-              color="indigo-8"
-              icon="open_in_new"
-              label="Buka Asli"
-              type="a"
-              :href="proofItem.bukti_url"
-              target="_blank"
-            />
+            <div class="row items-center q-gutter-xs">
+              <q-btn
+                v-if="canDeleteProof(proofItem)"
+                outline dense no-caps size="sm"
+                color="negative" icon="delete_forever" label="Hapus Bukti & Drive"
+                class="q-px-sm"
+                :loading="deletingProofId === proofItem.id"
+                @click="confirmDeleteProof(proofItem, true)"
+              />
+              <q-btn
+                v-if="proofItem.bukti_url"
+                outline dense size="sm"
+                color="indigo-8"
+                icon="open_in_new"
+                label="Buka Asli"
+                type="a"
+                :href="proofItem.bukti_url"
+                target="_blank"
+              />
+            </div>
           </div>
 
           <q-card-section
@@ -13467,6 +13505,45 @@ window.CompFinanceIpl = {
       else executeSubmitUpload();
     }
 
+    const deletingProofId = ref('');
+
+    function canDeleteProof(row) {
+      if (!row || !(row.bukti_url || row.bukti_id)) return false;
+      const st = String(row.status || '').trim();
+      if (st.toLowerCase() === 'lunas') return false;
+      const isRevised = String(row.catatan_bendahara || '').indexOf('[Revisi') !== -1;
+      if (st !== 'Ditolak' && st !== 'Belum Bayar' && !isRevised) return false;
+      if (canManage.value) return true;
+      return String(row.kk_id || '').trim() === String((props.user && props.user.kk_id) || '').trim();
+    }
+
+    function confirmDeleteProof(row, closePreviewAfter) {
+      if (!row || !row.id) return;
+      $q.dialog({
+        title: 'Hapus Gambar Bukti & File Drive?',
+        message: 'Hapus file bukti pembayaran IPL Rumah ' + (row.no_rumah || '-') + ' periode ' + SiwargaAPI.formatPeriodeID(row.periode) + ' dari aplikasi sekaligus memindahkan filenya ke Sampah (Trash) Google Drive?',
+        cancel: { label: 'Batal', flat: true },
+        ok: { label: 'Ya, Hapus Bukti', color: 'negative', unelevated: true },
+        persistent: true
+      }).onOk(async () => {
+        deletingProofId.value = row.id;
+        try {
+          const res = await SiwargaAPI.call('deleteBuktiIpl', { tagihan_id: row.id });
+          const driveNote = res && res.drive_trashed
+            ? ' & file di Google Drive berhasil dihapus.'
+            : ' dari data tagihan.';
+          $q.notify({ type: 'positive', message: 'Gambar bukti pembayaran berhasil dihapus' + driveNote });
+          if (closePreviewAfter) proofDialog.value = false;
+          emit('refresh-badges');
+          loadData();
+        } catch (err) {
+          $q.notify({ type: 'negative', message: err.message });
+        } finally {
+          deletingProofId.value = '';
+        }
+      });
+    }
+
     async function openProofPreview(bill) {
       proofItem.value = Object.assign({}, bill || {});
       proofZoom.value = 1;
@@ -14071,7 +14148,7 @@ window.CompFinanceIpl = {
       exportingExcel, excelPeriodLabel, excelCounts, exportIplExcel,
       statusColor, loadData, openGenerateDialog, submitGenerate,
       openUploadDialog, onPickFile, triggerUploadCamera, triggerUploadGallery, onUploadCameraPicked, submitUpload, openRapelDialog, filterKkSelect, filterRapelPeriodeSelect, addAllUnpaidToCustom, onSelectRapelKk, setRapelEndCurrent, setRapelEndYear, onPickRapelFile, triggerRapelCamera, triggerRapelGallery, onRapelCameraPicked, submitRapel,
-      openProofPreview, zoomProof, toggleProofZoom, rotateProof, resetProofView, copyRekening,
+      openProofPreview, deletingProofId, canDeleteProof, confirmDeleteProof, zoomProof, toggleProofZoom, rotateProof, resetProofView, copyRekening,
       buildWaMeLink, sendSingleWa, openWaBulkDialog, selectAllWa, submitWaBulk, openWaLogDialog,
       formatRupiah: SiwargaAPI.formatRupiah, formatRibuan: SiwargaAPI.formatRibuan, parseRibuan: SiwargaAPI.parseRibuan, syncRibuanDom: SiwargaAPI.syncRibuanDom, formatDateID: SiwargaAPI.formatDateID, formatPeriodeID: SiwargaAPI.formatPeriodeID, formatPeriodsSummary: SiwargaAPI.formatPeriodsSummary
     };
@@ -14275,6 +14352,7 @@ window.CompFinanceVerif = {
                   </div>
                   <div class="row items-center justify-end q-mt-sm q-pt-xs q-gutter-xs" style="border-top: 1px dashed #e2e8f0;">
                     <q-btn v-if="row.bukti_url" outline dense no-caps size="sm" color="indigo-7" icon="image" label="Lihat Bukti" class="q-px-sm" @click="openProofPreview(row)" />
+                    <q-btn v-if="row.status === 'Ditolak' && (row.bukti_url || row.bukti_id)" outline dense no-caps size="sm" color="negative" icon="delete_forever" label="Hapus Bukti" class="q-px-sm" :loading="deletingProofId === row.id" @click="confirmDeleteProof(row)" />
                     <q-btn v-if="canRevert" outline dense no-caps size="sm" color="amber-9" icon="undo" label="Revisi" class="q-px-sm" @click="openActionDialog(row, 'revert')" />
                   </div>
                 </div>
@@ -14322,6 +14400,17 @@ window.CompFinanceVerif = {
                     @click="openProofPreview(props.row)"
                   >
                     <q-tooltip>Preview gambar bukti pembayaran</q-tooltip>
+                  </q-btn>
+                  <q-btn
+                    v-if="props.row.status === 'Ditolak' && (props.row.bukti_url || props.row.bukti_id)"
+                    outline dense size="sm"
+                    color="negative"
+                    icon="delete_forever"
+                    label="Hapus Bukti"
+                    :loading="deletingProofId === props.row.id"
+                    @click="confirmDeleteProof(props.row)"
+                  >
+                    <q-tooltip>Hapus gambar bukti yang ditolak dari aplikasi &amp; Google Drive</q-tooltip>
                   </q-btn>
                   <q-btn
                     v-if="canRevert"
@@ -14432,7 +14521,16 @@ window.CompFinanceVerif = {
               ]"
               color="amber-9"
               dense
-              class="q-mb-md text-body2"
+              class="q-mb-sm text-body2"
+              @update:model-value="val => { if (val === 'Belum Bayar') deleteProofOnAction = true; else deleteProofOnAction = false; }"
+            />
+            <q-checkbox
+              v-if="(actionType === 'reject' || actionType === 'revert') && (selectedItem.bukti_url || selectedItem.bukti_id)"
+              v-model="deleteProofOnAction"
+              dense
+              color="negative"
+              label="Sekalian hapus file gambar bukti dari aplikasi & Google Drive"
+              class="text-caption text-negative text-weight-medium q-mb-md"
             />
             <q-input
               v-model="catatanBendahara"
@@ -14555,6 +14653,8 @@ window.CompFinanceVerif = {
     const selectedItem = ref({});
     const catatanBendahara = ref('');
     const revertTargetStatus = ref('Menunggu Verifikasi');
+    const deleteProofOnAction = ref(false);
+    const deletingProofId = ref('');
     const approveMode = ref('catat_kas');
     const rekeningLamaInfo = ref('');
     const addToLegacyCard = ref(false);
@@ -14763,6 +14863,7 @@ window.CompFinanceVerif = {
       selectedItem.value = item;
       actionType.value = type;
       revertTargetStatus.value = 'Menunggu Verifikasi';
+      deleteProofOnAction.value = type === 'reject';
       const noteLow = String((item && item.catatan_warga) || '').toLowerCase();
       const looksLegacy = type === 'approve' && /rek(?:ening)?\s*lama|pengurus\s*lama|rt\s*lama/.test(noteLow);
       approveMode.value = looksLegacy ? 'rekening_lama' : 'catat_kas';
@@ -14791,6 +14892,7 @@ window.CompFinanceVerif = {
           batch_id: selectedItem.value.isBatch ? selectedItem.value.batch_id : (actionType.value === 'revert' && selectedItem.value.batch_id ? selectedItem.value.batch_id : ''),
           action: actionType.value,
           target_status: revertTargetStatus.value,
+          delete_proof: (actionType.value === 'reject' || actionType.value === 'revert') && Boolean(deleteProofOnAction.value),
           catatan_bendahara: catatanBendahara.value,
           skip_kas: isSkipKas,
           rekening_lama_info: isSkipKas ? rekeningLamaInfo.value : '',
@@ -14803,13 +14905,14 @@ window.CompFinanceVerif = {
         const emailNote = (res && res.emailResult && res.emailResult.sent)
           ? (' Notifikasi email terkirim ke ' + res.emailResult.to + '.')
           : '';
+        const driveNote = (res && res.drive_trashed) ? ' (File bukti di Google Drive ikut dihapus.)' : '';
         const msg = actionType.value === 'approve'
           ? (isSkipKas
             ? ('Pembayaran' + cnt + ' disetujui Lunas (Rekening Lama — TIDAK menambah saldo Kas Rekening Aktif)!' + emailNote)
             : ('Pembayaran' + cnt + ' disetujui Lunas & otomatis tercatat di Kas Masuk!' + emailNote))
           : (actionType.value === 'revert'
-            ? ('Verifikasi' + cnt + ' direvisi: dikembalikan ke status ' + revertTargetStatus.value + '.')
-            : ('Bukti' + cnt + ' ditolak. Warga dapat mengunggah ulang bukti pembayaran.' + emailNote));
+            ? ('Verifikasi' + cnt + ' direvisi: dikembalikan ke status ' + revertTargetStatus.value + '.' + driveNote)
+            : ('Bukti' + cnt + ' ditolak. Warga dapat mengunggah ulang bukti pembayaran.' + driveNote + emailNote));
         $q.notify({ type: 'positive', message: msg });
         actionDialog.value = false;
         emit('refresh-badges');
@@ -14828,16 +14931,40 @@ window.CompFinanceVerif = {
       }
     }
 
+    function confirmDeleteProof(row) {
+      if (!row || !row.id) return;
+      $q.dialog({
+        title: 'Hapus Gambar Bukti & File Drive?',
+        message: 'Hapus gambar bukti pembayaran Rumah ' + (row.no_rumah || '-') + ' (' + SiwargaAPI.formatPeriodeID(row.periode) + ') dari aplikasi dan pindahkan file aslinya ke Sampah (Trash) Google Drive?',
+        cancel: { label: 'Batal', flat: true },
+        ok: { label: 'Ya, Hapus Bukti', color: 'negative', unelevated: true },
+        persistent: true
+      }).onOk(async () => {
+        deletingProofId.value = row.id;
+        try {
+          const res = await SiwargaAPI.call('deleteBuktiIpl', { tagihan_id: row.id });
+          const driveNote = res && res.drive_trashed ? ' & file di Google Drive ikut dihapus.' : '.';
+          $q.notify({ type: 'positive', message: 'Bukti pembayaran berhasil dihapus' + driveNote });
+          emit('refresh-badges');
+          await loadData();
+        } catch (err) {
+          $q.notify({ type: 'negative', message: err.message });
+        } finally {
+          deletingProofId.value = '';
+        }
+      });
+    }
+
     onMounted(loadData);
 
     return {
       tab, loading, saving, canRevert, pendingList, pendingCards, filteredPendingCards,
       historyList, filteredHistoryList, historyPeriodeOptions, histColumns,
       searchPending, searchHistory, filterHistoryStatus, filterHistoryPeriode, mobileHistLimit,
-      actionDialog, actionType, selectedItem, catatanBendahara, revertTargetStatus,
+      actionDialog, actionType, selectedItem, catatanBendahara, revertTargetStatus, deleteProofOnAction, deletingProofId,
       approveMode, approveModeOptions, rekeningLamaInfo, addToLegacyCard, canEditLegacyCard, hasLegacyNoteHint, isLegacyApproved, onChangeApproveMode,
       proofDialog, proofItem, proofZoom, proofRotate,
-      loadData, openActionDialog, submitVerify, openProofPreview, zoomProof, rotateProof, resetProofView, verifyFromPreview,
+      loadData, openActionDialog, submitVerify, confirmDeleteProof, openProofPreview, zoomProof, rotateProof, resetProofView, verifyFromPreview,
       formatRupiah: SiwargaAPI.formatRupiah, formatDateID: SiwargaAPI.formatDateID, formatPeriodeID: SiwargaAPI.formatPeriodeID
     };
   }
