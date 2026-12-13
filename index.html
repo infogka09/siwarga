@@ -704,6 +704,80 @@
     }
   }
 
+  .hp-trap-field {
+    position: absolute !important;
+    left: -9999px !important;
+    width: 1px !important;
+    height: 1px !important;
+    opacity: 0 !important;
+    pointer-events: none !important;
+  }
+
+  .human-captcha-box {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 10px 14px;
+    border-radius: 12px;
+    border: 1.5px solid #cbd5e1;
+    background: #f8fafc;
+    cursor: pointer;
+    user-select: none;
+    transition: border-color 0.2s ease, background-color 0.2s ease, box-shadow 0.2s ease;
+  }
+
+  .human-captcha-box:hover {
+    border-color: #0f766e;
+    background: #f0fdfa;
+  }
+
+  .human-captcha-box.is-verified {
+    border-color: #16a34a;
+    background: #f0fdf4;
+    cursor: default;
+  }
+
+  .human-captcha-box.is-error {
+    border-color: #dc2626;
+    background: #fef2f2;
+    animation: captchaShake 0.35s ease;
+  }
+
+  .human-captcha-check {
+    width: 24px;
+    height: 24px;
+    border-radius: 6px;
+    border: 2px solid #94a3b8;
+    background: #ffffff;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    transition: border-color 0.15s ease, background-color 0.15s ease;
+  }
+
+  .human-captcha-box:hover .human-captcha-check {
+    border-color: #0f766e;
+  }
+
+  .human-captcha-box.is-verified .human-captcha-check {
+    border-color: #16a34a;
+    background: #16a34a;
+  }
+
+  .human-captcha-box.is-error .human-captcha-check {
+    border-color: #dc2626;
+  }
+
+  @keyframes captchaShake {
+    0%, 100% { transform: translateX(0); }
+    20% { transform: translateX(-5px); }
+    45% { transform: translateX(5px); }
+    70% { transform: translateX(-4px); }
+    85% { transform: translateX(3px); }
+  }
+
   @media print {
     body {
       background: #ffffff !important;
@@ -2048,7 +2122,22 @@
       case 'getAdminSettings':
         needAuth(['admin']);
         return Object.assign({}, db.settings);
+      case 'getLoginChallenge': {
+        const cid = 'mock_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 8);
+        const salt = Math.random().toString(36).slice(2, 10) + Math.random().toString(36).slice(2, 10);
+        if (!db._loginChallenges) db._loginChallenges = {};
+        db._loginChallenges[cid] = { salt: salt, prefix: '00', expiresAt: Date.now() + 300000 };
+        saveMockDb(db);
+        return { challenge_id: cid, salt: salt, prefix: '00', ttl_sec: 300 };
+      }
       case 'login': {
+        const cp = payload && payload.captcha ? payload.captcha : {};
+        if (cp.hp && String(cp.hp).trim()) throw new Error('Verifikasi keamanan gagal.');
+        if (!cp.challenge_id || !cp.nonce) throw new Error('Harap centang verifikasi "Saya bukan robot" terlebih dahulu.');
+        if (db._loginChallenges && db._loginChallenges[cp.challenge_id]) {
+          delete db._loginChallenges[cp.challenge_id];
+          saveMockDb(db);
+        }
         const uname = String(payload.username || '').trim().toLowerCase();
         if (!db.loginAttempts) db.loginAttempts = {};
         const nowMs = Date.now();
@@ -22425,12 +22514,54 @@ window.CompProfile = {
                 <q-btn flat dense no-caps size="sm" color="teal-9" icon="help_outline" label="Butuh bantuan?" @click="loginHelpDialog = true" />
               </div>
 
+              <!-- Field jebakan bot (tersembunyi untuk pengguna manusia) -->
+              <input v-model="captchaHoneypot" type="text" name="website_url" tabindex="-1" autocomplete="off" aria-hidden="true" class="hp-trap-field" />
+
+              <!-- Verifikasi Anti-Bot 1-Klik ("Saya bukan robot") -->
+              <div class="q-mt-sm">
+                <div
+                  role="checkbox"
+                  :aria-checked="captchaState === 'verified' ? 'true' : 'false'"
+                  tabindex="0"
+                  class="human-captcha-box"
+                  :class="{
+                    'is-verified': captchaState === 'verified',
+                    'is-error': captchaState === 'error'
+                  }"
+                  @click="onClickHumanCaptcha($event)"
+                  @keydown.enter.prevent="onClickHumanCaptcha($event)"
+                  @keydown.space.prevent="onClickHumanCaptcha($event)"
+                >
+                  <div class="row items-center no-wrap q-gutter-sm">
+                    <div class="human-captcha-check">
+                      <q-spinner v-if="captchaState === 'verifying'" color="teal-8" size="16px" :thickness="4" />
+                      <q-icon v-else-if="captchaState === 'verified'" name="check" color="white" size="17px" />
+                    </div>
+                    <div>
+                      <div class="text-body2 text-weight-medium" :class="captchaState === 'verified' ? 'text-green-9' : (captchaState === 'error' ? 'text-negative' : 'text-grey-9')">
+                        {{ captchaState === 'verifying' ? 'Memverifikasi...' : 'Saya bukan robot' }}
+                      </div>
+                      <div v-if="captchaState === 'verified'" class="text-caption text-green-8" style="font-size: 11px; line-height: 1.2;">
+                        Verifikasi berhasil · siap masuk
+                      </div>
+                      <div v-else-if="captchaState === 'error'" class="text-caption text-negative" style="font-size: 11px; line-height: 1.2;">
+                        {{ captchaErrorMsg || 'Centang kotak ini terlebih dahulu' }}
+                      </div>
+                    </div>
+                  </div>
+                  <div class="column items-center text-center" style="min-width: 62px;">
+                    <q-icon :name="captchaState === 'verified' ? 'verified_user' : 'shield'" :color="captchaState === 'verified' ? 'green-7' : 'teal-8'" size="22px" />
+                    <span class="text-grey-6 text-weight-medium" style="font-size: 9.5px; line-height: 1.15;">Anti-Bot<br>SIWARGA</span>
+                  </div>
+                </div>
+              </div>
+
               <q-btn
                 type="submit"
                 color="teal-8"
                 label="Masuk ke SIWARGA"
                 icon-right="arrow_forward"
-                class="full-width text-weight-bold login-submit-btn q-mt-md"
+                class="full-width text-weight-bold login-submit-btn q-mt-sm"
                 unelevated
                 no-caps
                 :loading="loginLoading"
@@ -23752,6 +23883,162 @@ window.CompProfile = {
         const rememberUsername = ref(!!savedUsername);
         const loginForm = reactive({ username: savedUsername, password: '' });
 
+        // State Verifikasi Checkbox Anti-Bot ("Saya bukan robot")
+        const captchaState = ref('idle'); // 'idle' | 'verifying' | 'verified' | 'error'
+        const captchaErrorMsg = ref('');
+        const captchaHoneypot = ref('');
+        const captchaSolved = reactive({ challenge_id: '', nonce: '' });
+        let prefetchedChallenge = null;
+        let prefetchedChallengeAt = 0;
+        let prefetchPromise = null;
+        let captchaExpiryTimer = null;
+
+        function sha256HexFast(ascii) {
+          function rightRotate(value, amount) {
+            return (value >>> amount) | (value << (32 - amount));
+          }
+          const maxWord = Math.pow(2, 32);
+          let result = '';
+          const words = [];
+          const str = unescape(encodeURIComponent(String(ascii || '')));
+          const asciiBitLength = str.length * 8;
+          const hash = [0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19];
+          const k = [
+            0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+            0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+            0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+            0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+            0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+            0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+            0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+            0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2
+          ];
+          const padded = str + '\x80';
+          let paddedLen = padded.length;
+          while (paddedLen % 64 - 56) paddedLen++;
+          const full = padded + '\x00'.repeat(paddedLen - padded.length);
+          for (let i = 0; i < full.length; i++) {
+            const j = full.charCodeAt(i);
+            words[i >> 2] |= j << ((3 - i) % 4) * 8;
+          }
+          words[words.length] = ((asciiBitLength / maxWord) | 0);
+          words[words.length] = (asciiBitLength | 0);
+          for (let j = 0; j < words.length;) {
+            const w = words.slice(j, j += 16);
+            const oldHash = hash.slice(0);
+            for (let i = 0; i < 64; i++) {
+              const w15 = w[i - 15], w2 = w[i - 2];
+              const a = hash[0], e = hash[4];
+              const temp1 = hash[7] +
+                (rightRotate(e, 6) ^ rightRotate(e, 11) ^ rightRotate(e, 25)) +
+                ((e & hash[5]) ^ ((~e) & hash[6])) +
+                k[i] +
+                (w[i] = (i < 16) ? w[i] : (
+                  w[i - 16] +
+                  (rightRotate(w15, 7) ^ rightRotate(w15, 18) ^ (w15 >>> 3)) +
+                  w[i - 7] +
+                  (rightRotate(w2, 17) ^ rightRotate(w2, 19) ^ (w2 >>> 10))
+                ) | 0);
+              const temp2 = (rightRotate(a, 2) ^ rightRotate(a, 13) ^ rightRotate(a, 22)) +
+                ((a & hash[1]) ^ (a & hash[2]) ^ (hash[1] & hash[2]));
+              hash.unshift((temp1 + temp2) | 0);
+              hash[4] = (hash[4] + temp1) | 0;
+              hash.pop();
+            }
+            for (let i = 0; i < 8; i++) hash[i] = (hash[i] + oldHash[i]) | 0;
+          }
+          for (let i = 0; i < 8; i++) {
+            for (let j = 3; j + 1; j--) {
+              const b = (hash[i] >> (j * 8)) & 255;
+              result += ((b < 16) ? '0' : '') + b.toString(16);
+            }
+          }
+          return result;
+        }
+
+        function resetHumanCaptcha(shouldPrefetch) {
+          if (captchaExpiryTimer) {
+            clearTimeout(captchaExpiryTimer);
+            captchaExpiryTimer = null;
+          }
+          captchaState.value = 'idle';
+          captchaErrorMsg.value = '';
+          captchaSolved.challenge_id = '';
+          captchaSolved.nonce = '';
+          prefetchedChallenge = null;
+          prefetchedChallengeAt = 0;
+          if (shouldPrefetch !== false && !currentUser.value) {
+            prefetchLoginChallenge();
+          }
+        }
+
+        function prefetchLoginChallenge() {
+          if (prefetchPromise) return prefetchPromise;
+          prefetchPromise = SiwargaAPI.call('getLoginChallenge')
+            .then(ch => {
+              if (ch && ch.challenge_id && ch.salt) {
+                prefetchedChallenge = ch;
+                prefetchedChallengeAt = Date.now();
+              }
+              return ch;
+            })
+            .catch(() => null)
+            .finally(() => { prefetchPromise = null; });
+          return prefetchPromise;
+        }
+
+        async function onClickHumanCaptcha(evt) {
+          if (captchaState.value === 'verifying' || captchaState.value === 'verified') return;
+          if (evt && evt.isTrusted === false) {
+            captchaState.value = 'error';
+            captchaErrorMsg.value = 'Klik manual diperlukan untuk verifikasi.';
+            return;
+          }
+          captchaState.value = 'verifying';
+          captchaErrorMsg.value = '';
+          const startedAt = Date.now();
+          try {
+            let ch = prefetchedChallenge;
+            const ageMs = Date.now() - prefetchedChallengeAt;
+            if (!ch || !ch.challenge_id || ageMs > 220000) {
+              ch = await prefetchLoginChallenge();
+            }
+            if (!ch || !ch.challenge_id || !ch.salt) {
+              throw new Error('Gagal terhubung ke server verifikasi. Coba klik lagi.');
+            }
+            const prefix = String(ch.prefix || '00');
+            let foundNonce = '';
+            const baseSeed = Date.now().toString(36) + '_';
+            for (let i = 0; i < 60000; i++) {
+              const cand = baseSeed + i;
+              if (sha256HexFast(ch.salt + ':' + cand).indexOf(prefix) === 0) {
+                foundNonce = cand;
+                break;
+              }
+            }
+            if (!foundNonce) throw new Error('Verifikasi gagal. Silakan klik ulang.');
+            const elapsed = Date.now() - startedAt;
+            if (elapsed < 380) {
+              await new Promise(resolve => setTimeout(resolve, 380 - elapsed));
+            }
+            captchaSolved.challenge_id = ch.challenge_id;
+            captchaSolved.nonce = foundNonce;
+            prefetchedChallenge = null;
+            captchaState.value = 'verified';
+            if (captchaExpiryTimer) clearTimeout(captchaExpiryTimer);
+            captchaExpiryTimer = setTimeout(() => {
+              if (!currentUser.value && captchaState.value === 'verified') {
+                resetHumanCaptcha(true);
+                captchaState.value = 'error';
+                captchaErrorMsg.value = 'Sesi verifikasi habis, silakan centang ulang.';
+              }
+            }, 260000);
+          } catch (err) {
+            captchaState.value = 'error';
+            captchaErrorMsg.value = (err && err.message) || 'Verifikasi gagal, klik untuk coba lagi.';
+          }
+        }
+
         function onLoginUsernameInput(val) {
           const s = String(val || '').replace(/^\s+/, '');
           const trimmed = s.trim();
@@ -24110,6 +24397,7 @@ window.CompProfile = {
           pwdReloginCountdownSec.value = 5;
           pwdReloginDialog.value = true;
           if (pwdReloginTimer) clearInterval(pwdReloginTimer);
+          if (captchaExpiryTimer) clearTimeout(captchaExpiryTimer);
           pwdReloginTimer = setInterval(() => {
             if (pwdReloginCountdownSec.value <= 1) {
               completePasswordRelogin();
@@ -24574,10 +24862,19 @@ window.CompProfile = {
             console.error(err);
           } finally {
             appReady.value = true;
+            if (!currentUser.value) {
+              prefetchLoginChallenge();
+            }
           }
         }
 
         async function handleLogin() {
+          if (captchaState.value !== 'verified' || !captchaSolved.challenge_id || !captchaSolved.nonce) {
+            captchaState.value = 'error';
+            captchaErrorMsg.value = 'Silakan centang kotak ini terlebih dahulu.';
+            $q.notify({ type: 'warning', icon: 'verified_user', message: 'Silakan centang verifikasi "Saya bukan robot" terlebih dahulu.' });
+            return;
+          }
           loginLoading.value = true;
           try {
             const d = new Date();
@@ -24599,8 +24896,14 @@ window.CompProfile = {
               username: String(loginForm.username || '').trim(),
               password: loginForm.password,
               client_login_at: clientLoginAt,
-              client_tz: clientTz
+              client_tz: clientTz,
+              captcha: {
+                challenge_id: captchaSolved.challenge_id,
+                nonce: captchaSolved.nonce,
+                hp: captchaHoneypot.value
+              }
             });
+            resetHumanCaptcha(false);
             const canonicalUser = (res && res.user && res.user.username) ? String(res.user.username).trim() : String(loginForm.username || '').trim();
             loginForm.username = canonicalUser;
             try {
@@ -24618,6 +24921,7 @@ window.CompProfile = {
             initOneSignalIfReady();
             maybeShowPostLoginPopup(res.user, true);
           } catch (err) {
+            resetHumanCaptcha(true);
             $q.notify({ type: 'negative', message: err.message });
           } finally {
             loginLoading.value = false;
@@ -24645,6 +24949,7 @@ window.CompProfile = {
           writeStoredLastActivity(0);
           currentUser.value = null;
           loginForm.password = '';
+          resetHumanCaptcha(true);
           $q.notify({ type: 'info', message: 'Anda telah keluar dari SIWARGA.' });
         }
 
@@ -24666,6 +24971,7 @@ window.CompProfile = {
           if (greetingTimer) clearInterval(greetingTimer);
           if (idleIntervalTimer) clearInterval(idleIntervalTimer);
           if (pwdReloginTimer) clearInterval(pwdReloginTimer);
+          if (captchaExpiryTimer) clearTimeout(captchaExpiryTimer);
           ACTIVITY_EVENTS.forEach(ev => window.removeEventListener(ev, onDomActivity));
           document.removeEventListener('visibilitychange', onVisibilityOrFocus);
           window.removeEventListener('focus', onVisibilityOrFocus);
@@ -24762,6 +25068,10 @@ window.CompProfile = {
           greetingIcon,
           loginForm,
           onLoginUsernameInput,
+          captchaState,
+          captchaErrorMsg,
+          captchaHoneypot,
+          onClickHumanCaptcha,
           settings,
           roleLabel,
           navigate,
