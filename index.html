@@ -12333,8 +12333,38 @@ window.CompFinanceIpl = {
                   <span>{{ rapelSizeInfo }}</span>
                 </div>
               </div>
-              <div v-if="rapelPreviewDataUrl" class="text-center q-my-xs">
-                <img :src="rapelPreviewDataUrl" class="proof-thumb" style="max-height: 180px;" alt="Pratinjau bukti rapel" />
+
+              <!-- Kartu Pratinjau Bukti Rapel (Gambar & PDF) -->
+              <div
+                v-if="rapelPreviewDataUrl || rapelPreviewPdfUrl"
+                class="q-pa-sm rounded-borders q-my-xs"
+                style="background: #f5f3ff; border: 1.5px solid #7c3aed;"
+              >
+                <div class="row items-center justify-between q-mb-xs no-wrap q-gutter-xs">
+                  <div class="row items-center no-wrap q-gutter-xs ellipsis">
+                    <q-icon :name="rapelPreviewPdfUrl ? 'picture_as_pdf' : 'image'" color="deep-purple-7" size="18px" />
+                    <span class="text-caption text-weight-bold text-deep-purple-10 ellipsis">Pratinjau Bukti: {{ rapelFileName }}</span>
+                  </div>
+                  <div class="row items-center no-wrap q-gutter-xs">
+                    <q-btn v-if="rapelPreviewDataUrl" outline dense no-caps size="xs" color="deep-purple-8" icon="zoom_in" label="Perbesar" class="q-px-xs" @click="openLocalZoom(rapelPreviewDataUrl, rapelFileName)" />
+                    <q-btn v-if="rapelPreviewPdfUrl" outline dense no-caps size="xs" color="deep-purple-8" icon="open_in_new" label="Buka PDF" class="q-px-xs" type="a" :href="rapelPreviewPdfUrl" target="_blank" />
+                    <q-btn flat dense round size="xs" color="negative" icon="delete" @click="clearRapelFile"><q-tooltip>Hapus / ganti file</q-tooltip></q-btn>
+                  </div>
+                </div>
+                <div v-if="rapelPreviewDataUrl" class="text-center">
+                  <img
+                    :src="rapelPreviewDataUrl"
+                    class="proof-thumb"
+                    style="max-height: 230px; cursor: zoom-in; border-radius: 8px; border: 1px solid #ddd6fe;"
+                    alt="Pratinjau bukti rapel"
+                    @click="openLocalZoom(rapelPreviewDataUrl, rapelFileName)"
+                  />
+                  <div class="text-caption text-grey-7 q-mt-xs" style="font-size: 11px;">Pastikan foto jelas &amp; sesuai nominal transfer. Klik gambar untuk memperbesar.</div>
+                </div>
+                <div v-else-if="rapelPreviewPdfUrl">
+                  <iframe :src="rapelPreviewPdfUrl" style="width: 100%; height: 220px; border: 1px solid #ddd6fe; border-radius: 8px; background: #fff;"></iframe>
+                  <div class="text-caption text-grey-7 text-center q-mt-xs" style="font-size: 11px;">File PDF terpilih. Jika pratinjau tidak tampil di HP, klik tombol <strong>Buka PDF</strong> di kanan atas.</div>
+                </div>
               </div>
 
               <q-input
@@ -12371,15 +12401,15 @@ window.CompFinanceIpl = {
 
       <!-- Dialog Upload Bukti Pembayaran -->
       <q-dialog v-model="uploadDialog" persistent>
-        <q-card style="width: 520px; max-width: 95vw;">
-          <q-card-section class="bg-teal-8 text-white row items-center justify-between">
+        <q-card style="width: 540px; max-width: 95vw; max-height: 92vh;" class="column no-wrap">
+          <q-card-section class="bg-teal-8 text-white row items-center justify-between col-auto">
             <div>
               <div class="text-subtitle1 text-weight-bold">Upload Bukti Pembayaran IPL</div>
               <div class="text-caption text-teal-1">Rumah {{ selectedBill.no_rumah }} · Periode {{ formatPeriodeID(selectedBill.periode) }}</div>
             </div>
             <q-btn flat round dense icon="close" v-close-popup />
           </q-card-section>
-          <q-card-section>
+          <q-card-section class="col scroll">
             <div class="q-pa-sm bg-teal-1 rounded-borders q-mb-md row items-center justify-between">
               <div class="text-body2 text-teal-10">Total Tagihan IPL:</div>
               <div class="text-h6 text-weight-bolder text-teal-9 mono-num">{{ formatRupiah(selectedBill.total) }}</div>
@@ -12471,8 +12501,37 @@ window.CompFinanceIpl = {
                 </div>
               </div>
 
-              <div v-if="uploadPreviewDataUrl" class="text-center q-my-sm">
-                <img :src="uploadPreviewDataUrl" class="proof-thumb" style="max-height: 220px;" alt="Preview bukti bayar" />
+              <!-- Kartu Pratinjau Bukti Pembayaran (Gambar & PDF) -->
+              <div
+                v-if="uploadPreviewDataUrl || uploadPreviewPdfUrl"
+                class="q-pa-sm rounded-borders q-my-sm"
+                style="background: #f0fdfa; border: 1.5px solid #0f766e;"
+              >
+                <div class="row items-center justify-between q-mb-xs no-wrap q-gutter-xs">
+                  <div class="row items-center no-wrap q-gutter-xs ellipsis">
+                    <q-icon :name="uploadPreviewPdfUrl ? 'picture_as_pdf' : 'image'" color="teal-8" size="18px" />
+                    <span class="text-caption text-weight-bold text-teal-10 ellipsis">Pratinjau Bukti: {{ uploadFileName }}</span>
+                  </div>
+                  <div class="row items-center no-wrap q-gutter-xs">
+                    <q-btn v-if="uploadPreviewDataUrl" outline dense no-caps size="xs" color="teal-9" icon="zoom_in" label="Perbesar" class="q-px-xs" @click="openLocalZoom(uploadPreviewDataUrl, uploadFileName)" />
+                    <q-btn v-if="uploadPreviewPdfUrl" outline dense no-caps size="xs" color="teal-9" icon="open_in_new" label="Buka PDF" class="q-px-xs" type="a" :href="uploadPreviewPdfUrl" target="_blank" />
+                    <q-btn flat dense round size="xs" color="negative" icon="delete" @click="clearUploadFile"><q-tooltip>Hapus / ganti file</q-tooltip></q-btn>
+                  </div>
+                </div>
+                <div v-if="uploadPreviewDataUrl" class="text-center">
+                  <img
+                    :src="uploadPreviewDataUrl"
+                    class="proof-thumb"
+                    style="max-height: 240px; cursor: zoom-in; border-radius: 8px; border: 1px solid #99f6e4;"
+                    alt="Preview bukti bayar"
+                    @click="openLocalZoom(uploadPreviewDataUrl, uploadFileName)"
+                  />
+                  <div class="text-caption text-grey-7 q-mt-xs" style="font-size: 11px;">Pastikan bukti bayar terlihat jelas &amp; benar. Klik gambar untuk memperbesar.</div>
+                </div>
+                <div v-else-if="uploadPreviewPdfUrl">
+                  <iframe :src="uploadPreviewPdfUrl" style="width: 100%; height: 230px; border: 1px solid #99f6e4; border-radius: 8px; background: #fff;"></iframe>
+                  <div class="text-caption text-grey-7 text-center q-mt-xs" style="font-size: 11px;">File PDF terpilih. Jika pratinjau tidak tampil di HP, klik tombol <strong>Buka PDF</strong> di kanan atas.</div>
+                </div>
               </div>
 
               <q-input
@@ -12486,6 +12545,58 @@ window.CompFinanceIpl = {
                 <q-btn type="submit" unelevated color="teal-8" icon="send" label="Kirim untuk Verifikasi" :loading="saving" />
               </div>
             </q-form>
+          </q-card-section>
+        </q-card>
+      </q-dialog>
+
+      <!-- Dialog Konfirmasi Sebelum Kirim Bukti Pembayaran -->
+      <q-dialog v-model="confirmSubmitDialog" persistent>
+        <q-card style="width: 470px; max-width: 95vw; border-radius: 14px;">
+          <q-card-section class="bg-amber-9 text-white row items-center no-wrap q-py-sm">
+            <q-icon name="help_outline" size="26px" class="q-mr-sm" />
+            <div>
+              <div class="text-subtitle1 text-weight-bold">Konfirmasi Kirim Bukti Pembayaran</div>
+              <div class="text-caption text-amber-1">Mohon periksa kembali sebelum dikirim</div>
+            </div>
+          </q-card-section>
+          <q-card-section class="q-pt-md">
+            <div class="text-body2 text-weight-bold text-grey-9 q-mb-sm">
+              Apakah Anda yakin data dan file bukti pembayaran yang akan dikirim sudah benar?
+            </div>
+            <div class="q-pa-sm rounded-borders bg-grey-1 text-caption q-gutter-xs" style="border: 1px solid #e2e8f0;">
+              <div class="row justify-between"><span class="text-grey-7">Rumah / Pemilik</span><strong class="text-grey-9">{{ confirmSummary.rumah }}</strong></div>
+              <div class="row justify-between"><span class="text-grey-7">Periode IPL</span><strong class="text-grey-9">{{ confirmSummary.periode }}</strong></div>
+              <div class="row justify-between"><span class="text-grey-7">Total Nominal</span><strong class="text-teal-9 mono-num">{{ confirmSummary.total }}</strong></div>
+              <div class="row justify-between"><span class="text-grey-7">Metode Bayar</span><strong class="text-grey-9">{{ confirmSummary.metode }}</strong></div>
+              <div v-if="confirmSummary.rekening" class="row justify-between"><span class="text-grey-7">Rekening Tujuan</span><strong class="text-grey-9 text-right" style="max-width: 62%;">{{ confirmSummary.rekening }}</strong></div>
+              <div v-if="confirmSummary.catatan" class="row justify-between"><span class="text-grey-7">Catatan</span><span class="text-grey-9 text-right" style="max-width: 62%;">{{ confirmSummary.catatan }}</span></div>
+              <div class="row justify-between"><span class="text-grey-7">File Bukti</span><strong class="text-indigo-9 text-right ellipsis" style="max-width: 65%;">{{ confirmSummary.fileName }}</strong></div>
+            </div>
+            <div v-if="confirmSummary.previewImg" class="text-center q-mt-sm">
+              <img
+                :src="confirmSummary.previewImg"
+                style="max-height: 170px; max-width: 100%; border-radius: 8px; border: 1.5px solid #0f766e; object-fit: contain; cursor: zoom-in;"
+                alt="Konfirmasi bukti bayar"
+                @click="openLocalZoom(confirmSummary.previewImg, confirmSummary.fileName)"
+              />
+            </div>
+          </q-card-section>
+          <q-card-actions align="right" class="q-px-md q-pb-md q-gutter-xs">
+            <q-btn flat no-caps color="grey-8" label="Cek Ulang" :disable="saving" v-close-popup />
+            <q-btn unelevated no-caps color="teal-8" icon="check_circle" label="Ya, Sudah Benar — Kirim" :loading="saving" @click="proceedConfirmedSubmit" />
+          </q-card-actions>
+        </q-card>
+      </q-dialog>
+
+      <!-- Dialog Perbesar Pratinjau File Lokal Sebelum Kirim -->
+      <q-dialog v-model="localZoomDialog" :maximized="$q.screen.lt.sm">
+        <q-card style="width: 780px; max-width: 96vw; background: #0f172a;">
+          <q-card-section class="row items-center justify-between bg-teal-9 text-white q-py-sm">
+            <div class="text-subtitle2 text-weight-bold ellipsis">Pratinjau Penuh — {{ localZoomTitle }}</div>
+            <q-btn flat round dense icon="close" v-close-popup />
+          </q-card-section>
+          <q-card-section class="flex flex-center q-pa-md" style="min-height: 60vh; max-height: 82vh; overflow: auto;">
+            <img v-if="localZoomSrc" :src="localZoomSrc" style="max-width: 100%; max-height: 76vh; object-fit: contain; border-radius: 6px;" alt="Perbesar bukti" />
           </q-card-section>
         </q-card>
       </q-dialog>
@@ -12731,12 +12842,24 @@ window.CompFinanceIpl = {
     const selectedBill = ref({});
     const uploadFile = ref(null);
     const uploadPreviewDataUrl = ref('');
+    const uploadPreviewPdfUrl = ref('');
+    const uploadFileName = ref('');
     const uploadPreparedPayload = ref(null);
     const uploadSizeInfo = ref('');
     const compressingUpload = ref(false);
     const uploadCameraInput = ref(null);
     const uploadFilePicker = ref(null);
     const uploadForm = reactive({ metode_bayar: 'Transfer Bank', rekening_tujuan: '', catatan_warga: '' });
+
+    // Dialog Konfirmasi & Perbesar Pratinjau Lokal
+    const confirmSubmitDialog = ref(false);
+    const confirmSubmitMode = ref('single'); // 'single' | 'rapel'
+    const confirmSummary = reactive({
+      rumah: '', periode: '', total: '', metode: '', rekening: '', catatan: '', fileName: '', previewImg: ''
+    });
+    const localZoomDialog = ref(false);
+    const localZoomSrc = ref('');
+    const localZoomTitle = ref('');
 
     // State Bayar Rapel / Multi-Bulan
     const currentYm = SiwargaAPI.currentPeriode();
@@ -12748,6 +12871,8 @@ window.CompFinanceIpl = {
     const allHouseBills = ref([]);
     const rapelFile = ref(null);
     const rapelPreviewDataUrl = ref('');
+    const rapelPreviewPdfUrl = ref('');
+    const rapelFileName = ref('');
     const rapelPreparedPayload = ref(null);
     const rapelSizeInfo = ref('');
     const compressingRapel = ref(false);
@@ -12981,12 +13106,42 @@ window.CompFinanceIpl = {
       }
     }
 
-    function openUploadDialog(bill) {
-      selectedBill.value = bill;
+    function revokeUrlSafe(u) {
+      if (u && typeof u === 'string' && u.startsWith('blob:')) {
+        try { URL.revokeObjectURL(u); } catch (e) {}
+      }
+    }
+
+    function openLocalZoom(src, title) {
+      if (!src) return;
+      localZoomSrc.value = src;
+      localZoomTitle.value = title || 'Bukti Pembayaran';
+      localZoomDialog.value = true;
+    }
+
+    function clearUploadFile() {
+      revokeUrlSafe(uploadPreviewPdfUrl.value);
       uploadFile.value = null;
       uploadPreviewDataUrl.value = '';
+      uploadPreviewPdfUrl.value = '';
+      uploadFileName.value = '';
       uploadPreparedPayload.value = null;
       uploadSizeInfo.value = '';
+    }
+
+    function clearRapelFile() {
+      revokeUrlSafe(rapelPreviewPdfUrl.value);
+      rapelFile.value = null;
+      rapelPreviewDataUrl.value = '';
+      rapelPreviewPdfUrl.value = '';
+      rapelFileName.value = '';
+      rapelPreparedPayload.value = null;
+      rapelSizeInfo.value = '';
+    }
+
+    function openUploadDialog(bill) {
+      selectedBill.value = bill;
+      clearUploadFile();
       uploadForm.metode_bayar = bill.metode_bayar || 'Transfer Bank';
       uploadForm.rekening_tujuan = bill.rekening_tujuan || (bankSelectOptions.value[0] ? bankSelectOptions.value[0].value : '');
       uploadForm.catatan_warga = bill.catatan_warga || '';
@@ -13026,7 +13181,10 @@ window.CompFinanceIpl = {
     }
 
     async function onPickFile(file) {
+      revokeUrlSafe(uploadPreviewPdfUrl.value);
       uploadPreviewDataUrl.value = '';
+      uploadPreviewPdfUrl.value = '';
+      uploadFileName.value = file ? String(file.name || 'Bukti Bayar') : '';
       uploadPreparedPayload.value = null;
       uploadSizeInfo.value = '';
       if (!file) return;
@@ -13037,9 +13195,11 @@ window.CompFinanceIpl = {
         uploadSizeInfo.value = formatCompressionLabel(p);
         if (p && p.mimeType && p.mimeType.startsWith('image/')) {
           uploadPreviewDataUrl.value = p.base64Data;
+        } else if ((p && p.mimeType === 'application/pdf') || String(file.name || '').toLowerCase().endsWith('.pdf')) {
+          uploadPreviewPdfUrl.value = URL.createObjectURL(file);
         }
       } catch (err) {
-        uploadFile.value = null;
+        clearUploadFile();
         $q.notify({ type: 'negative', message: err.message });
       } finally {
         compressingUpload.value = false;
@@ -13110,7 +13270,10 @@ window.CompFinanceIpl = {
     }
 
     async function onPickRapelFile(file) {
+      revokeUrlSafe(rapelPreviewPdfUrl.value);
       rapelPreviewDataUrl.value = '';
+      rapelPreviewPdfUrl.value = '';
+      rapelFileName.value = file ? String(file.name || 'Bukti Rapel') : '';
       rapelPreparedPayload.value = null;
       rapelSizeInfo.value = '';
       if (!file) return;
@@ -13121,9 +13284,11 @@ window.CompFinanceIpl = {
         rapelSizeInfo.value = formatCompressionLabel(p);
         if (p && p.mimeType && p.mimeType.startsWith('image/')) {
           rapelPreviewDataUrl.value = p.base64Data;
+        } else if ((p && p.mimeType === 'application/pdf') || String(file.name || '').toLowerCase().endsWith('.pdf')) {
+          rapelPreviewPdfUrl.value = URL.createObjectURL(file);
         }
       } catch (err) {
-        rapelFile.value = null;
+        clearRapelFile();
         $q.notify({ type: 'negative', message: err.message });
       } finally {
         compressingRapel.value = false;
@@ -13131,10 +13296,7 @@ window.CompFinanceIpl = {
     }
 
     async function openRapelDialog() {
-      rapelFile.value = null;
-      rapelPreviewDataUrl.value = '';
-      rapelPreparedPayload.value = null;
-      rapelSizeInfo.value = '';
+      clearRapelFile();
       rapelForm.mode = 'range';
       rapelForm.custom_periods = [];
       rapelForm.metode_bayar = 'Transfer Bank';
@@ -13176,7 +13338,7 @@ window.CompFinanceIpl = {
       }
     }
 
-    async function submitRapel() {
+    function submitRapel() {
       if (canManage.value && !rapelForm.kk_id) {
         $q.notify({ type: 'warning', message: 'Pilih rumah warga terlebih dahulu.' });
         return;
@@ -13185,6 +13347,32 @@ window.CompFinanceIpl = {
         $q.notify({ type: 'warning', message: 'Tidak ada bulan yang perlu dibayar pada rentang periode tersebut.' });
         return;
       }
+      if (rapelForm.metode_bayar === 'Transfer Bank' && bankSelectOptions.value.length && !rapelForm.rekening_tujuan) {
+        $q.notify({ type: 'warning', message: 'Silakan pilih bank / rekening tujuan transfer terlebih dahulu.' });
+        return;
+      }
+      if (!rapelPreparedPayload.value && !rapelFile.value && rapelForm.metode_bayar !== 'Tunai' && !(canManage.value && rapelForm.langsung_lunas)) {
+        $q.notify({ type: 'warning', message: 'Silakan lampirkan foto/PDF bukti transfer pembayaran rapel.' });
+        return;
+      }
+      const kkObj = kkList.value.find(k => String(k.id) === String(rapelForm.kk_id));
+      const rumahLbl = kkObj ? (kkObj.no_rumah + ' (' + kkObj.kepala_keluarga + ')') : ((props.user && props.user.no_rumah) || '-');
+      const totalAmt = rapelPreview.value.payable.length * Number(rapelForm.nominal_per_bulan || 0);
+      Object.assign(confirmSummary, {
+        rumah: rumahLbl,
+        periode: rapelPreview.value.payable.length + ' Bulan (' + SiwargaAPI.formatPeriodsSummary(rapelPreview.value.payable) + ')',
+        total: SiwargaAPI.formatRupiah(totalAmt),
+        metode: rapelForm.metode_bayar,
+        rekening: rapelForm.metode_bayar === 'Transfer Bank' ? rapelForm.rekening_tujuan : '',
+        catatan: String(rapelForm.catatan_warga || '').trim(),
+        fileName: rapelFileName.value || (rapelForm.metode_bayar === 'Tunai' ? 'Pembayaran Tunai (tanpa file)' : '-'),
+        previewImg: rapelPreviewDataUrl.value || ''
+      });
+      confirmSubmitMode.value = 'rapel';
+      confirmSubmitDialog.value = true;
+    }
+
+    async function executeSubmitRapel() {
       saving.value = true;
       try {
         let filePayload = null;
@@ -13194,9 +13382,6 @@ window.CompFinanceIpl = {
           filePayload = await SiwargaAPI.readFileAsPayload(rapelFile.value, { maxBytes: 950 * 1024, maxDim: 1600 });
         } else if (rapelForm.metode_bayar !== 'Tunai' && !(canManage.value && rapelForm.langsung_lunas)) {
           throw new Error('Silakan lampirkan foto/PDF bukti transfer pembayaran rapel.');
-        }
-        if (rapelForm.metode_bayar === 'Transfer Bank' && bankSelectOptions.value.length && !rapelForm.rekening_tujuan) {
-          throw new Error('Silakan pilih bank / rekening tujuan transfer terlebih dahulu.');
         }
         const res = await SiwargaAPI.call('submitRapelIpl', {
           kk_id: rapelForm.kk_id,
@@ -13211,7 +13396,9 @@ window.CompFinanceIpl = {
           filePayload: filePayload
         });
         $q.notify({ type: 'positive', message: res.message || 'Pembayaran rapel berhasil diproses!' });
+        confirmSubmitDialog.value = false;
         rapelDialog.value = false;
+        clearRapelFile();
         emit('refresh-badges');
         loadData();
       } catch (err) {
@@ -13221,7 +13408,30 @@ window.CompFinanceIpl = {
       }
     }
 
-    async function submitUpload() {
+    function submitUpload() {
+      if (uploadForm.metode_bayar === 'Transfer Bank' && bankSelectOptions.value.length && !uploadForm.rekening_tujuan) {
+        $q.notify({ type: 'warning', message: 'Silakan pilih bank / rekening tujuan transfer terlebih dahulu.' });
+        return;
+      }
+      if (!uploadPreparedPayload.value && !uploadFile.value && uploadForm.metode_bayar !== 'Tunai') {
+        $q.notify({ type: 'warning', message: 'Silakan unggah foto/PDF bukti pembayaran terlebih dahulu.' });
+        return;
+      }
+      Object.assign(confirmSummary, {
+        rumah: (selectedBill.value.no_rumah || '-') + (selectedBill.value.kepala_keluarga ? (' (' + selectedBill.value.kepala_keluarga + ')') : ''),
+        periode: SiwargaAPI.formatPeriodeID(selectedBill.value.periode),
+        total: SiwargaAPI.formatRupiah(selectedBill.value.total || selectedBill.value.nominal),
+        metode: uploadForm.metode_bayar,
+        rekening: uploadForm.metode_bayar === 'Transfer Bank' ? uploadForm.rekening_tujuan : '',
+        catatan: String(uploadForm.catatan_warga || '').trim(),
+        fileName: uploadFileName.value || (uploadForm.metode_bayar === 'Tunai' ? 'Pembayaran Tunai (tanpa file)' : '-'),
+        previewImg: uploadPreviewDataUrl.value || ''
+      });
+      confirmSubmitMode.value = 'single';
+      confirmSubmitDialog.value = true;
+    }
+
+    async function executeSubmitUpload() {
       saving.value = true;
       try {
         let filePayload = null;
@@ -13232,9 +13442,6 @@ window.CompFinanceIpl = {
         } else if (uploadForm.metode_bayar !== 'Tunai') {
           throw new Error('Silakan unggah foto/PDF bukti pembayaran terlebih dahulu.');
         }
-        if (uploadForm.metode_bayar === 'Transfer Bank' && bankSelectOptions.value.length && !uploadForm.rekening_tujuan) {
-          throw new Error('Silakan pilih bank / rekening tujuan transfer terlebih dahulu.');
-        }
         await SiwargaAPI.call('uploadBuktiIpl', {
           tagihan_id: selectedBill.value.id,
           metode_bayar: uploadForm.metode_bayar,
@@ -13243,7 +13450,9 @@ window.CompFinanceIpl = {
           filePayload: filePayload
         });
         $q.notify({ type: 'positive', message: 'Bukti pembayaran berhasil dikirim! Menunggu verifikasi Bendahara.' });
+        confirmSubmitDialog.value = false;
         uploadDialog.value = false;
+        clearUploadFile();
         emit('refresh-badges');
         loadData();
       } catch (err) {
@@ -13251,6 +13460,11 @@ window.CompFinanceIpl = {
       } finally {
         saving.value = false;
       }
+    }
+
+    function proceedConfirmedSubmit() {
+      if (confirmSubmitMode.value === 'rapel') executeSubmitRapel();
+      else executeSubmitUpload();
     }
 
     async function openProofPreview(bill) {
@@ -13849,8 +14063,9 @@ window.CompFinanceIpl = {
       selectedDeleteIds, deletableFilteredRows, selectedDeleteRows, selectedDeleteTotal, allDeletableSelected,
       deleteDialog, deleteTargets, deleteTargetsTotal, deletingBills, toggleSelectAllDelete, openDeleteDialog, confirmDeleteBills,
       activeBankAccounts, bankSelectOptions, selectedUploadBank, selectedRapelBank, summary, genDialog, genForm,
-      uploadDialog, selectedBill, uploadFile, uploadPreviewDataUrl, uploadSizeInfo, compressingUpload, uploadCameraInput, uploadFilePicker, uploadForm,
-      currentYm, currentYear, rapelDialog, loadingKk, filteredKkOptions, rapelFile, rapelPreviewDataUrl, rapelSizeInfo, compressingRapel, rapelCameraInput, rapelFilePicker, rapelForm, rapelPreview,
+      uploadDialog, selectedBill, uploadFile, uploadPreviewDataUrl, uploadPreviewPdfUrl, uploadFileName, uploadSizeInfo, compressingUpload, uploadCameraInput, uploadFilePicker, uploadForm,
+      confirmSubmitDialog, confirmSummary, proceedConfirmedSubmit, localZoomDialog, localZoomSrc, localZoomTitle, openLocalZoom, clearUploadFile, clearRapelFile,
+      currentYm, currentYear, rapelDialog, loadingKk, filteredKkOptions, rapelFile, rapelPreviewDataUrl, rapelPreviewPdfUrl, rapelFileName, rapelSizeInfo, compressingRapel, rapelCameraInput, rapelFilePicker, rapelForm, rapelPreview,
       proofDialog, proofItem, proofZoom, proofRotate, sendingSingleId, waBulkDialog, selectedWaIds, waBulkTemplate,
       sendingBulkWa, waBulkResult, waLogDialog, loadingLogs, waLogs, waLogColumns,
       exportingExcel, excelPeriodLabel, excelCounts, exportIplExcel,
