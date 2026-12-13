@@ -12340,15 +12340,15 @@ window.CompFinanceIpl = {
                 class="q-pa-sm rounded-borders q-my-xs"
                 style="background: #f5f3ff; border: 1.5px solid #7c3aed;"
               >
-                <div class="row items-center justify-between q-mb-xs no-wrap q-gutter-xs">
-                  <div class="row items-center no-wrap q-gutter-xs ellipsis">
-                    <q-icon :name="rapelPreviewPdfUrl ? 'picture_as_pdf' : 'image'" color="deep-purple-7" size="18px" />
+                <div class="row items-center justify-between q-mb-sm q-col-gutter-xs">
+                  <div class="col-12 col-sm row items-center no-wrap q-gutter-xs ellipsis">
+                    <q-icon :name="rapelPreviewPdfUrl ? 'picture_as_pdf' : 'image'" color="deep-purple-7" size="20px" />
                     <span class="text-caption text-weight-bold text-deep-purple-10 ellipsis">Pratinjau Bukti: {{ rapelFileName }}</span>
                   </div>
-                  <div class="row items-center no-wrap q-gutter-xs">
-                    <q-btn v-if="rapelPreviewDataUrl" outline dense no-caps size="xs" color="deep-purple-8" icon="zoom_in" label="Perbesar" class="q-px-xs" @click="openLocalZoom(rapelPreviewDataUrl, rapelFileName)" />
-                    <q-btn v-if="rapelPreviewPdfUrl" outline dense no-caps size="xs" color="deep-purple-8" icon="open_in_new" label="Buka PDF" class="q-px-xs" type="a" :href="rapelPreviewPdfUrl" target="_blank" />
-                    <q-btn flat dense round size="xs" color="negative" icon="delete" @click="clearRapelFile"><q-tooltip>Hapus / ganti file</q-tooltip></q-btn>
+                  <div class="col-12 col-sm-auto row items-center no-wrap q-gutter-xs">
+                    <q-btn v-if="rapelPreviewDataUrl" outline no-caps size="sm" color="deep-purple-8" icon="zoom_in" label="Perbesar" class="q-px-sm bg-white" @click="openLocalZoom(rapelPreviewDataUrl, rapelFileName)" />
+                    <q-btn v-if="rapelPreviewPdfUrl" outline no-caps size="sm" color="deep-purple-8" icon="open_in_new" label="Buka PDF" class="q-px-sm bg-white" type="a" :href="rapelPreviewPdfUrl" target="_blank" />
+                    <q-btn outline no-caps size="sm" color="negative" icon="delete" label="Hapus" class="q-px-sm bg-white" @click="clearRapelFile" />
                   </div>
                 </div>
                 <div v-if="rapelPreviewDataUrl" class="text-center">
@@ -12507,15 +12507,15 @@ window.CompFinanceIpl = {
                 class="q-pa-sm rounded-borders q-my-sm"
                 style="background: #f0fdfa; border: 1.5px solid #0f766e;"
               >
-                <div class="row items-center justify-between q-mb-xs no-wrap q-gutter-xs">
-                  <div class="row items-center no-wrap q-gutter-xs ellipsis">
-                    <q-icon :name="uploadPreviewPdfUrl ? 'picture_as_pdf' : 'image'" color="teal-8" size="18px" />
+                <div class="row items-center justify-between q-mb-sm q-col-gutter-xs">
+                  <div class="col-12 col-sm row items-center no-wrap q-gutter-xs ellipsis">
+                    <q-icon :name="uploadPreviewPdfUrl ? 'picture_as_pdf' : 'image'" color="teal-8" size="20px" />
                     <span class="text-caption text-weight-bold text-teal-10 ellipsis">Pratinjau Bukti: {{ uploadFileName }}</span>
                   </div>
-                  <div class="row items-center no-wrap q-gutter-xs">
-                    <q-btn v-if="uploadPreviewDataUrl" outline dense no-caps size="xs" color="teal-9" icon="zoom_in" label="Perbesar" class="q-px-xs" @click="openLocalZoom(uploadPreviewDataUrl, uploadFileName)" />
-                    <q-btn v-if="uploadPreviewPdfUrl" outline dense no-caps size="xs" color="teal-9" icon="open_in_new" label="Buka PDF" class="q-px-xs" type="a" :href="uploadPreviewPdfUrl" target="_blank" />
-                    <q-btn flat dense round size="xs" color="negative" icon="delete" @click="clearUploadFile"><q-tooltip>Hapus / ganti file</q-tooltip></q-btn>
+                  <div class="col-12 col-sm-auto row items-center no-wrap q-gutter-xs">
+                    <q-btn v-if="uploadPreviewDataUrl" outline no-caps size="sm" color="teal-9" icon="zoom_in" label="Perbesar" class="q-px-sm bg-white" @click="openLocalZoom(uploadPreviewDataUrl, uploadFileName)" />
+                    <q-btn v-if="uploadPreviewPdfUrl" outline no-caps size="sm" color="teal-9" icon="open_in_new" label="Buka PDF" class="q-px-sm bg-white" type="a" :href="uploadPreviewPdfUrl" target="_blank" />
+                    <q-btn outline no-caps size="sm" color="negative" icon="delete" label="Hapus" class="q-px-sm bg-white" @click="clearUploadFile" />
                   </div>
                 </div>
                 <div v-if="uploadPreviewDataUrl" class="text-center">
