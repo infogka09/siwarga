@@ -2837,6 +2837,9 @@
         return obj;
       }
       case 'submitPendaftaranWarga': {
+        const rcp = payload && payload.captcha ? payload.captcha : {};
+        if (rcp.hp && String(rcp.hp).trim()) throw new Error('Verifikasi keamanan gagal.');
+        if (!rcp.challenge_id || !rcp.nonce) throw new Error('Harap centang verifikasi "Saya bukan robot" terlebih dahulu.');
         db.pendaftaran = db.pendaftaran || [];
         const normBlokRumah = function (raw, explicitBlok) {
           let b = String(explicitBlok || '').trim().toUpperCase().replace(/[^A-Z]/g, '').slice(0, 3);
@@ -23223,6 +23226,46 @@ window.CompProfile = {
                   </div>
                 </div>
 
+                <!-- Verifikasi Anti-Bot Pendaftaran Warga Baru -->
+                <input v-model="regCaptchaHoneypot" type="text" name="reg_website_url" tabindex="-1" autocomplete="off" aria-hidden="true" class="hp-trap-field" />
+                <div class="q-mt-sm">
+                  <div
+                    role="checkbox"
+                    :aria-checked="regCaptchaState === 'verified' ? 'true' : 'false'"
+                    tabindex="0"
+                    class="human-captcha-box"
+                    :class="{
+                      'is-verified': regCaptchaState === 'verified',
+                      'is-error': regCaptchaState === 'error'
+                    }"
+                    @click="onClickRegCaptcha($event)"
+                    @keydown.enter.prevent="onClickRegCaptcha($event)"
+                    @keydown.space.prevent="onClickRegCaptcha($event)"
+                  >
+                    <div class="row items-center no-wrap q-gutter-sm">
+                      <div class="human-captcha-check">
+                        <q-spinner v-if="regCaptchaState === 'verifying'" color="teal-8" size="16px" :thickness="4" />
+                        <q-icon v-else-if="regCaptchaState === 'verified'" name="check" color="white" size="17px" />
+                      </div>
+                      <div>
+                        <div class="text-body2 text-weight-medium" :class="regCaptchaState === 'verified' ? 'text-green-9' : (regCaptchaState === 'error' ? 'text-negative' : 'text-grey-9')">
+                          {{ regCaptchaState === 'verifying' ? 'Memverifikasi...' : 'Saya bukan robot' }}
+                        </div>
+                        <div v-if="regCaptchaState === 'verified'" class="text-caption text-green-8" style="font-size: 11px; line-height: 1.2;">
+                          Verifikasi berhasil · siap kirim pendaftaran
+                        </div>
+                        <div v-else-if="regCaptchaState === 'error'" class="text-caption text-negative" style="font-size: 11px; line-height: 1.2;">
+                          {{ regCaptchaErrorMsg || 'Centang kotak ini terlebih dahulu' }}
+                        </div>
+                      </div>
+                    </div>
+                    <div class="column items-center text-center" style="min-width: 62px;">
+                      <q-icon :name="regCaptchaState === 'verified' ? 'verified_user' : 'shield'" :color="regCaptchaState === 'verified' ? 'green-7' : 'teal-8'" size="22px" />
+                      <span class="text-grey-6 text-weight-medium" style="font-size: 9.5px; line-height: 1.15;">Anti-Bot<br>SIWARGA</span>
+                    </div>
+                  </div>
+                </div>
+
                 <!-- Checklist Kelengkapan Wajib -->
                 <q-banner v-if="regMissingRequired.length > 0" rounded dense class="bg-red-1 text-red-10 q-mt-sm" style="border: 1px solid #fecaca;">
                   <template #avatar><q-icon name="error_outline" color="negative" /></template>
@@ -24014,8 +24057,61 @@ window.CompProfile = {
           });
         }
 
+        const regCaptchaState = ref('idle');
+        const regCaptchaErrorMsg = ref('');
+        const regCaptchaHoneypot = ref('');
+        const regCaptchaSolved = reactive({ challenge_id: '', nonce: '' });
+
+        function resetRegCaptcha() {
+          regCaptchaState.value = 'idle';
+          regCaptchaErrorMsg.value = '';
+          regCaptchaHoneypot.value = '';
+          regCaptchaSolved.challenge_id = '';
+          regCaptchaSolved.nonce = '';
+        }
+
+        async function onClickRegCaptcha(evt) {
+          if (regCaptchaState.value === 'verifying' || regCaptchaState.value === 'verified') return;
+          if (evt && evt.isTrusted === false) {
+            regCaptchaState.value = 'error';
+            regCaptchaErrorMsg.value = 'Klik manual diperlukan untuk verifikasi.';
+            return;
+          }
+          regCaptchaState.value = 'verifying';
+          regCaptchaErrorMsg.value = '';
+          const startedAt = Date.now();
+          try {
+            const ch = await SiwargaAPI.call('getLoginChallenge');
+            if (!ch || !ch.challenge_id || !ch.salt) {
+              throw new Error('Gagal terhubung ke server verifikasi. Coba klik lagi.');
+            }
+            const prefix = String(ch.prefix || '00');
+            let foundNonce = '';
+            const baseSeed = 'reg_' + Date.now().toString(36) + '_';
+            for (let i = 0; i < 60000; i++) {
+              const cand = baseSeed + i;
+              if (sha256HexFast(ch.salt + ':' + cand).indexOf(prefix) === 0) {
+                foundNonce = cand;
+                break;
+              }
+            }
+            if (!foundNonce) throw new Error('Verifikasi gagal. Silakan klik ulang.');
+            const elapsed = Date.now() - startedAt;
+            if (elapsed < 350) {
+              await new Promise(resolve => setTimeout(resolve, 350 - elapsed));
+            }
+            regCaptchaSolved.challenge_id = ch.challenge_id;
+            regCaptchaSolved.nonce = foundNonce;
+            regCaptchaState.value = 'verified';
+          } catch (err) {
+            regCaptchaState.value = 'error';
+            regCaptchaErrorMsg.value = (err && err.message) || 'Verifikasi gagal, klik untuk coba lagi.';
+          }
+        }
+
         function openRegDialog(prefillRumah) {
           resetRegForm(prefillRumah);
+          resetRegCaptcha();
           regDialog.value = true;
         }
 
@@ -24136,6 +24232,12 @@ window.CompProfile = {
             $q.notify({ type: 'warning', message: 'Mohon lengkapi: ' + regMissingRequired.value.join(', ') });
             return;
           }
+          if (regCaptchaState.value !== 'verified' || !regCaptchaSolved.challenge_id || !regCaptchaSolved.nonce) {
+            regCaptchaState.value = 'error';
+            regCaptchaErrorMsg.value = 'Silakan centang kotak ini terlebih dahulu.';
+            $q.notify({ type: 'warning', icon: 'verified_user', message: 'Silakan centang verifikasi "Saya bukan robot" terlebih dahulu.' });
+            return;
+          }
           regSubmitting.value = true;
           try {
             const finalUsername = regComputedUsername.value;
@@ -24155,12 +24257,19 @@ window.CompProfile = {
               catatan_warga: regForm.catatan_warga,
               anggota: (regForm.anggota || []).filter(a => String(a.nama_lengkap || '').trim()),
               kkFilePayload: regKkPayload.value,
-              ktpFilePayload: regKtpPayload.value
+              ktpFilePayload: regKtpPayload.value,
+              captcha: {
+                challenge_id: regCaptchaSolved.challenge_id,
+                nonce: regCaptchaSolved.nonce,
+                hp: regCaptchaHoneypot.value
+              }
             };
             const res = await SiwargaAPI.call('submitPendaftaranWarga', payload);
+            resetRegCaptcha();
             regResult.value = res;
             $q.notify({ type: 'positive', timeout: 6000, message: res.message || 'Pendaftaran berhasil dikirim dan menunggu persetujuan Ketua RT.' });
           } catch (err) {
+            resetRegCaptcha();
             $q.notify({ type: 'negative', timeout: 6000, message: err.message || 'Gagal mengirim pendaftaran.' });
           } finally {
             regSubmitting.value = false;
@@ -25414,6 +25523,10 @@ window.CompProfile = {
           captchaErrorMsg,
           captchaHoneypot,
           onClickHumanCaptcha,
+          regCaptchaState,
+          regCaptchaErrorMsg,
+          regCaptchaHoneypot,
+          onClickRegCaptcha,
           settings,
           roleLabel,
           navigate,
