@@ -2165,15 +2165,25 @@
       case 'setupDatabase':
         needAuth(['admin']);
         return { success: true, message: 'Database lokal siap digunakan.' };
-      case 'listUsers':
+      case 'listUsers': {
         needAuth(['admin']);
+        const kkById = {};
+        const kkByHouse = {};
+        (db.keluarga || []).forEach(function (k) {
+          if (k.id) kkById[String(k.id).trim()] = k;
+          if (k.no_rumah) kkByHouse[String(k.no_rumah).trim().toUpperCase()] = k;
+        });
         return db.users.map(function (u) {
           const c = Object.assign({}, u);
           delete c.password;
+          const kk = (c.kk_id && kkById[String(c.kk_id).trim()]) || (c.no_rumah && kkByHouse[String(c.no_rumah).trim().toUpperCase()]) || null;
+          c.kk_status_aktif = kk ? String(kk.status_aktif || 'Aktif') : '';
+          c.kk_status_hunian = kk ? String(kk.status_hunian || 'Tetap') : '';
           c.last_login_at = c.last_login_at || '';
           c.login_count = Number(c.login_count) || 0;
           return c;
         });
+      }
       case 'saveUser': {
         needAuth(['admin']);
         if (payload.id) {
@@ -18557,7 +18567,7 @@ window.CompSettings = {
           <q-tab name="profile" icon="home_work" label="Identitas RT & Keuangan" />
           <q-tab name="push" icon="notifications_active" label="Push Notif HP" />
           <q-tab name="whatsapp" icon="chat" label="WhatsApp API" />
-          <q-tab name="users" icon="manage_accounts" :label="'Akun Pengguna (' + users.length + ')'" />
+          <q-tab name="users" icon="manage_accounts" :label="'Akun Pengguna (' + activeHouseTotal + ')'" />
           <q-tab v-if="isSuperadmin" name="archive" icon="inventory_2" label="Arsip &amp; Kapasitas DB" />
         </q-tabs>
         <q-separator />
@@ -19037,7 +19047,7 @@ window.CompSettings = {
               </div>
             </div>
 
-            <!-- Ringkasan Status Login (Klik untuk filter cepat) -->
+            <!-- Ringkasan Status Login Rumah Aktif (Klik untuk filter cepat) -->
             <div class="row q-gutter-xs q-mb-md items-center">
               <q-chip
                 clickable dense
@@ -19046,7 +19056,8 @@ window.CompSettings = {
                 icon="groups"
                 @click="filterUserLogin = 'Semua'"
               >
-                Total: <strong class="q-ml-xs">{{ userLoginStats.total }}</strong>
+                Total Rumah Aktif: <strong class="q-ml-xs">{{ userLoginStats.total }}</strong>
+                <q-tooltip>Hanya menghitung akun rumah berpenghuni &amp; aktif (tidak termasuk Sekretariat/Superadmin, akun Nonaktif, atau Rumah Kosong)</q-tooltip>
               </q-chip>
               <q-chip
                 clickable dense
@@ -19075,6 +19086,17 @@ window.CompSettings = {
               >
                 Belum Pernah Login: <strong class="q-ml-xs">{{ userLoginStats.belumLogin }}</strong>
               </q-chip>
+              <q-chip
+                v-if="userLoginStats.nonAktifLainnya > 0"
+                clickable dense
+                :outline="filterUserLogin !== 'Nonaktif / Lainnya'"
+                color="amber-9" :text-color="filterUserLogin === 'Nonaktif / Lainnya' ? 'white' : 'amber-10'"
+                icon="domain_disabled"
+                @click="filterUserLogin = 'Nonaktif / Lainnya'"
+              >
+                Sekretariat / Nonaktif: <strong class="q-ml-xs">{{ userLoginStats.nonAktifLainnya }}</strong>
+                <q-tooltip>Klik untuk melihat akun Sekretariat/Superadmin, akun Nonaktif, atau Rumah Kosong</q-tooltip>
+              </q-chip>
             </div>
 
             <div class="row q-col-gutter-sm q-mb-md items-center">
@@ -19095,7 +19117,7 @@ window.CompSettings = {
                 />
               </div>
               <div class="col-6 col-sm-3">
-                <q-select v-model="filterUserLogin" :options="['Semua', 'Hari Ini', 'Sudah Login', 'Belum Pernah Login']" outlined dense label="Status Login" />
+                <q-select v-model="filterUserLogin" :options="['Semua', 'Hari Ini', 'Sudah Login', 'Belum Pernah Login', 'Nonaktif / Lainnya', 'Semua Akun']" outlined dense label="Status Login" />
               </div>
               <div class="col-12 col-sm-1 row justify-end">
                 <q-btn outline color="teal-8" icon="refresh" :loading="loadingUsers" @click="loadUsers" :class="$q.screen.lt.sm ? 'full-width' : ''" :label="$q.screen.lt.sm ? 'Muat Ulang Status Login' : ''">
@@ -20080,8 +20102,39 @@ window.CompSettings = {
       value: k.id, label: k.no_rumah + ' — ' + k.kepala_keluarga, no_rumah: k.no_rumah
     })));
 
+    const kkLookupMap = computed(() => {
+      const byId = {};
+      const byHouse = {};
+      (kkList.value || []).forEach(k => {
+        const id = String(k.id || '').trim();
+        const rm = String(k.no_rumah || '').trim().toUpperCase();
+        if (id) byId[id] = k;
+        if (rm) byHouse[rm] = k;
+      });
+      return { byId, byHouse };
+    });
+
+    function isActiveHouseUser(u) {
+      if (!u) return false;
+      if (String(u.status || 'Aktif').trim().toLowerCase() !== 'aktif') return false;
+      const rm = String(u.no_rumah || '').trim().toUpperCase();
+      if (!rm || rm === '-' || rm === 'SEKRETARIAT') return false;
+      const kkId = String(u.kk_id || '').trim();
+      const k = (kkId && kkLookupMap.value.byId[kkId]) || kkLookupMap.value.byHouse[rm] || null;
+      const kkAktifRaw = u.kk_status_aktif || (k ? k.status_aktif : '');
+      const kkHunianRaw = u.kk_status_hunian || (k ? k.status_hunian : '');
+      if (kkAktifRaw && String(kkAktifRaw).trim().toLowerCase() !== 'aktif') return false;
+      if (kkHunianRaw && String(kkHunianRaw).trim().toLowerCase() === 'kosong') return false;
+      if (!k && !kkAktifRaw && String(u.role || '').trim().toLowerCase() === 'superadmin') return false;
+      return true;
+    }
+
+    const activeHouseTotal = computed(() => users.value.filter(isActiveHouseUser).length);
+
     const userLoginStats = computed(() => {
-      const base = users.value.filter(u => filterUserRole.value === 'Semua' || u.role === filterUserRole.value);
+      const roleFiltered = users.value.filter(u => filterUserRole.value === 'Semua' || u.role === filterUserRole.value);
+      const base = roleFiltered.filter(isActiveHouseUser);
+      const nonAktifLainnya = roleFiltered.length - base.length;
       let sudahLogin = 0;
       let hariIni = 0;
       let belumLogin = 0;
@@ -20093,7 +20146,7 @@ window.CompSettings = {
           belumLogin++;
         }
       });
-      return { total: base.length, sudahLogin, hariIni, belumLogin };
+      return { total: base.length, sudahLogin, hariIni, belumLogin, nonAktifLainnya };
     });
 
     const filteredUsers = computed(() => {
@@ -20101,9 +20154,16 @@ window.CompSettings = {
       return users.value
         .filter(u => {
           if (filterUserRole.value !== 'Semua' && u.role !== filterUserRole.value) return false;
-          if (filterUserLogin.value === 'Hari Ini' && !isLoginToday(u.last_login_at)) return false;
-          if (filterUserLogin.value === 'Sudah Login' && !u.last_login_at) return false;
-          if (filterUserLogin.value === 'Belum Pernah Login' && !!u.last_login_at) return false;
+          const isAct = isActiveHouseUser(u);
+          if (filterUserLogin.value === 'Nonaktif / Lainnya') {
+            if (isAct) return false;
+          } else if (filterUserLogin.value !== 'Semua Akun') {
+            // Saat mengetik pencarian di filter 'Semua', cari lintas semua akun agar 'superadmin' / rumah kosong tetap mudah ditemukan
+            if (!(q && filterUserLogin.value === 'Semua') && !isAct) return false;
+            if (filterUserLogin.value === 'Hari Ini' && !isLoginToday(u.last_login_at)) return false;
+            if (filterUserLogin.value === 'Sudah Login' && !u.last_login_at) return false;
+            if (filterUserLogin.value === 'Belum Pernah Login' && !!u.last_login_at) return false;
+          }
           if (!q) return true;
           return [u.username, u.nama, u.no_rumah, u.role, getRoleBadgeLabel(u.role)].some(v => String(v || '').toLowerCase().includes(q));
         })
@@ -20811,7 +20871,7 @@ window.CompSettings = {
       startEditRole, addOrUpdateRoleDraft, removeCustomRole, restoreDefaultCustomRoles, saveCustomRoles,
       tab, saving, savingMenus, form, bankAccounts, menuState, menuGroups,
       logoFile, logoPreview, showWaToken, testWaPhone, testingWa, showPushKey, testPushTitle, testPushMessage, testingPush, upgradingPwds, impersonatingId,
-      searchUser, filterUserRole, filterUserLogin, loadingUsers, userLoginStats, filteredUsers,
+      searchUser, filterUserRole, filterUserLogin, loadingUsers, activeHouseTotal, isActiveHouseUser, userLoginStats, filteredUsers,
       waProviderOptions, waVars, waAutoReminderBool, pushNotifEnabledBool,
       users, userColumns, userPagination, kkOptions, userDialog, userForm, syncingOrphans,
       loadingDbStats, trimmingRows, backingUpDb, archivingYear, dbStats, dbSheetColumns, selectedArchiveYear, archiveYearOptions, selectedYearSummary, archiveConfirmDialog, archiveConfirmInput,
