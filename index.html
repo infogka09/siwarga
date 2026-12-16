@@ -3394,7 +3394,9 @@
         const rCode = String(u.role || '').trim().toLowerCase();
         if (!rCode || rCode === 'warga') throw new Error('Akses ditolak. Fitur Program Kerja hanya untuk Pengurus Divisi, Ketua RT, dan Superadmin.');
         const canAll = rCode === 'superadmin' || rCode === 'ketua_rt' || String(u.role_label || '').trim().toLowerCase() === 'ketua rt';
-        const divs = parseCustomRoles(db.settings).map(function (r) { return { code: r.code, label: r.label, color: r.color || 'teal-8' }; });
+        const divs = parseCustomRoles(db.settings)
+          .filter(function (r) { const c = String((r && r.code) || '').toLowerCase(); return c && c !== 'admin' && c !== 'superadmin' && c !== 'warga'; })
+          .map(function (r) { return { code: r.code, label: r.label, color: r.color || 'teal-8' }; });
         divs.push({ code: 'bendahara', label: 'Bendahara', color: 'indigo-8' });
         db.program_kerja = db.program_kerja || [];
         const list = canAll ? db.program_kerja.slice() : db.program_kerja.filter(function (p) { return String(p.divisi_code || '').toLowerCase() === rCode; });
@@ -11090,8 +11092,8 @@ window.CompKegiatan = {
                   </div>
                   <div class="text-caption text-grey-7 q-mt-xs" style="line-height: 1.35;">
                     {{ prokerCanViewAll
-                      ? 'Superadmin & Ketua RT dapat memantau, menambah, menyetujui, dan mengunduh rekap program kerja seluruh divisi beserta anggaran.'
-                      : 'Hanya pengurus divisi Anda, Ketua RT, dan Superadmin yang dapat melihat program kerja ini.' }}
+                      ? 'Ketua RT dapat memantau, menambah, menyetujui, dan mengunduh rekap program kerja seluruh divisi beserta anggaran.'
+                      : 'Hanya pengurus divisi Anda dan Ketua RT yang dapat melihat program kerja ini.' }}
                   </div>
                 </div>
                 <div class="col-12 col-md-auto no-print">
@@ -11639,11 +11641,32 @@ window.CompKegiatan = {
 
                 <div class="col-12 col-sm-6">
                   <q-input
-                    v-model="prokerForm.tanggal_kegiatan"
-                    type="date" outlined dense hide-bottom-space
+                    :model-value="prokerForm.tanggal_kegiatan ? formatDateID(prokerForm.tanggal_kegiatan) : ''"
+                    readonly outlined dense hide-bottom-space
+                    class="cursor-pointer"
+                    input-class="cursor-pointer"
                     label="Tanggal Kegiatan *"
-                    :rules="[v => !!v || 'Tanggal kegiatan wajib diisi']"
-                  />
+                    placeholder="Ketuk untuk pilih tanggal"
+                    :rules="[() => !!prokerForm.tanggal_kegiatan || 'Tanggal kegiatan wajib diisi']"
+                    @click="openProkerDatePicker"
+                  >
+                    <template #append>
+                      <q-icon name="event" color="indigo-8" class="cursor-pointer" />
+                    </template>
+                    <q-popup-proxy ref="prokerDatePopupRef" no-parent-event cover transition-show="scale" transition-hide="scale">
+                      <q-date
+                        v-model="prokerForm.tanggal_kegiatan"
+                        mask="YYYY-MM-DD"
+                        color="indigo-8"
+                        today-btn
+                        @update:model-value="closeProkerDatePicker"
+                      >
+                        <div class="row items-center justify-end">
+                          <q-btn v-close-popup label="Tutup" color="indigo-8" flat no-caps />
+                        </div>
+                      </q-date>
+                    </q-popup-proxy>
+                  </q-input>
                 </div>
 
                 <div class="col-12 col-sm-6">
@@ -11715,7 +11738,7 @@ window.CompKegiatan = {
                     outlined dense
                     type="textarea" rows="2" autogrow
                     label="Catatan / Arahan Ketua RT"
-                    hint="Khusus diisi oleh Ketua RT & Superadmin"
+                    hint="Khusus diisi oleh Ketua RT"
                     placeholder="Contoh: Disetujui, koordinasikan pencairan dana dengan Bendahara."
                   />
                 </div>
@@ -11785,6 +11808,7 @@ window.CompKegiatan = {
     const prokerFilterStatus = ref('Semua');
     const prokerDialog = ref(false);
     const prokerFormRef = ref(null);
+    const prokerDatePopupRef = ref(null);
     const prokerForm = reactive({
       id: '', divisi_code: '', judul: '', tanggal_kegiatan: '', anggaran: 0,
       rincian_anggaran: '', lokasi: '', penanggung_jawab: '', deskripsi: '',
@@ -12154,7 +12178,14 @@ window.CompKegiatan = {
       return cols;
     });
 
-    const prokerDivisionOptions = computed(() => prokerDivisions.value.map(d => ({ value: d.code, label: d.label })));
+    const prokerDivisionOptions = computed(() =>
+      prokerDivisions.value
+        .filter(d => {
+          const c = String((d && d.code) || '').trim().toLowerCase();
+          return c && c !== 'admin' && c !== 'superadmin' && c !== 'warga';
+        })
+        .map(d => ({ value: d.code, label: d.label }))
+    );
     const prokerFilterDivisiOptions = computed(() => [{ value: 'Semua', label: 'Semua Divisi' }].concat(prokerDivisionOptions.value));
     const prokerFormStatusOptions = computed(() => {
       if (prokerCanViewAll.value) return ['Rencana', 'Disetujui', 'Berjalan', 'Selesai', 'Ditunda'];
@@ -12225,10 +12256,15 @@ window.CompKegiatan = {
     });
 
     function openProkerDialog(row) {
+      const validOpts = prokerDivisionOptions.value;
       const defDiv = prokerCanViewAll.value
-        ? ((prokerFilterDivisi.value !== 'Semua' ? prokerFilterDivisi.value : '') || (prokerDivisions.value[0] && prokerDivisions.value[0].code) || prokerMyDivisiCode.value)
+        ? ((prokerFilterDivisi.value !== 'Semua' && prokerFilterDivisi.value !== 'admin' ? prokerFilterDivisi.value : '') || (validOpts[0] && validOpts[0].value) || prokerMyDivisiCode.value)
         : prokerMyDivisiCode.value;
-      Object.assign(prokerForm, row ? Object.assign({}, row, { anggaran: Number(row.anggaran || 0) }) : {
+      const rowDiv = row ? String(row.divisi_code || '').trim().toLowerCase() : '';
+      Object.assign(prokerForm, row ? Object.assign({}, row, {
+        divisi_code: (rowDiv && rowDiv !== 'admin') ? rowDiv : defDiv,
+        anggaran: Number(row.anggaran || 0)
+      }) : {
         id: '',
         divisi_code: defDiv,
         judul: '',
@@ -12242,6 +12278,18 @@ window.CompKegiatan = {
         catatan_ketua_rt: ''
       });
       prokerDialog.value = true;
+    }
+
+    function openProkerDatePicker() {
+      if (prokerDatePopupRef.value && typeof prokerDatePopupRef.value.show === 'function') {
+        prokerDatePopupRef.value.show();
+      }
+    }
+
+    function closeProkerDatePicker() {
+      if (prokerDatePopupRef.value && typeof prokerDatePopupRef.value.hide === 'function') {
+        prokerDatePopupRef.value.hide();
+      }
     }
 
     function triggerSubmitProker() {
@@ -12319,10 +12367,10 @@ window.CompKegiatan = {
     return {
       isAdmin, canRespond, canAccessProker, tab, kegView, saving, kegiatanList, pengaduanList,
       loadingProker, prokerList, prokerCanViewAll, prokerMyDivisiLabel, prokerDivisions,
-      prokerSearch, prokerFilterDivisi, prokerFilterStatus, prokerDialog, prokerFormRef, prokerForm,
+      prokerSearch, prokerFilterDivisi, prokerFilterStatus, prokerDialog, prokerFormRef, prokerDatePopupRef, prokerForm,
       prokerColumns, prokerDivisionOptions, prokerFilterDivisiOptions, prokerFormStatusOptions,
       filteredProkerList, prokerSummary, prokerDivisionSummary,
-      getDivisiColor, prokerStatusColor, prokerStatusHex, openProkerDialog, triggerSubmitProker, submitProker, deleteProker, exportProkerCsv, printProker,
+      getDivisiColor, prokerStatusColor, prokerStatusHex, openProkerDialog, openProkerDatePicker, closeProkerDatePicker, triggerSubmitProker, submitProker, deleteProker, exportProkerCsv, printProker,
       upcomingKegiatanList, completedKegiatanList, displayedKegiatanList,
       kegDialog, kegForm, rsvpLoadingId, pesertaDialog, pesertaTarget,
       galeriDialog, galeriTarget, galeriCameraRef, galeriMultiRef, uploadingGaleri, uploadGaleriProgressText, removingPhotoId,
