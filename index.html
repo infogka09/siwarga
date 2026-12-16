@@ -11149,20 +11149,20 @@ window.CompKegiatan = {
                   </div>
                 </div>
                 <div class="col-12 col-md-auto no-print">
-                  <div class="row q-col-gutter-xs items-center">
+                  <div class="row q-col-gutter-sm items-center">
                     <div class="col-12 col-sm-auto">
                       <q-btn
                         unelevated no-caps color="indigo-8" icon="add_task" label="Tambah Program Kerja"
-                        class="full-width q-px-md"
-                        :size="$q.screen.lt.sm ? 'md' : 'sm'"
+                        padding="8px 18px"
+                        class="full-width text-weight-bold"
                         @click="openProkerDialog()"
                       />
                     </div>
                     <div v-if="filteredProkerList.length" class="col-6 col-sm-auto">
-                      <q-btn outline dense no-caps color="teal-9" icon="download" label="Export CSV" class="full-width q-px-sm bg-white" @click="exportProkerCsv" />
+                      <q-btn outline no-caps color="teal-9" icon="download" label="Export CSV" padding="7px 14px" class="full-width bg-white" @click="exportProkerCsv" />
                     </div>
                     <div v-if="filteredProkerList.length" class="col-6 col-sm-auto">
-                      <q-btn outline dense no-caps color="indigo-9" icon="print" label="Cetak" class="full-width q-px-sm bg-white" @click="printProker" />
+                      <q-btn outline no-caps color="indigo-9" icon="print" label="Cetak" padding="7px 14px" class="full-width bg-white" @click="printProker" />
                     </div>
                   </div>
                 </div>
