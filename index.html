@@ -3468,8 +3468,14 @@
             return Object.assign({}, p, { can_edit: canEditAll || (canEditOwn && String(p.divisi_code || '').toLowerCase() === rCode) });
           });
         const myDiv = divs.find(function (d) { return d.code === rCode; });
+        const pendingCount = list.filter(function (p) {
+          const isNotDone = String(p.status || '').trim().toLowerCase() !== 'selesai';
+          if (!isNotDone) return false;
+          return canEditAll ? true : (String(p.divisi_code || '').toLowerCase() === rCode);
+        }).length;
         return {
           list: list,
+          pending_count: pendingCount,
           can_view_all: canViewAll,
           can_edit_all: canEditAll,
           can_edit_own: canEditOwn,
@@ -10899,7 +10905,7 @@ window.CompInfo = {
   <script>
 window.CompKegiatan = {
   props: ['user', 'settings', 'initialTab'],
-  emits: ['navigate', 'clear-initial-tab'],
+  emits: ['navigate', 'clear-initial-tab', 'update-badges'],
   template: `
     <div>
       <div class="row items-center justify-between q-mb-md q-col-gutter-sm no-print">
@@ -10918,7 +10924,12 @@ window.CompKegiatan = {
         <q-tabs v-model="tab" dense align="left" active-color="teal-8" indicator-color="teal-8" class="text-grey-7 q-px-md q-pt-sm no-print">
           <q-tab name="kegiatan" icon="event" no-caps :label="'Agenda Kegiatan (' + upcomingKegiatanList.length + ')'" />
           <q-tab name="pengaduan" icon="forum" no-caps :label="'Pengaduan & Aspirasi (' + pengaduanList.length + ')'" />
-          <q-tab v-if="canAccessProker" name="proker" icon="assignment_turned_in" no-caps :label="'Program Kerja Divisi (' + prokerList.length + ')'" />
+          <q-tab v-if="canAccessProker" name="proker" icon="assignment_turned_in" no-caps>
+            <div class="row items-center no-wrap q-gutter-xs">
+              <span>Program Kerja Divisi ({{ prokerList.length }})</span>
+              <q-badge v-if="prokerPendingCount > 0" color="deep-orange-7" rounded>{{ prokerPendingCount }}</q-badge>
+            </div>
+          </q-tab>
         </q-tabs>
         <q-separator class="no-print" />
 
@@ -11988,6 +11999,7 @@ window.CompKegiatan = {
     const prokerCanViewAll = ref(false);
     const prokerCanEditAll = ref(false);
     const prokerCanEditOwn = ref(true);
+    const prokerPendingCount = ref(0);
     const prokerMyDivisiCode = ref('');
     const prokerMyDivisiLabel = ref('');
     const prokerDivisions = ref([]);
@@ -12380,6 +12392,11 @@ window.CompKegiatan = {
         prokerMyDivisiCode.value = (res && res.my_divisi_code) || String((props.user && props.user.role) || '').toLowerCase();
         prokerMyDivisiLabel.value = (res && res.my_divisi_label) || (props.user && props.user.role_label) || prokerMyDivisiCode.value;
         prokerDivisions.value = (res && res.divisions) || [];
+        const pend = (res && typeof res.pending_count === 'number')
+          ? res.pending_count
+          : prokerList.value.filter(p => String(p.status || '').trim().toLowerCase() !== 'selesai' && (prokerCanEditAll.value || String(p.divisi_code || '').toLowerCase() === prokerMyDivisiCode.value)).length;
+        prokerPendingCount.value = pend;
+        emit('update-badges', { pendingProker: pend });
       } catch (err) {
         $q.notify({ type: 'negative', message: err.message });
       } finally {
@@ -13003,7 +13020,7 @@ window.CompKegiatan = {
 
     return {
       isAdmin, canRespond, canAccessProker, tab, kegView, saving, kegiatanList, pengaduanList,
-      loadingProker, exportingProkerExcel, exportingProkerPdf, prokerList, prokerCanViewAll, prokerCanEditAll, prokerCanEditOwn, prokerCanCreate, canEditProker, prokerMyDivisiLabel, prokerDivisions,
+      loadingProker, exportingProkerExcel, exportingProkerPdf, prokerList, prokerPendingCount, prokerCanViewAll, prokerCanEditAll, prokerCanEditOwn, prokerCanCreate, canEditProker, prokerMyDivisiLabel, prokerDivisions,
       prokerSearch, prokerFilterDivisi, prokerFilterStatus, prokerDialog, prokerDetailDialog, prokerDetailItem,
       prokerFormRef, prokerDatePopupRef, prokerBudgetToolbar, prokerDescToolbar, prokerForm,
       prokerColumns, prokerDivisionOptions, prokerFilterDivisiOptions, prokerFormStatusOptions,
@@ -24897,6 +24914,19 @@ window.CompProfile = {
           </q-btn>
 
           <q-btn
+            v-if="pendingProkerCount > 0 && canAccessProgramKerja"
+            flat
+            round
+            dense
+            icon="assignment_turned_in"
+            color="indigo-8"
+            @click="openProgramKerjaPage"
+          >
+            <q-badge color="deep-orange-7" floating>{{ pendingProkerCount }}</q-badge>
+            <q-tooltip>{{ pendingProkerCount }} program kerja divisi belum selesai</q-tooltip>
+          </q-btn>
+
+          <q-btn
             v-if="pendingVerifCount > 0 && canManageFinance && isMenuVisible('finance_verif')"
             flat
             round
@@ -25010,6 +25040,9 @@ window.CompProfile = {
               <q-item v-if="canAccessProgramKerja" clickable v-ripple :active="activePage === 'kegiatan' && kegiatanInitialTab === 'proker'" active-class="nav-active" class="nav-item" @click="openProgramKerjaPage">
                 <q-item-section avatar><q-icon name="assignment_turned_in" /></q-item-section>
                 <q-item-section>Program Kerja Divisi</q-item-section>
+                <q-item-section side v-if="pendingProkerCount > 0">
+                  <q-badge color="deep-orange-7" rounded>{{ pendingProkerCount }}</q-badge>
+                </q-item-section>
               </q-item>
             </template>
 
@@ -25174,6 +25207,7 @@ window.CompProfile = {
               :initial-tab="kegiatanInitialTab"
               @clear-initial-tab="kegiatanInitialTab = ''"
               @navigate="navigate"
+              @update-badges="onUpdateBadges"
             />
             <comp-finance-ipl
               v-else-if="activePage === 'finance_ipl'"
@@ -25435,6 +25469,7 @@ window.CompProfile = {
         const pendingPayBillId = ref('');
         const pendingVerifCount = ref(0);
         const pendingRegCount = ref(0);
+        const pendingProkerCount = ref(0);
         const showPassword = ref(false);
         const loginLoading = ref(false);
         const stoppingImpersonate = ref(false);
@@ -26371,6 +26406,9 @@ window.CompProfile = {
           if (info && typeof info.pendingReg === 'number') {
             pendingRegCount.value = info.pendingReg;
           }
+          if (info && typeof info.pendingProker === 'number') {
+            pendingProkerCount.value = info.pendingProker;
+          }
         }
 
         async function refreshBadgeCounts() {
@@ -26390,6 +26428,14 @@ window.CompProfile = {
             } catch (e) {}
           } else {
             pendingRegCount.value = 0;
+          }
+          if (canAccessProgramKerja.value) {
+            try {
+              const pkRes = await SiwargaAPI.call('getProgramKerjaList');
+              pendingProkerCount.value = Number((pkRes && pkRes.pending_count) || 0);
+            } catch (e) {}
+          } else {
+            pendingProkerCount.value = 0;
           }
         }
 
@@ -26631,6 +26677,7 @@ window.CompProfile = {
           currentUser.value = res.user;
           activePage.value = 'dashboard';
           pendingVerifCount.value = 0;
+          pendingProkerCount.value = 0;
           $q.notify({
             type: 'positive',
             message: 'Berhasil masuk sebagai ' + res.user.nama + ' (' + res.user.username + ')'
@@ -26950,6 +26997,7 @@ window.CompProfile = {
           activeMenuTitle,
           pendingVerifCount,
           pendingRegCount,
+          pendingProkerCount,
           regDialog,
           regSubmitting,
           regShowPwd,
