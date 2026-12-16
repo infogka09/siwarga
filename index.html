@@ -11659,7 +11659,7 @@ window.CompKegiatan = {
 
           <!-- Isi Form Scrollable: Luas & Nyaman di Laptop, Ringkas di HP -->
           <q-card-section class="col scroll" :class="$q.screen.lt.sm ? 'q-pa-md' : 'q-pa-xl'">
-            <q-form ref="prokerFormRef" @submit.prevent="submitProker">
+            <q-form ref="prokerFormRef" @submit="submitProker">
               <div class="row q-col-gutter-md">
                 <!-- Bagian 1: Informasi Utama -->
                 <div class="col-12">
@@ -12562,25 +12562,39 @@ window.CompKegiatan = {
       }
     }
 
-    function triggerSubmitProker() {
-      if (prokerFormRef.value && typeof prokerFormRef.value.submit === 'function') {
-        prokerFormRef.value.submit();
-      } else {
-        submitProker();
+    async function triggerSubmitProker() {
+      if (prokerFormRef.value && typeof prokerFormRef.value.validate === 'function') {
+        const ok = await prokerFormRef.value.validate();
+        if (!ok) {
+          $q.notify({ type: 'warning', message: 'Mohon lengkapi kolom wajib bertanda bintang (*).' });
+          return;
+        }
       }
+      await submitProker();
     }
 
     async function submitProker() {
+      if (saving.value) return;
       saving.value = true;
       try {
-        await SiwargaAPI.call('saveProgramKerja', Object.assign({}, prokerForm, {
-          anggaran: Number(prokerForm.anggaran || 0)
-        }));
+        await SiwargaAPI.call('saveProgramKerja', {
+          id: prokerForm.id || '',
+          divisi_code: prokerForm.divisi_code || '',
+          judul: String(prokerForm.judul || '').trim(),
+          tanggal_kegiatan: String(prokerForm.tanggal_kegiatan || '').trim().substring(0, 10),
+          anggaran: Number(prokerForm.anggaran || 0),
+          rincian_anggaran: String(prokerForm.rincian_anggaran || ''),
+          lokasi: String(prokerForm.lokasi || '').trim(),
+          penanggung_jawab: String(prokerForm.penanggung_jawab || '').trim(),
+          deskripsi: String(prokerForm.deskripsi || ''),
+          status: prokerForm.status || 'Rencana',
+          catatan_ketua_rt: String(prokerForm.catatan_ketua_rt || '').trim()
+        });
         $q.notify({ type: 'positive', message: 'Program kerja berhasil disimpan.' });
         prokerDialog.value = false;
         loadProker();
       } catch (err) {
-        $q.notify({ type: 'negative', message: err.message });
+        $q.notify({ type: 'negative', message: (err && err.message) ? err.message : 'Gagal menyimpan program kerja.' });
       } finally {
         saving.value = false;
       }
