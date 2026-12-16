@@ -1643,7 +1643,8 @@
     _permissions: {
       finance_manage_roles: ['superadmin', 'admin', 'bendahara', 'ketua_rt'],
       verif_revisi_roles: ['superadmin', 'admin', 'bendahara'],
-      report_ttd_roles: ['superadmin', 'admin', 'bendahara', 'ketua_rt', 'sekretaris']
+      report_ttd_roles: ['superadmin', 'admin', 'bendahara', 'ketua_rt', 'sekretaris'],
+      proker_denied_edit_roles: []
     },
     dashboard: { enabled: true, label: 'Dashboard Utama', roles: ['superadmin', 'admin', 'bendahara', 'warga'] },
     warga: { enabled: true, label: 'Data Warga & Keluarga', roles: ['superadmin', 'admin', 'bendahara', 'warga'] },
@@ -1677,7 +1678,10 @@
           : DEFAULT_MENU_CONFIG._permissions.verif_revisi_roles.slice(),
         report_ttd_roles: (parsed._permissions && Array.isArray(parsed._permissions.report_ttd_roles))
           ? parsed._permissions.report_ttd_roles.slice()
-          : DEFAULT_MENU_CONFIG._permissions.report_ttd_roles.slice()
+          : DEFAULT_MENU_CONFIG._permissions.report_ttd_roles.slice(),
+        proker_denied_edit_roles: (parsed._permissions && Array.isArray(parsed._permissions.proker_denied_edit_roles))
+          ? parsed._permissions.proker_denied_edit_roles.map(function (c) { return String(c || '').trim().toLowerCase(); }).filter(function (c) { return c && c !== 'superadmin' && c !== 'ketua_rt'; })
+          : []
       }
     };
     Object.keys(DEFAULT_MENU_CONFIG).forEach(function (key) {
@@ -2268,6 +2272,9 @@
           ? inPerms.report_ttd_roles.slice()
           : DEFAULT_MENU_CONFIG._permissions.report_ttd_roles.slice();
         if (ttdRoles.indexOf('superadmin') === -1) ttdRoles.unshift('superadmin');
+        const prokerDenied = Array.isArray(inPerms.proker_denied_edit_roles)
+          ? inPerms.proker_denied_edit_roles.map(function (c) { return String(c || '').trim().toLowerCase(); }).filter(function (c) { return c && c !== 'superadmin' && c !== 'ketua_rt'; })
+          : [];
         const sanitized = {
           _groups: {
             portal: String(inGroups.portal || '').trim() || DEFAULT_MENU_CONFIG._groups.portal,
@@ -2276,7 +2283,8 @@
           _permissions: {
             finance_manage_roles: finRoles,
             verif_revisi_roles: revRoles,
-            report_ttd_roles: ttdRoles
+            report_ttd_roles: ttdRoles,
+            proker_denied_edit_roles: prokerDenied
           }
         };
         Object.keys(DEFAULT_MENU_CONFIG).forEach(function (key) {
@@ -3446,16 +3454,24 @@
         const rCode = String(u.role || '').trim().toLowerCase();
         if (!rCode || rCode === 'warga') throw new Error('Akses ditolak. Fitur Program Kerja hanya untuk Pengurus Divisi, Ketua RT, dan Superadmin.');
         const canAll = rCode === 'superadmin' || rCode === 'ketua_rt' || String(u.role_label || '').trim().toLowerCase() === 'ketua rt';
+        const mCfg = parseMenuConfig(db.settings);
+        const deniedEdit = (mCfg._permissions && Array.isArray(mCfg._permissions.proker_denied_edit_roles)) ? mCfg._permissions.proker_denied_edit_roles : [];
+        const canEditOwn = canAll || deniedEdit.indexOf(rCode) === -1;
         const divs = parseCustomRoles(db.settings)
           .filter(function (r) { const c = String((r && r.code) || '').toLowerCase(); return c && c !== 'admin' && c !== 'superadmin' && c !== 'warga'; })
           .map(function (r) { return { code: r.code, label: r.label, color: r.color || 'teal-8' }; });
         divs.push({ code: 'bendahara', label: 'Bendahara', color: 'indigo-8' });
         db.program_kerja = db.program_kerja || [];
-        const list = canAll ? db.program_kerja.slice() : db.program_kerja.filter(function (p) { return String(p.divisi_code || '').toLowerCase() === rCode; });
+        const list = (canAll ? db.program_kerja.slice() : db.program_kerja.filter(function (p) { return String(p.divisi_code || '').toLowerCase() === rCode; }))
+          .map(function (p) {
+            return Object.assign({}, p, { can_edit: canAll || (canEditOwn && String(p.divisi_code || '').toLowerCase() === rCode) });
+          });
         const myDiv = divs.find(function (d) { return d.code === rCode; });
         return {
           list: list,
           can_view_all: canAll,
+          can_edit_all: canAll,
+          can_edit_own: canEditOwn,
           my_divisi_code: rCode,
           my_divisi_label: myDiv ? myDiv.label : (u.role_label || rCode),
           divisions: divs
@@ -11144,13 +11160,15 @@ window.CompKegiatan = {
                   </div>
                   <div class="text-caption text-grey-7 q-mt-xs" style="line-height: 1.35;">
                     {{ prokerCanViewAll
-                      ? 'Ketua RT dapat memantau, menambah, menyetujui, dan mengunduh rekap program kerja seluruh divisi beserta anggaran.'
-                      : 'Hanya pengurus divisi Anda dan Ketua RT yang dapat melihat program kerja ini.' }}
+                      ? 'Ketua RT memiliki akses penuh untuk memantau, menambah, mengedit, dan menyetujui program kerja seluruh divisi beserta anggaran.'
+                      : (prokerCanEditOwn
+                        ? 'Anda dapat melihat, menambah, dan mengedit program kerja milik divisi Anda sendiri. Hanya Ketua RT yang dapat melihat & mengedit semua divisi.'
+                        : 'Mode lihat saja: Anda hanya dapat melihat program kerja divisi Anda sendiri. Hubungi Ketua RT untuk mengaktifkan izin edit.') }}
                   </div>
                 </div>
                 <div class="col-12 col-md-auto no-print">
                   <div class="row q-col-gutter-sm items-center">
-                    <div class="col-12 col-sm-auto">
+                    <div v-if="prokerCanCreate" class="col-12 col-sm-auto">
                       <q-btn
                         unelevated no-caps color="indigo-8" icon="add_task" label="Tambah Program Kerja"
                         padding="8px 18px"
@@ -11260,7 +11278,7 @@ window.CompKegiatan = {
             <div v-else-if="!filteredProkerList.length" class="text-center q-pa-xl bg-grey-1 rounded-borders text-grey-6" style="border: 1px dashed #cbd5e1;">
               <q-icon name="assignment_turned_in" size="46px" color="grey-4" />
               <div class="text-subtitle2 text-grey-7 q-mt-sm">Belum ada program kerja pada filter ini.</div>
-              <q-btn unelevated no-caps color="indigo-8" icon="add_task" label="Buat Program Kerja Pertama" class="q-mt-md no-print" @click="openProkerDialog()" />
+              <q-btn v-if="prokerCanCreate" unelevated no-caps color="indigo-8" icon="add_task" label="Buat Program Kerja Pertama" class="q-mt-md no-print" @click="openProkerDialog()" />
             </div>
 
             <!-- Tampilan Kartu HP/Tablet -->
@@ -11299,8 +11317,8 @@ window.CompKegiatan = {
                 </div>
                 <div class="row items-center justify-end q-gutter-sm q-mt-sm q-pt-sm no-print" style="border-top: 1px dashed #e2e8f0;">
                   <q-btn flat dense no-caps size="sm" color="teal-9" icon="visibility" label="Detail" class="q-px-sm" @click="openProkerDetail(p)" />
-                  <q-btn outline dense no-caps size="sm" color="negative" icon="delete" label="Hapus" class="q-px-sm" @click="deleteProker(p)" />
-                  <q-btn unelevated dense no-caps size="sm" color="indigo-8" icon="edit" label="Edit" class="q-px-md" @click="openProkerDialog(p)" />
+                  <q-btn v-if="canEditProker(p)" outline dense no-caps size="sm" color="negative" icon="delete" label="Hapus" class="q-px-sm" @click="deleteProker(p)" />
+                  <q-btn v-if="canEditProker(p)" unelevated dense no-caps size="sm" color="indigo-8" icon="edit" label="Edit" class="q-px-md" @click="openProkerDialog(p)" />
                 </div>
               </div>
             </div>
@@ -11354,8 +11372,8 @@ window.CompKegiatan = {
               <template #body-cell-actions="props">
                 <q-td :props="props" class="no-wrap-cell text-right q-gutter-xs no-print">
                   <q-btn flat dense round size="sm" icon="visibility" color="teal-9" @click="openProkerDetail(props.row)"><q-tooltip>Lihat Detail Lengkap</q-tooltip></q-btn>
-                  <q-btn flat dense round size="sm" icon="edit" color="indigo-8" @click="openProkerDialog(props.row)"><q-tooltip>Edit Program Kerja</q-tooltip></q-btn>
-                  <q-btn flat dense round size="sm" icon="delete" color="negative" @click="deleteProker(props.row)"><q-tooltip>Hapus</q-tooltip></q-btn>
+                  <q-btn v-if="canEditProker(props.row)" flat dense round size="sm" icon="edit" color="indigo-8" @click="openProkerDialog(props.row)"><q-tooltip>Edit Program Kerja</q-tooltip></q-btn>
+                  <q-btn v-if="canEditProker(props.row)" flat dense round size="sm" icon="delete" color="negative" @click="deleteProker(props.row)"><q-tooltip>Hapus</q-tooltip></q-btn>
                 </q-td>
               </template>
             </q-table>
@@ -11913,7 +11931,7 @@ window.CompKegiatan = {
           <q-separator />
           <q-card-actions class="col-auto bg-grey-1 q-px-lg q-py-sm justify-end q-gutter-sm">
             <q-btn outline no-caps color="grey-7" label="Tutup" class="bg-white q-px-md" v-close-popup />
-            <q-btn unelevated no-caps color="indigo-8" icon="edit" label="Edit Program Kerja" class="q-px-md" @click="prokerDetailDialog = false; openProkerDialog(prokerDetailItem);" />
+            <q-btn v-if="canEditProker(prokerDetailItem)" unelevated no-caps color="indigo-8" icon="edit" label="Edit Program Kerja" class="q-px-md" @click="prokerDetailDialog = false; openProkerDialog(prokerDetailItem);" />
           </q-card-actions>
         </q-card>
       </q-dialog>
@@ -11946,9 +11964,30 @@ window.CompKegiatan = {
     const loadingProker = ref(false);
     const prokerList = ref([]);
     const prokerCanViewAll = ref(false);
+    const prokerCanEditOwn = ref(true);
     const prokerMyDivisiCode = ref('');
     const prokerMyDivisiLabel = ref('');
     const prokerDivisions = ref([]);
+    const prokerCanCreate = computed(() => prokerCanViewAll.value || prokerCanEditOwn.value);
+    function canEditProker(row) {
+      if (!row) return false;
+      if (prokerCanViewAll.value) return true;
+      if (!prokerCanEditOwn.value) return false;
+      if (row.can_edit !== undefined) return Boolean(row.can_edit);
+      const myCode = String(prokerMyDivisiCode.value || '').trim().toLowerCase();
+      const rowDiv = String(row.divisi_code || '').trim().toLowerCase();
+      return Boolean(myCode && rowDiv && myCode === rowDiv);
+    }
+    watch(() => props.user && ((props.user.id || '') + ':' + (props.user.role || '')), () => {
+      if (canAccessProker.value) {
+        loadProker();
+      } else {
+        prokerList.value = [];
+        prokerCanViewAll.value = false;
+        prokerCanEditOwn.value = false;
+        if (tab.value === 'proker') tab.value = 'kegiatan';
+      }
+    });
     const prokerSearch = ref('');
     const prokerFilterDivisi = ref('Semua');
     const prokerFilterStatus = ref('Semua');
@@ -12312,6 +12351,7 @@ window.CompKegiatan = {
         const res = await SiwargaAPI.call('getProgramKerjaList');
         prokerList.value = (res && res.list) || [];
         prokerCanViewAll.value = Boolean(res && res.can_view_all);
+        prokerCanEditOwn.value = (res && res.can_edit_own !== undefined) ? Boolean(res.can_edit_own) : true;
         prokerMyDivisiCode.value = (res && res.my_divisi_code) || String((props.user && props.user.role) || '').toLowerCase();
         prokerMyDivisiLabel.value = (res && res.my_divisi_label) || (props.user && props.user.role_label) || prokerMyDivisiCode.value;
         prokerDivisions.value = (res && res.divisions) || [];
@@ -12475,6 +12515,14 @@ window.CompKegiatan = {
     });
 
     function openProkerDialog(row) {
+      if (row && !canEditProker(row)) {
+        $q.notify({ type: 'warning', message: 'Anda tidak memiliki hak akses untuk mengedit program kerja ini.' });
+        return;
+      }
+      if (!row && !prokerCanCreate.value) {
+        $q.notify({ type: 'warning', message: 'Hak akses tambah/edit Program Kerja untuk divisi Anda sedang dinonaktifkan.' });
+        return;
+      }
       const validOpts = prokerDivisionOptions.value;
       const defDiv = prokerCanViewAll.value
         ? ((prokerFilterDivisi.value !== 'Semua' && prokerFilterDivisi.value !== 'admin' ? prokerFilterDivisi.value : '') || (validOpts[0] && validOpts[0].value) || prokerMyDivisiCode.value)
@@ -12588,7 +12636,7 @@ window.CompKegiatan = {
 
     return {
       isAdmin, canRespond, canAccessProker, tab, kegView, saving, kegiatanList, pengaduanList,
-      loadingProker, prokerList, prokerCanViewAll, prokerMyDivisiLabel, prokerDivisions,
+      loadingProker, prokerList, prokerCanViewAll, prokerCanEditOwn, prokerCanCreate, canEditProker, prokerMyDivisiLabel, prokerDivisions,
       prokerSearch, prokerFilterDivisi, prokerFilterStatus, prokerDialog, prokerDetailDialog, prokerDetailItem,
       prokerFormRef, prokerDatePopupRef, prokerBudgetToolbar, prokerDescToolbar, prokerForm,
       prokerColumns, prokerDivisionOptions, prokerFilterDivisiOptions, prokerFormStatusOptions,
@@ -20161,6 +20209,35 @@ window.CompSettings = {
               </div>
             </div>
 
+            <!-- Hak Akses Edit Program Kerja Divisi -->
+            <div class="q-pa-md rounded-borders q-mb-md" style="background: #eef2ff; border: 1px solid #c7d2fe;">
+              <div class="text-subtitle2 text-weight-bold text-indigo-10 q-mb-xs">Hak Akses Edit Program Kerja Divisi</div>
+              <div class="text-caption text-grey-8 q-mb-sm">
+                <strong>Hanya Ketua RT dan Superadmin</strong> yang dapat melihat &amp; mengedit program kerja <strong>semua divisi</strong>. Masing-masing divisi di bawah ini yang aktif dapat membuat, mengedit, dan menghapus <strong>hanya program kerja divisinya sendiri</strong> (divisi lain tidak dapat melihat atau mengubahnya):
+              </div>
+              <div class="row wrap items-center q-gutter-md q-mb-sm">
+                <q-checkbox dense size="sm" :model-value="true" disable label="Superadmin (Selalu Aktif — Semua Divisi)" color="deep-purple-8" />
+                <q-checkbox dense size="sm" :model-value="true" disable label="Ketua RT (Selalu Aktif — Semua Divisi)" color="teal-8" />
+              </div>
+              <div class="row wrap items-center q-gutter-xs">
+                <span class="text-caption text-grey-7 q-mr-xs">Hak edit divisi masing-masing:</span>
+                <q-chip
+                  v-for="divRole in prokerDivisionRoleOptions"
+                  :key="'proker-edit-' + divRole.code"
+                  dense
+                  clickable
+                  size="sm"
+                  :outline="!isProkerDivEditAllowed(divRole.code)"
+                  :color="isProkerDivEditAllowed(divRole.code) ? (divRole.color || 'indigo-8') : 'grey-5'"
+                  :text-color="isProkerDivEditAllowed(divRole.code) ? 'white' : 'grey-7'"
+                  :icon="isProkerDivEditAllowed(divRole.code) ? 'check' : 'block'"
+                  @click="toggleProkerDivEdit(divRole.code)"
+                >
+                  {{ divRole.label }}
+                </q-chip>
+              </div>
+            </div>
+
             <div class="row justify-between items-center q-mt-md q-gutter-sm">
               <q-btn outline color="grey-8" icon="restart_alt" label="Aktifkan Semua (Default)" @click="resetMenuDefaults" />
               <q-btn unelevated color="deep-purple-8" icon="save" label="Simpan Konfigurasi Menu" :loading="savingMenus" @click="saveMenuConfig" />
@@ -21735,6 +21812,41 @@ window.CompSettings = {
       else list.splice(idx, 1);
     }
 
+    const prokerDivisionRoleOptions = computed(() => {
+      const list = [];
+      const seen = {};
+      (customRoles.value || []).forEach(cr => {
+        const c = String((cr && cr.code) || '').trim().toLowerCase();
+        if (!c || c === 'ketua_rt' || c === 'superadmin' || c === 'admin' || c === 'warga' || seen[c]) return;
+        seen[c] = true;
+        list.push({ code: c, label: cr.label || c, color: cr.color || 'teal-8' });
+      });
+      if (!seen.bendahara) list.push({ code: 'bendahara', label: 'Bendahara', color: 'indigo-8' });
+      return list;
+    });
+
+    function isProkerDivEditAllowed(roleCode) {
+      const c = String(roleCode || '').trim().toLowerCase();
+      if (c === 'superadmin' || c === 'ketua_rt') return true;
+      const denied = (menuState._permissions && Array.isArray(menuState._permissions.proker_denied_edit_roles))
+        ? menuState._permissions.proker_denied_edit_roles
+        : [];
+      return denied.indexOf(c) === -1;
+    }
+
+    function toggleProkerDivEdit(roleCode) {
+      const c = String(roleCode || '').trim().toLowerCase();
+      if (!c || c === 'superadmin' || c === 'ketua_rt') return;
+      if (!menuState._permissions) menuState._permissions = {};
+      if (!Array.isArray(menuState._permissions.proker_denied_edit_roles)) {
+        menuState._permissions.proker_denied_edit_roles = [];
+      }
+      const denied = menuState._permissions.proker_denied_edit_roles;
+      const idx = denied.indexOf(c);
+      if (idx === -1) denied.push(c);
+      else denied.splice(idx, 1);
+    }
+
     async function saveMenuConfig() {
       savingMenus.value = true;
       try {
@@ -21752,7 +21864,10 @@ window.CompSettings = {
               : ['superadmin', 'admin', 'bendahara'],
             report_ttd_roles: (menuState._permissions && Array.isArray(menuState._permissions.report_ttd_roles))
               ? menuState._permissions.report_ttd_roles.slice()
-              : ['superadmin', 'admin', 'bendahara', 'ketua_rt', 'sekretaris']
+              : ['superadmin', 'admin', 'bendahara', 'ketua_rt', 'sekretaris'],
+            proker_denied_edit_roles: (menuState._permissions && Array.isArray(menuState._permissions.proker_denied_edit_roles))
+              ? menuState._permissions.proker_denied_edit_roles.slice()
+              : []
           }
         };
         Object.keys(menuState).forEach(k => {
@@ -22300,7 +22415,7 @@ window.CompSettings = {
       isSuperadmin, roleOptions, filterRoleOptions, customRoles, roleManagerDialog, savingRoles,
       editingRoleCode, roleDraft, baseRoleOptions, roleColorOptions,
       getRoleBadgeColor, getRoleBadgeLabel, isWargaBaseRole, baseRoleShortLabel,
-      isCustomRoleAllowed, toggleCustomRoleMenu, isFinanceManageRoleAllowed, toggleFinanceManageRole, isReportTtdRoleAllowed, toggleReportTtdRole, openRoleManager, resetRoleDraft,
+      isCustomRoleAllowed, toggleCustomRoleMenu, isFinanceManageRoleAllowed, toggleFinanceManageRole, isReportTtdRoleAllowed, toggleReportTtdRole, prokerDivisionRoleOptions, isProkerDivEditAllowed, toggleProkerDivEdit, openRoleManager, resetRoleDraft,
       startEditRole, addOrUpdateRoleDraft, removeCustomRole, restoreDefaultCustomRoles, saveCustomRoles,
       tab, saving, savingMenus, form, bankAccounts, menuState, menuGroups,
       logoFile, logoPreview, showWaToken, testWaPhone, testingWa, showPushKey, testPushTitle, testPushMessage, testingPush, upgradingPwds, impersonatingId,
