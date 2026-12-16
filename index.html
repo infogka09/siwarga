@@ -11074,57 +11074,74 @@ window.CompKegiatan = {
           </q-tab-panel>
 
           <!-- TAB PROGRAM KERJA MASING-MASING DIVISI (KHUSUS DIVISI PENGURUS, KETUA RT & SUPERADMIN) -->
-          <q-tab-panel v-if="canAccessProker" name="proker" class="q-pa-md">
+          <q-tab-panel v-if="canAccessProker" name="proker" :class="$q.screen.lt.sm ? 'q-pa-sm' : 'q-pa-md'">
             <!-- Header Info Scope Akses -->
             <div
-              class="q-pa-sm q-px-md rounded-borders q-mb-md row items-center justify-between q-col-gutter-sm"
+              class="q-pa-sm q-px-md rounded-borders q-mb-md"
               :style="prokerCanViewAll ? 'background:#eef2ff; border:1px solid #c7d2fe;' : 'background:#f0fdfa; border:1px solid #99f6e4;'"
             >
-              <div class="col-12 col-sm">
-                <div class="text-subtitle2 text-weight-bold row items-center q-gutter-xs" :class="prokerCanViewAll ? 'text-indigo-10' : 'text-teal-10'">
-                  <q-icon :name="prokerCanViewAll ? 'admin_panel_settings' : 'badge'" size="20px" />
-                  <span>{{ prokerCanViewAll ? 'Monitoring Program Kerja — Seluruh Divisi Pengurus' : ('Program Kerja Khusus Divisi: ' + prokerMyDivisiLabel) }}</span>
+              <div class="row items-center justify-between q-col-gutter-sm">
+                <div class="col-12 col-md">
+                  <div class="row no-wrap items-start q-gutter-xs" :class="prokerCanViewAll ? 'text-indigo-10' : 'text-teal-10'">
+                    <q-icon :name="prokerCanViewAll ? 'admin_panel_settings' : 'badge'" size="20px" class="q-mt-xs" />
+                    <div class="text-subtitle2 text-weight-bold" style="line-height: 1.3;">
+                      {{ prokerCanViewAll ? 'Monitoring Program Kerja — Seluruh Divisi' : ('Program Kerja Divisi: ' + prokerMyDivisiLabel) }}
+                    </div>
+                  </div>
+                  <div class="text-caption text-grey-7 q-mt-xs" style="line-height: 1.35;">
+                    {{ prokerCanViewAll
+                      ? 'Superadmin & Ketua RT dapat memantau, menambah, menyetujui, dan mengunduh rekap program kerja seluruh divisi beserta anggaran.'
+                      : 'Hanya pengurus divisi Anda, Ketua RT, dan Superadmin yang dapat melihat program kerja ini.' }}
+                  </div>
                 </div>
-                <div class="text-caption text-grey-7">
-                  {{ prokerCanViewAll
-                    ? 'Superadmin & Ketua RT dapat memantau, menambah, menyetujui, dan mengunduh rekap program kerja seluruh divisi beserta anggaran.'
-                    : 'Hanya pengurus divisi Anda, Ketua RT, dan Superadmin yang dapat melihat program kerja ini. Divisi lain dan warga biasa tidak memiliki akses.' }}
+                <div class="col-12 col-md-auto no-print">
+                  <div class="row q-col-gutter-xs items-center">
+                    <div class="col-12 col-sm-auto">
+                      <q-btn
+                        unelevated no-caps color="indigo-8" icon="add_task" label="Tambah Program Kerja"
+                        class="full-width q-px-md"
+                        :size="$q.screen.lt.sm ? 'md' : 'sm'"
+                        @click="openProkerDialog()"
+                      />
+                    </div>
+                    <div v-if="filteredProkerList.length" class="col-6 col-sm-auto">
+                      <q-btn outline dense no-caps color="teal-9" icon="download" label="Export CSV" class="full-width q-px-sm bg-white" @click="exportProkerCsv" />
+                    </div>
+                    <div v-if="filteredProkerList.length" class="col-6 col-sm-auto">
+                      <q-btn outline dense no-caps color="indigo-9" icon="print" label="Cetak" class="full-width q-px-sm bg-white" @click="printProker" />
+                    </div>
+                  </div>
                 </div>
-              </div>
-              <div class="col-12 col-sm-auto row q-gutter-xs no-print">
-                <q-btn v-if="filteredProkerList.length" outline dense no-caps color="teal-9" icon="download" label="Export CSV" class="q-px-sm bg-white" @click="exportProkerCsv" />
-                <q-btn v-if="filteredProkerList.length" outline dense no-caps color="indigo-9" icon="print" label="Cetak" class="q-px-sm bg-white" @click="printProker" />
-                <q-btn unelevated dense no-caps color="indigo-8" icon="add_task" label="Tambah Program Kerja" class="q-px-sm" @click="openProkerDialog()" />
               </div>
             </div>
 
             <!-- Kartu Ringkasan Program & Total Anggaran -->
-            <div class="row q-col-gutter-sm q-mb-md">
+            <div class="row q-col-gutter-sm q-mb-md items-stretch">
               <div class="col-6 col-sm-3">
-                <div class="q-pa-sm rounded-borders bg-grey-1" style="border: 1px solid #e2e8f0;">
+                <div class="full-height q-pa-sm rounded-borders bg-grey-1 column justify-between" style="border: 1px solid #e2e8f0;">
                   <div class="text-caption text-grey-7">Total Program</div>
-                  <div class="text-h6 text-weight-bolder text-grey-9 mono-num">{{ prokerSummary.count }}</div>
+                  <div class="text-h6 text-weight-bolder text-grey-9 mono-num q-my-xs">{{ prokerSummary.count }}</div>
                   <div class="text-caption text-grey-6" style="font-size: 11px;">{{ prokerSummary.disetujui }} Disetujui · {{ prokerSummary.selesai }} Selesai</div>
                 </div>
               </div>
               <div class="col-6 col-sm-4">
-                <div class="q-pa-sm rounded-borders" style="background: #f0fdfa; border: 1px solid #99f6e4;">
-                  <div class="text-caption text-teal-9">Total Anggaran Dibutuhkan</div>
-                  <div class="text-h6 text-weight-bolder text-teal-9 mono-num">{{ formatRupiah(prokerSummary.totalAnggaran) }}</div>
-                  <div class="text-caption text-teal-8" style="font-size: 11px;">Sesuai filter tampilan saat ini</div>
+                <div class="full-height q-pa-sm rounded-borders column justify-between" style="background: #f0fdfa; border: 1px solid #99f6e4;">
+                  <div class="text-caption text-teal-9">Total Anggaran</div>
+                  <div :class="$q.screen.lt.sm ? 'text-subtitle1' : 'text-h6'" class="text-weight-bolder text-teal-9 mono-num q-my-xs">{{ formatRupiah(prokerSummary.totalAnggaran) }}</div>
+                  <div class="text-caption text-teal-8" style="font-size: 11px;">Sesuai filter saat ini</div>
                 </div>
               </div>
               <div class="col-6 col-sm-3">
-                <div class="q-pa-sm rounded-borders" style="background: #f0fdf4; border: 1px solid #bbf7d0;">
-                  <div class="text-caption text-green-9">Anggaran Disetujui / Jalan</div>
-                  <div class="text-subtitle1 text-weight-bolder text-green-9 mono-num">{{ formatRupiah(prokerSummary.approvedAnggaran) }}</div>
-                  <div class="text-caption text-green-8" style="font-size: 11px;">Status Disetujui, Berjalan &amp; Selesai</div>
+                <div class="full-height q-pa-sm rounded-borders column justify-between" style="background: #f0fdf4; border: 1px solid #bbf7d0;">
+                  <div class="text-caption text-green-9">Disetujui / Jalan</div>
+                  <div class="text-subtitle1 text-weight-bolder text-green-9 mono-num q-my-xs">{{ formatRupiah(prokerSummary.approvedAnggaran) }}</div>
+                  <div class="text-caption text-green-8" style="font-size: 11px;">Disetujui, Berjalan, Selesai</div>
                 </div>
               </div>
               <div class="col-6 col-sm-2">
-                <div class="q-pa-sm rounded-borders" style="background: #fffbeb; border: 1px solid #fde68a;">
+                <div class="full-height q-pa-sm rounded-borders column justify-between" style="background: #fffbeb; border: 1px solid #fde68a;">
                   <div class="text-caption text-amber-10">Masih Rencana</div>
-                  <div class="text-h6 text-weight-bolder text-amber-10 mono-num">{{ prokerSummary.rencana }}</div>
+                  <div class="text-h6 text-weight-bolder text-amber-10 mono-num q-my-xs">{{ prokerSummary.rencana }}</div>
                   <div class="text-caption text-amber-9" style="font-size: 11px;">Menunggu arahan</div>
                 </div>
               </div>
@@ -11193,21 +11210,21 @@ window.CompKegiatan = {
             </div>
 
             <!-- Tampilan Kartu HP/Tablet -->
-            <div v-else-if="$q.screen.lt.md" class="q-gutter-sm">
+            <div v-else-if="$q.screen.lt.md" class="column q-gutter-y-sm">
               <div
                 v-for="p in filteredProkerList"
                 :key="'pk-m-' + p.id"
                 class="ipl-mobile-card"
                 :style="'border-left: 4px solid ' + prokerStatusHex(p.status) + ';'"
               >
-                <div class="row items-center justify-between q-gutter-xs q-mb-xs">
-                  <q-badge :color="getDivisiColor(p.divisi_code)" class="q-px-sm">{{ p.divisi_label }}</q-badge>
-                  <q-badge :color="prokerStatusColor(p.status)">{{ p.status }}</q-badge>
+                <div class="row no-wrap items-center justify-between q-gutter-xs q-mb-xs">
+                  <q-badge :color="getDivisiColor(p.divisi_code)" class="q-px-sm q-py-xs">{{ p.divisi_label }}</q-badge>
+                  <q-badge :color="prokerStatusColor(p.status)" class="q-px-sm q-py-xs">{{ p.status }}</q-badge>
                 </div>
-                <div class="text-subtitle2 text-weight-bold text-grey-9">{{ p.judul }}</div>
-                <div class="row items-center justify-between q-mt-xs q-pa-xs q-px-sm rounded-borders bg-grey-1" style="border: 1px solid #eef2f6;">
-                  <div class="text-caption text-teal-9">
-                    <q-icon name="event" size="14px" class="q-mr-xs" />{{ formatDateID(p.tanggal_kegiatan) }}
+                <div class="text-subtitle2 text-weight-bold text-grey-9 q-mt-xs">{{ p.judul }}</div>
+                <div class="row no-wrap items-center justify-between q-mt-xs q-pa-sm rounded-borders bg-grey-1" style="border: 1px solid #eef2f6;">
+                  <div class="text-caption text-teal-9 row items-center">
+                    <q-icon name="event" size="15px" class="q-mr-xs" />{{ formatDateID(p.tanggal_kegiatan) }}
                   </div>
                   <div class="text-subtitle2 text-weight-bolder text-indigo-9 mono-num">
                     {{ formatRupiah(p.anggaran) }}
@@ -11222,12 +11239,12 @@ window.CompKegiatan = {
                   <span v-if="p.penanggung_jawab">PIC: {{ p.penanggung_jawab }}</span>
                 </div>
                 <div v-if="p.deskripsi" class="text-caption text-grey-8 q-mt-xs" style="white-space: pre-line;">{{ p.deskripsi }}</div>
-                <div v-if="p.catatan_ketua_rt" class="q-mt-xs q-pa-xs q-px-sm rounded-borders bg-indigo-1 text-indigo-10 text-caption">
+                <div v-if="p.catatan_ketua_rt" class="q-mt-sm q-pa-xs q-px-sm rounded-borders bg-indigo-1 text-indigo-10 text-caption">
                   <q-icon name="comment" size="13px" class="q-mr-xs" /><strong>Arahan Ketua RT:</strong> {{ p.catatan_ketua_rt }}
                 </div>
-                <div class="row items-center justify-end q-gutter-xs q-mt-sm q-pt-xs no-print" style="border-top: 1px dashed #e2e8f0;">
-                  <q-btn outline dense no-caps size="sm" color="indigo-8" icon="edit" label="Edit" class="q-px-sm" @click="openProkerDialog(p)" />
-                  <q-btn flat dense round size="sm" color="negative" icon="delete" @click="deleteProker(p)" />
+                <div class="row items-center justify-end q-gutter-sm q-mt-sm q-pt-sm no-print" style="border-top: 1px dashed #e2e8f0;">
+                  <q-btn outline dense no-caps size="sm" color="negative" icon="delete" label="Hapus" class="q-px-sm" @click="deleteProker(p)" />
+                  <q-btn unelevated dense no-caps size="sm" color="indigo-8" icon="edit" label="Edit Program" class="q-px-md" @click="openProkerDialog(p)" />
                 </div>
               </div>
             </div>
@@ -11541,49 +11558,94 @@ window.CompKegiatan = {
       </q-dialog>
 
       <!-- Dialog Buat / Edit Program Kerja Divisi -->
-      <q-dialog v-model="prokerDialog" persistent>
-        <q-card style="width: 580px; max-width: 96vw; max-height: 92vh;" class="column no-wrap">
-          <q-card-section class="bg-indigo-8 text-white row items-center justify-between col-auto">
-            <div>
-              <div class="text-subtitle1 text-weight-bold">{{ prokerForm.id ? 'Edit Program Kerja Divisi' : 'Buat Program Kerja Divisi' }}</div>
-              <div class="text-caption text-indigo-2">Rencana kegiatan, tanggal pelaksanaan, dan estimasi kebutuhan anggaran</div>
-            </div>
-            <q-btn flat round dense icon="close" v-close-popup />
-          </q-card-section>
-          <q-card-section class="col scroll">
-            <q-form @submit.prevent="submitProker" class="q-gutter-sm">
-              <!-- Divisi: bisa dipilih oleh Superadmin & Ketua RT, terkunci otomatis untuk masing-masing divisi -->
-              <q-select
-                v-if="prokerCanViewAll"
-                v-model="prokerForm.divisi_code"
-                :options="prokerDivisionOptions"
-                option-value="value" option-label="label"
-                emit-value map-options outlined dense
-                label="Divisi / Seksi Pengurus *"
-                :rules="[v => !!v || 'Pilih divisi']"
-              />
-              <div v-else class="q-pa-xs q-px-sm rounded-borders bg-teal-1 text-teal-10 text-caption row items-center q-gutter-xs">
-                <q-icon name="badge" size="16px" />
-                <span>Divisi Anda: <strong>{{ prokerMyDivisiLabel }}</strong> (terkunci otomatis)</span>
+      <q-dialog v-model="prokerDialog" persistent :maximized="$q.screen.lt.sm" transition-show="slide-up" transition-hide="slide-down">
+        <q-card
+          class="column no-wrap bg-white"
+          :style="$q.screen.lt.sm ? 'width: 100vw; max-width: 100vw; height: 100vh;' : 'width: 600px; max-width: 96vw; max-height: 92vh; border-radius: 12px;'"
+        >
+          <!-- Header Sticky (Tombol X selalu rata kanan atas) -->
+          <q-card-section class="bg-indigo-8 text-white col-auto q-py-md q-px-md">
+            <div class="row no-wrap items-start justify-between">
+              <div class="col q-pr-sm">
+                <div class="text-subtitle1 text-weight-bold" style="line-height: 1.25;">
+                  {{ prokerForm.id ? 'Edit Program Kerja Divisi' : 'Buat Program Kerja Divisi' }}
+                </div>
+                <div class="text-caption text-indigo-2 q-mt-xs" style="line-height: 1.3;">
+                  Rencana kegiatan, tanggal pelaksanaan, dan estimasi kebutuhan anggaran
+                </div>
               </div>
+              <div class="col-auto">
+                <q-btn flat round dense icon="close" color="white" v-close-popup aria-label="Tutup" />
+              </div>
+            </div>
+          </q-card-section>
 
-              <q-input
-                v-model.trim="prokerForm.judul"
-                outlined dense
-                label="Nama Program Kerja *"
-                placeholder="Contoh: Pemeliharaan Lampu PJU Blok A–G / Pengajian Rutin Bulanan"
-                :rules="[v => !!v || 'Nama program kerja wajib diisi']"
-              />
+          <!-- Isi Form Scrollable dengan Grid Sejajar Sempurna -->
+          <q-card-section class="col scroll" :class="$q.screen.lt.sm ? 'q-pa-md' : 'q-pa-lg'">
+            <q-form ref="prokerFormRef" @submit.prevent="submitProker">
+              <div class="row q-col-gutter-md">
+                <!-- Bagian 1: Informasi Utama -->
+                <div class="col-12">
+                  <div class="text-caption text-weight-bold text-indigo-9 text-uppercase row items-center q-gutter-xs" style="letter-spacing: 0.4px;">
+                    <q-icon name="assignment" size="16px" />
+                    <span>Informasi Utama</span>
+                  </div>
+                </div>
 
-              <div class="row q-col-gutter-sm">
+                <!-- Divisi: bisa dipilih oleh Superadmin & Ketua RT, terkunci otomatis untuk masing-masing divisi -->
+                <div class="col-12">
+                  <q-select
+                    v-if="prokerCanViewAll"
+                    v-model="prokerForm.divisi_code"
+                    :options="prokerDivisionOptions"
+                    option-value="value" option-label="label"
+                    emit-value map-options outlined dense hide-bottom-space
+                    label="Divisi / Seksi Pengurus *"
+                    :rules="[v => !!v || 'Pilih divisi']"
+                  />
+                  <div v-else class="q-pa-sm q-px-md rounded-borders bg-teal-1 text-teal-10 text-caption row no-wrap items-center q-gutter-xs" style="border: 1px solid #99f6e4;">
+                    <q-icon name="badge" size="18px" />
+                    <span>Divisi Anda: <strong>{{ prokerMyDivisiLabel }}</strong> (terkunci otomatis)</span>
+                  </div>
+                </div>
+
+                <div class="col-12">
+                  <q-input
+                    v-model.trim="prokerForm.judul"
+                    outlined dense hide-bottom-space
+                    label="Nama Program Kerja *"
+                    placeholder="Contoh: Pemeliharaan Lampu PJU / Pengajian Rutin"
+                    :rules="[v => !!v || 'Nama program kerja wajib diisi']"
+                  />
+                </div>
+
+                <div class="col-12">
+                  <q-select
+                    v-model="prokerForm.status"
+                    :options="prokerFormStatusOptions"
+                    outlined dense hide-bottom-space
+                    label="Status Program"
+                  />
+                </div>
+
+                <!-- Bagian 2: Jadwal & Anggaran -->
+                <div class="col-12 q-pt-md">
+                  <q-separator class="q-mb-sm" />
+                  <div class="text-caption text-weight-bold text-teal-9 text-uppercase row items-center q-gutter-xs" style="letter-spacing: 0.4px;">
+                    <q-icon name="event_note" size="16px" />
+                    <span>Jadwal &amp; Estimasi Anggaran</span>
+                  </div>
+                </div>
+
                 <div class="col-12 col-sm-6">
                   <q-input
                     v-model="prokerForm.tanggal_kegiatan"
-                    type="date" outlined dense
+                    type="date" outlined dense hide-bottom-space
                     label="Tanggal Kegiatan *"
                     :rules="[v => !!v || 'Tanggal kegiatan wajib diisi']"
                   />
                 </div>
+
                 <div class="col-12 col-sm-6">
                   <q-input
                     :model-value="formatRibuan(prokerForm.anggaran, true)"
@@ -11595,54 +11657,95 @@ window.CompKegiatan = {
                     class="mono-num"
                     inputmode="numeric"
                     label="Jumlah Anggaran Dibutuhkan *"
-                    hint="Isi 0 jika tanpa anggaran"
+                    hint="Isi 0 jika kegiatan tanpa anggaran"
+                  />
+                </div>
+
+                <div class="col-12">
+                  <q-input
+                    v-model.trim="prokerForm.rincian_anggaran"
+                    outlined dense hide-bottom-space
+                    label="Rincian Anggaran (Opsional)"
+                    placeholder="Contoh: Lampu Rp 600.000, kabel Rp 150.000, konsumsi Rp 250.000"
+                  />
+                </div>
+
+                <!-- Bagian 3: Detail Pelaksanaan -->
+                <div class="col-12 q-pt-md">
+                  <q-separator class="q-mb-sm" />
+                  <div class="text-caption text-weight-bold text-grey-8 text-uppercase row items-center q-gutter-xs" style="letter-spacing: 0.4px;">
+                    <q-icon name="place" size="16px" />
+                    <span>Detail Pelaksanaan</span>
+                  </div>
+                </div>
+
+                <div class="col-12 col-sm-6">
+                  <q-input
+                    v-model.trim="prokerForm.lokasi"
+                    outlined dense hide-bottom-space
+                    label="Lokasi Kegiatan (Opsional)"
+                    placeholder="Contoh: Balai Warga / Blok B"
+                  />
+                </div>
+
+                <div class="col-12 col-sm-6">
+                  <q-input
+                    v-model.trim="prokerForm.penanggung_jawab"
+                    outlined dense hide-bottom-space
+                    label="Penanggung Jawab / PIC"
+                    placeholder="Nama koordinator kegiatan"
+                  />
+                </div>
+
+                <div class="col-12">
+                  <q-input
+                    v-model.trim="prokerForm.deskripsi"
+                    outlined dense hide-bottom-space
+                    type="textarea" rows="3" autogrow
+                    label="Deskripsi / Target Program Kerja"
+                    placeholder="Uraikan tujuan, sasaran warga, dan hasil yang diharapkan..."
+                  />
+                </div>
+
+                <!-- Bagian 4: Catatan / Arahan Ketua RT -->
+                <div v-if="prokerCanViewAll" class="col-12 q-pt-md">
+                  <q-separator class="q-mb-sm" />
+                  <q-input
+                    v-model.trim="prokerForm.catatan_ketua_rt"
+                    outlined dense
+                    type="textarea" rows="2" autogrow
+                    label="Catatan / Arahan Ketua RT"
+                    hint="Khusus diisi oleh Ketua RT & Superadmin"
+                    placeholder="Contoh: Disetujui, koordinasikan pencairan dana dengan Bendahara."
                   />
                 </div>
               </div>
-
-              <q-input
-                v-model.trim="prokerForm.rincian_anggaran"
-                outlined dense
-                label="Rincian Anggaran (Opsional)"
-                placeholder="Contoh: Material lampu Rp 600.000, kabel Rp 150.000, konsumsi Rp 250.000"
-              />
-
-              <div class="row q-col-gutter-sm">
-                <div class="col-12 col-sm-6">
-                  <q-input v-model.trim="prokerForm.lokasi" outlined dense label="Lokasi Kegiatan (Opsional)" placeholder="Contoh: Balai Warga / Area Blok B" />
-                </div>
-                <div class="col-12 col-sm-6">
-                  <q-input v-model.trim="prokerForm.penanggung_jawab" outlined dense label="Penanggung Jawab / PIC" />
-                </div>
-              </div>
-
-              <q-select
-                v-model="prokerForm.status"
-                :options="prokerFormStatusOptions"
-                outlined dense label="Status Program"
-              />
-
-              <q-input
-                v-model.trim="prokerForm.deskripsi"
-                outlined dense type="textarea" rows="3"
-                label="Deskripsi / Target Program Kerja"
-                placeholder="Uraikan tujuan, sasaran warga, dan hasil yang diharapkan..."
-              />
-
-              <q-input
-                v-if="prokerCanViewAll"
-                v-model.trim="prokerForm.catatan_ketua_rt"
-                outlined dense type="textarea" rows="2"
-                label="Catatan / Arahan Ketua RT (Khusus Ketua RT & Superadmin)"
-                placeholder="Contoh: Disetujui, koordinasikan pencairan dana dengan Bendahara."
-              />
-
-              <div class="row justify-end q-gutter-sm q-mt-md">
-                <q-btn flat no-caps label="Batal" v-close-popup />
-                <q-btn type="submit" unelevated no-caps color="indigo-8" icon="save" label="Simpan Program Kerja" :loading="saving" />
-              </div>
             </q-form>
           </q-card-section>
+
+          <!-- Footer Aksi Sticky (Selalu mudah dijangkau jempol di HP) -->
+          <q-separator />
+          <q-card-actions class="col-auto bg-grey-1 q-px-md q-py-sm">
+            <div class="row full-width q-col-gutter-sm items-center justify-end">
+              <div class="col-4 col-sm-auto">
+                <q-btn
+                  outline no-caps color="grey-7" label="Batal"
+                  class="full-width bg-white"
+                  :padding="$q.screen.lt.sm ? '10px 12px' : '6px 16px'"
+                  v-close-popup
+                />
+              </div>
+              <div class="col-8 col-sm-auto">
+                <q-btn
+                  unelevated no-caps color="indigo-8" icon="save" label="Simpan Program Kerja"
+                  class="full-width"
+                  :padding="$q.screen.lt.sm ? '10px 14px' : '6px 18px'"
+                  :loading="saving"
+                  @click="triggerSubmitProker"
+                />
+              </div>
+            </div>
+          </q-card-actions>
         </q-card>
       </q-dialog>
     </div>
@@ -11681,6 +11784,7 @@ window.CompKegiatan = {
     const prokerFilterDivisi = ref('Semua');
     const prokerFilterStatus = ref('Semua');
     const prokerDialog = ref(false);
+    const prokerFormRef = ref(null);
     const prokerForm = reactive({
       id: '', divisi_code: '', judul: '', tanggal_kegiatan: '', anggaran: 0,
       rincian_anggaran: '', lokasi: '', penanggung_jawab: '', deskripsi: '',
@@ -12140,6 +12244,14 @@ window.CompKegiatan = {
       prokerDialog.value = true;
     }
 
+    function triggerSubmitProker() {
+      if (prokerFormRef.value && typeof prokerFormRef.value.submit === 'function') {
+        prokerFormRef.value.submit();
+      } else {
+        submitProker();
+      }
+    }
+
     async function submitProker() {
       saving.value = true;
       try {
@@ -12207,10 +12319,10 @@ window.CompKegiatan = {
     return {
       isAdmin, canRespond, canAccessProker, tab, kegView, saving, kegiatanList, pengaduanList,
       loadingProker, prokerList, prokerCanViewAll, prokerMyDivisiLabel, prokerDivisions,
-      prokerSearch, prokerFilterDivisi, prokerFilterStatus, prokerDialog, prokerForm,
+      prokerSearch, prokerFilterDivisi, prokerFilterStatus, prokerDialog, prokerFormRef, prokerForm,
       prokerColumns, prokerDivisionOptions, prokerFilterDivisiOptions, prokerFormStatusOptions,
       filteredProkerList, prokerSummary, prokerDivisionSummary,
-      getDivisiColor, prokerStatusColor, prokerStatusHex, openProkerDialog, submitProker, deleteProker, exportProkerCsv, printProker,
+      getDivisiColor, prokerStatusColor, prokerStatusHex, openProkerDialog, triggerSubmitProker, submitProker, deleteProker, exportProkerCsv, printProker,
       upcomingKegiatanList, completedKegiatanList, displayedKegiatanList,
       kegDialog, kegForm, rsvpLoadingId, pesertaDialog, pesertaTarget,
       galeriDialog, galeriTarget, galeriCameraRef, galeriMultiRef, uploadingGaleri, uploadGaleriProgressText, removingPhotoId,
