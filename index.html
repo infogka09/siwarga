@@ -3453,24 +3453,25 @@
         const u = needAuth();
         const rCode = String(u.role || '').trim().toLowerCase();
         if (!rCode || rCode === 'warga') throw new Error('Akses ditolak. Fitur Program Kerja hanya untuk Pengurus Divisi, Ketua RT, dan Superadmin.');
-        const canAll = rCode === 'superadmin' || rCode === 'ketua_rt' || String(u.role_label || '').trim().toLowerCase() === 'ketua rt';
+        const canEditAll = rCode === 'superadmin' || rCode === 'ketua_rt' || String(u.role_label || '').trim().toLowerCase() === 'ketua rt';
+        const canViewAll = canEditAll || rCode === 'bendahara' || rCode.indexOf('bendahara') === 0 || String(u.role_label || '').trim().toLowerCase().indexOf('bendahara') === 0;
         const mCfg = parseMenuConfig(db.settings);
         const deniedEdit = (mCfg._permissions && Array.isArray(mCfg._permissions.proker_denied_edit_roles)) ? mCfg._permissions.proker_denied_edit_roles : [];
-        const canEditOwn = canAll || deniedEdit.indexOf(rCode) === -1;
+        const canEditOwn = canEditAll || deniedEdit.indexOf(rCode) === -1;
         const divs = parseCustomRoles(db.settings)
           .filter(function (r) { const c = String((r && r.code) || '').toLowerCase(); return c && c !== 'admin' && c !== 'superadmin' && c !== 'warga'; })
           .map(function (r) { return { code: r.code, label: r.label, color: r.color || 'teal-8' }; });
         divs.push({ code: 'bendahara', label: 'Bendahara', color: 'indigo-8' });
         db.program_kerja = db.program_kerja || [];
-        const list = (canAll ? db.program_kerja.slice() : db.program_kerja.filter(function (p) { return String(p.divisi_code || '').toLowerCase() === rCode; }))
+        const list = (canViewAll ? db.program_kerja.slice() : db.program_kerja.filter(function (p) { return String(p.divisi_code || '').toLowerCase() === rCode; }))
           .map(function (p) {
-            return Object.assign({}, p, { can_edit: canAll || (canEditOwn && String(p.divisi_code || '').toLowerCase() === rCode) });
+            return Object.assign({}, p, { can_edit: canEditAll || (canEditOwn && String(p.divisi_code || '').toLowerCase() === rCode) });
           });
         const myDiv = divs.find(function (d) { return d.code === rCode; });
         return {
           list: list,
-          can_view_all: canAll,
-          can_edit_all: canAll,
+          can_view_all: canViewAll,
+          can_edit_all: canEditAll,
           can_edit_own: canEditOwn,
           my_divisi_code: rCode,
           my_divisi_label: myDiv ? myDiv.label : (u.role_label || rCode),
@@ -11155,15 +11156,21 @@ window.CompKegiatan = {
                   <div class="row no-wrap items-start q-gutter-xs" :class="prokerCanViewAll ? 'text-indigo-10' : 'text-teal-10'">
                     <q-icon :name="prokerCanViewAll ? 'admin_panel_settings' : 'badge'" size="20px" class="q-mt-xs" />
                     <div class="text-subtitle2 text-weight-bold" style="line-height: 1.3;">
-                      {{ prokerCanViewAll ? 'Monitoring Program Kerja — Seluruh Divisi' : ('Program Kerja Divisi: ' + prokerMyDivisiLabel) }}
+                      {{ prokerCanEditAll
+                        ? 'Monitoring Program Kerja — Seluruh Divisi'
+                        : (prokerCanViewAll
+                          ? 'Monitoring Ajuan Anggaran & Program Kerja — Seluruh Divisi'
+                          : ('Program Kerja Divisi: ' + prokerMyDivisiLabel)) }}
                     </div>
                   </div>
                   <div class="text-caption text-grey-7 q-mt-xs" style="line-height: 1.35;">
-                    {{ prokerCanViewAll
+                    {{ prokerCanEditAll
                       ? 'Ketua RT memiliki akses penuh untuk memantau, menambah, mengedit, dan menyetujui program kerja seluruh divisi beserta anggaran.'
-                      : (prokerCanEditOwn
-                        ? 'Anda dapat melihat, menambah, dan mengedit program kerja milik divisi Anda sendiri. Hanya Ketua RT yang dapat melihat & mengedit semua divisi.'
-                        : 'Mode lihat saja: Anda hanya dapat melihat program kerja divisi Anda sendiri. Hubungi Ketua RT untuk mengaktifkan izin edit.') }}
+                      : (prokerCanViewAll
+                        ? 'Bendahara dapat melihat seluruh ajuan dana & program kerja masing-masing divisi (mode lihat saja untuk divisi lain; hanya Ketua RT yang dapat mengedit semua divisi).'
+                        : (prokerCanEditOwn
+                          ? 'Anda dapat melihat, menambah, dan mengedit program kerja milik divisi Anda sendiri. Hanya Ketua RT yang dapat melihat & mengedit semua divisi.'
+                          : 'Mode lihat saja: Anda hanya dapat melihat program kerja divisi Anda sendiri. Hubungi Ketua RT untuk mengaktifkan izin edit.')) }}
                   </div>
                 </div>
                 <div class="col-12 col-md-auto no-print">
@@ -11669,10 +11676,10 @@ window.CompKegiatan = {
                   </div>
                 </div>
 
-                <!-- Divisi: bisa dipilih oleh Ketua RT, terkunci otomatis untuk masing-masing divisi -->
+                <!-- Divisi: hanya bisa dipilih oleh Ketua RT & Superadmin, terkunci otomatis untuk divisi lain -->
                 <div class="col-12">
                   <q-select
-                    v-if="prokerCanViewAll"
+                    v-if="prokerCanEditAll"
                     v-model="prokerForm.divisi_code"
                     :options="prokerDivisionOptions"
                     option-value="value" option-label="label"
@@ -11816,7 +11823,7 @@ window.CompKegiatan = {
                 </div>
 
                 <!-- Bagian 4: Catatan / Arahan Ketua RT -->
-                <div v-if="prokerCanViewAll" class="col-12 q-pt-md">
+                <div v-if="prokerCanEditAll" class="col-12 q-pt-md">
                   <q-separator class="q-mb-sm" />
                   <q-input
                     v-model.trim="prokerForm.catatan_ketua_rt"
@@ -11964,14 +11971,15 @@ window.CompKegiatan = {
     const loadingProker = ref(false);
     const prokerList = ref([]);
     const prokerCanViewAll = ref(false);
+    const prokerCanEditAll = ref(false);
     const prokerCanEditOwn = ref(true);
     const prokerMyDivisiCode = ref('');
     const prokerMyDivisiLabel = ref('');
     const prokerDivisions = ref([]);
-    const prokerCanCreate = computed(() => prokerCanViewAll.value || prokerCanEditOwn.value);
+    const prokerCanCreate = computed(() => prokerCanEditAll.value || prokerCanEditOwn.value);
     function canEditProker(row) {
       if (!row) return false;
-      if (prokerCanViewAll.value) return true;
+      if (prokerCanEditAll.value) return true;
       if (!prokerCanEditOwn.value) return false;
       if (row.can_edit !== undefined) return Boolean(row.can_edit);
       const myCode = String(prokerMyDivisiCode.value || '').trim().toLowerCase();
@@ -11984,6 +11992,7 @@ window.CompKegiatan = {
       } else {
         prokerList.value = [];
         prokerCanViewAll.value = false;
+        prokerCanEditAll.value = false;
         prokerCanEditOwn.value = false;
         if (tab.value === 'proker') tab.value = 'kegiatan';
       }
@@ -12351,6 +12360,7 @@ window.CompKegiatan = {
         const res = await SiwargaAPI.call('getProgramKerjaList');
         prokerList.value = (res && res.list) || [];
         prokerCanViewAll.value = Boolean(res && res.can_view_all);
+        prokerCanEditAll.value = Boolean(res && res.can_edit_all);
         prokerCanEditOwn.value = (res && res.can_edit_own !== undefined) ? Boolean(res.can_edit_own) : true;
         prokerMyDivisiCode.value = (res && res.my_divisi_code) || String((props.user && props.user.role) || '').toLowerCase();
         prokerMyDivisiLabel.value = (res && res.my_divisi_label) || (props.user && props.user.role_label) || prokerMyDivisiCode.value;
@@ -12387,7 +12397,7 @@ window.CompKegiatan = {
     );
     const prokerFilterDivisiOptions = computed(() => [{ value: 'Semua', label: 'Semua Divisi' }].concat(prokerDivisionOptions.value));
     const prokerFormStatusOptions = computed(() => {
-      if (prokerCanViewAll.value) return ['Rencana', 'Disetujui', 'Berjalan', 'Selesai', 'Ditunda'];
+      if (prokerCanEditAll.value) return ['Rencana', 'Disetujui', 'Berjalan', 'Selesai', 'Ditunda'];
       if (prokerForm.id && prokerForm.status === 'Disetujui') return ['Disetujui', 'Berjalan', 'Selesai', 'Ditunda'];
       return ['Rencana', 'Berjalan', 'Selesai', 'Ditunda'];
     });
@@ -12524,7 +12534,7 @@ window.CompKegiatan = {
         return;
       }
       const validOpts = prokerDivisionOptions.value;
-      const defDiv = prokerCanViewAll.value
+      const defDiv = prokerCanEditAll.value
         ? ((prokerFilterDivisi.value !== 'Semua' && prokerFilterDivisi.value !== 'admin' ? prokerFilterDivisi.value : '') || (validOpts[0] && validOpts[0].value) || prokerMyDivisiCode.value)
         : prokerMyDivisiCode.value;
       const rowDiv = row ? String(row.divisi_code || '').trim().toLowerCase() : '';
@@ -12650,7 +12660,7 @@ window.CompKegiatan = {
 
     return {
       isAdmin, canRespond, canAccessProker, tab, kegView, saving, kegiatanList, pengaduanList,
-      loadingProker, prokerList, prokerCanViewAll, prokerCanEditOwn, prokerCanCreate, canEditProker, prokerMyDivisiLabel, prokerDivisions,
+      loadingProker, prokerList, prokerCanViewAll, prokerCanEditAll, prokerCanEditOwn, prokerCanCreate, canEditProker, prokerMyDivisiLabel, prokerDivisions,
       prokerSearch, prokerFilterDivisi, prokerFilterStatus, prokerDialog, prokerDetailDialog, prokerDetailItem,
       prokerFormRef, prokerDatePopupRef, prokerBudgetToolbar, prokerDescToolbar, prokerForm,
       prokerColumns, prokerDivisionOptions, prokerFilterDivisiOptions, prokerFormStatusOptions,
@@ -20227,11 +20237,12 @@ window.CompSettings = {
             <div class="q-pa-md rounded-borders q-mb-md" style="background: #eef2ff; border: 1px solid #c7d2fe;">
               <div class="text-subtitle2 text-weight-bold text-indigo-10 q-mb-xs">Hak Akses Edit Program Kerja Divisi</div>
               <div class="text-caption text-grey-8 q-mb-sm">
-                <strong>Hanya Ketua RT dan Superadmin</strong> yang dapat melihat &amp; mengedit program kerja <strong>semua divisi</strong>. Masing-masing divisi di bawah ini yang aktif dapat membuat, mengedit, dan menghapus <strong>hanya program kerja divisinya sendiri</strong> (divisi lain tidak dapat melihat atau mengubahnya):
+                <strong>Hanya Ketua RT dan Superadmin</strong> yang dapat melihat &amp; mengedit program kerja <strong>semua divisi</strong>. <strong>Bendahara</strong> otomatis dapat <strong>melihat seluruh ajuan dana semua divisi</strong> (tidak bisa mengedit divisi lain). Masing-masing divisi di bawah ini yang aktif dapat membuat, mengedit, dan menghapus <strong>hanya program kerja divisinya sendiri</strong>:
               </div>
               <div class="row wrap items-center q-gutter-md q-mb-sm">
-                <q-checkbox dense size="sm" :model-value="true" disable label="Superadmin (Selalu Aktif — Semua Divisi)" color="deep-purple-8" />
-                <q-checkbox dense size="sm" :model-value="true" disable label="Ketua RT (Selalu Aktif — Semua Divisi)" color="teal-8" />
+                <q-checkbox dense size="sm" :model-value="true" disable label="Superadmin (Lihat & Edit Semua Divisi)" color="deep-purple-8" />
+                <q-checkbox dense size="sm" :model-value="true" disable label="Ketua RT (Lihat & Edit Semua Divisi)" color="teal-8" />
+                <q-checkbox dense size="sm" :model-value="true" disable label="Bendahara (Lihat Semua Ajuan Dana · Tidak Bisa Edit Divisi Lain)" color="indigo-8" />
               </div>
               <div class="row wrap items-center q-gutter-xs">
                 <span class="text-caption text-grey-7 q-mr-xs">Hak edit divisi masing-masing:</span>
