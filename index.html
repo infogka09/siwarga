@@ -3389,6 +3389,82 @@
         db.pengaduan = db.pengaduan.filter(function (x) { return x.id !== payload.id; });
         saveMockDb(db);
         return { deleted: true };
+      case 'getProgramKerjaList': {
+        const u = needAuth();
+        const rCode = String(u.role || '').trim().toLowerCase();
+        if (!rCode || rCode === 'warga') throw new Error('Akses ditolak. Fitur Program Kerja hanya untuk Pengurus Divisi, Ketua RT, dan Superadmin.');
+        const canAll = rCode === 'superadmin' || rCode === 'ketua_rt' || String(u.role_label || '').trim().toLowerCase() === 'ketua rt';
+        const divs = parseCustomRoles(db.settings).map(function (r) { return { code: r.code, label: r.label, color: r.color || 'teal-8' }; });
+        divs.push({ code: 'bendahara', label: 'Bendahara', color: 'indigo-8' });
+        db.program_kerja = db.program_kerja || [];
+        const list = canAll ? db.program_kerja.slice() : db.program_kerja.filter(function (p) { return String(p.divisi_code || '').toLowerCase() === rCode; });
+        const myDiv = divs.find(function (d) { return d.code === rCode; });
+        return {
+          list: list,
+          can_view_all: canAll,
+          my_divisi_code: rCode,
+          my_divisi_label: myDiv ? myDiv.label : (u.role_label || rCode),
+          divisions: divs
+        };
+      }
+      case 'saveProgramKerja': {
+        const u = needAuth();
+        const rCode = String(u.role || '').trim().toLowerCase();
+        if (!rCode || rCode === 'warga') throw new Error('Akses ditolak.');
+        const canAll = rCode === 'superadmin' || rCode === 'ketua_rt' || String(u.role_label || '').trim().toLowerCase() === 'ketua rt';
+        db.program_kerja = db.program_kerja || [];
+        const divs = parseCustomRoles(db.settings);
+        const divCode = canAll ? String(payload.divisi_code || rCode).toLowerCase() : rCode;
+        const divMatch = divs.find(function (d) { return d.code === divCode; });
+        const divLabel = divMatch ? divMatch.label : divCode;
+        if (payload.id) {
+          const idx = db.program_kerja.findIndex(function (p) { return p.id === payload.id; });
+          if (idx < 0) throw new Error('Program kerja tidak ditemukan.');
+          if (!canAll && db.program_kerja[idx].divisi_code !== rCode) throw new Error('Akses ditolak. Bukan program kerja divisi Anda.');
+          db.program_kerja[idx] = Object.assign({}, db.program_kerja[idx], payload, {
+            divisi_code: canAll ? divCode : db.program_kerja[idx].divisi_code,
+            divisi_label: canAll ? divLabel : db.program_kerja[idx].divisi_label,
+            anggaran: Math.max(0, Number(payload.anggaran) || 0),
+            updated_at: now
+          });
+          saveMockDb(db);
+          return db.program_kerja[idx];
+        }
+        const obj = {
+          id: mockId('PRK'),
+          divisi_code: divCode,
+          divisi_label: divLabel,
+          judul: payload.judul,
+          tanggal_kegiatan: payload.tanggal_kegiatan,
+          anggaran: Math.max(0, Number(payload.anggaran) || 0),
+          rincian_anggaran: payload.rincian_anggaran || '',
+          lokasi: payload.lokasi || '',
+          penanggung_jawab: payload.penanggung_jawab || u.nama,
+          deskripsi: payload.deskripsi || '',
+          status: payload.status || 'Rencana',
+          catatan_ketua_rt: canAll ? (payload.catatan_ketua_rt || '') : '',
+          dibuat_oleh: u.nama,
+          dibuat_oleh_id: u.id,
+          created_at: now,
+          updated_at: now
+        };
+        db.program_kerja.push(obj);
+        saveMockDb(db);
+        return obj;
+      }
+      case 'deleteProgramKerja': {
+        const u = needAuth();
+        const rCode = String(u.role || '').trim().toLowerCase();
+        if (!rCode || rCode === 'warga') throw new Error('Akses ditolak.');
+        const canAll = rCode === 'superadmin' || rCode === 'ketua_rt';
+        db.program_kerja = db.program_kerja || [];
+        const target = db.program_kerja.find(function (p) { return p.id === payload.id; });
+        if (!target) throw new Error('Program kerja tidak ditemukan.');
+        if (!canAll && target.divisi_code !== rCode) throw new Error('Akses ditolak.');
+        db.program_kerja = db.program_kerja.filter(function (p) { return p.id !== payload.id; });
+        saveMockDb(db);
+        return { deleted: true };
+      }
       case 'getTagihanIpl': {
         const u = needAuth();
         const kkMap = {};
@@ -10751,27 +10827,29 @@ window.CompInfo = {
 
   <script>
 window.CompKegiatan = {
-  props: ['user'],
-  emits: ['navigate'],
+  props: ['user', 'settings', 'initialTab'],
+  emits: ['navigate', 'clear-initial-tab'],
   template: `
     <div>
-      <div class="row items-center justify-between q-mb-md q-col-gutter-sm">
+      <div class="row items-center justify-between q-mb-md q-col-gutter-sm no-print">
         <div class="col-12 col-sm">
-          <div class="text-subtitle1 text-sm-h6 text-weight-bold text-grey-9">Kegiatan &amp; Pengaduan Warga</div>
-          <div class="text-caption text-grey-6">Agenda kegiatan lingkungan RT (RSVP kehadiran) dan kanal pengaduan aspirasi warga</div>
+          <div class="text-subtitle1 text-sm-h6 text-weight-bold text-grey-9">Kegiatan, Pengaduan &amp; Program Kerja</div>
+          <div class="text-caption text-grey-6">Agenda kegiatan lingkungan RT, kanal pengaduan aspirasi warga{{ canAccessProker ? ', serta Program Kerja masing-masing Divisi' : '' }}</div>
         </div>
         <div class="col-12 col-sm-auto row q-gutter-sm">
-          <q-btn v-if="isAdmin" unelevated no-caps color="teal-8" icon="event_available" label="Buat Kegiatan" @click="openKegDialog()" />
-          <q-btn unelevated no-caps color="deep-orange-7" icon="report_problem" label="Kirim Pengaduan" @click="openAduDialog()" />
+          <q-btn v-if="canAccessProker && tab === 'proker'" unelevated no-caps color="indigo-8" icon="add_task" label="Buat Program Kerja" @click="openProkerDialog()" />
+          <q-btn v-if="isAdmin && tab !== 'proker'" unelevated no-caps color="teal-8" icon="event_available" label="Buat Kegiatan" @click="openKegDialog()" />
+          <q-btn v-if="tab !== 'proker'" unelevated no-caps color="deep-orange-7" icon="report_problem" label="Kirim Pengaduan" @click="openAduDialog()" />
         </div>
       </div>
 
       <q-card flat class="surface-card">
-        <q-tabs v-model="tab" dense align="left" active-color="teal-8" indicator-color="teal-8" class="text-grey-7 q-px-md q-pt-sm">
+        <q-tabs v-model="tab" dense align="left" active-color="teal-8" indicator-color="teal-8" class="text-grey-7 q-px-md q-pt-sm no-print">
           <q-tab name="kegiatan" icon="event" no-caps :label="'Agenda Kegiatan (' + upcomingKegiatanList.length + ')'" />
           <q-tab name="pengaduan" icon="forum" no-caps :label="'Pengaduan & Aspirasi (' + pengaduanList.length + ')'" />
+          <q-tab v-if="canAccessProker" name="proker" icon="assignment_turned_in" no-caps :label="'Program Kerja Divisi (' + prokerList.length + ')'" />
         </q-tabs>
-        <q-separator />
+        <q-separator class="no-print" />
 
         <q-tab-panels v-model="tab" animated>
           <!-- TAB AGENDA KEGIATAN -->
@@ -10993,6 +11071,218 @@ window.CompKegiatan = {
               </div>
               <div v-if="!pengaduanList.length" class="col-12 text-center text-grey-6 q-py-lg">Belum ada laporan pengaduan warga.</div>
             </div>
+          </q-tab-panel>
+
+          <!-- TAB PROGRAM KERJA MASING-MASING DIVISI (KHUSUS DIVISI PENGURUS, KETUA RT & SUPERADMIN) -->
+          <q-tab-panel v-if="canAccessProker" name="proker" class="q-pa-md">
+            <!-- Header Info Scope Akses -->
+            <div
+              class="q-pa-sm q-px-md rounded-borders q-mb-md row items-center justify-between q-col-gutter-sm"
+              :style="prokerCanViewAll ? 'background:#eef2ff; border:1px solid #c7d2fe;' : 'background:#f0fdfa; border:1px solid #99f6e4;'"
+            >
+              <div class="col-12 col-sm">
+                <div class="text-subtitle2 text-weight-bold row items-center q-gutter-xs" :class="prokerCanViewAll ? 'text-indigo-10' : 'text-teal-10'">
+                  <q-icon :name="prokerCanViewAll ? 'admin_panel_settings' : 'badge'" size="20px" />
+                  <span>{{ prokerCanViewAll ? 'Monitoring Program Kerja — Seluruh Divisi Pengurus' : ('Program Kerja Khusus Divisi: ' + prokerMyDivisiLabel) }}</span>
+                </div>
+                <div class="text-caption text-grey-7">
+                  {{ prokerCanViewAll
+                    ? 'Superadmin & Ketua RT dapat memantau, menambah, menyetujui, dan mengunduh rekap program kerja seluruh divisi beserta anggaran.'
+                    : 'Hanya pengurus divisi Anda, Ketua RT, dan Superadmin yang dapat melihat program kerja ini. Divisi lain dan warga biasa tidak memiliki akses.' }}
+                </div>
+              </div>
+              <div class="col-12 col-sm-auto row q-gutter-xs no-print">
+                <q-btn v-if="filteredProkerList.length" outline dense no-caps color="teal-9" icon="download" label="Export CSV" class="q-px-sm bg-white" @click="exportProkerCsv" />
+                <q-btn v-if="filteredProkerList.length" outline dense no-caps color="indigo-9" icon="print" label="Cetak" class="q-px-sm bg-white" @click="printProker" />
+                <q-btn unelevated dense no-caps color="indigo-8" icon="add_task" label="Tambah Program Kerja" class="q-px-sm" @click="openProkerDialog()" />
+              </div>
+            </div>
+
+            <!-- Kartu Ringkasan Program & Total Anggaran -->
+            <div class="row q-col-gutter-sm q-mb-md">
+              <div class="col-6 col-sm-3">
+                <div class="q-pa-sm rounded-borders bg-grey-1" style="border: 1px solid #e2e8f0;">
+                  <div class="text-caption text-grey-7">Total Program</div>
+                  <div class="text-h6 text-weight-bolder text-grey-9 mono-num">{{ prokerSummary.count }}</div>
+                  <div class="text-caption text-grey-6" style="font-size: 11px;">{{ prokerSummary.disetujui }} Disetujui · {{ prokerSummary.selesai }} Selesai</div>
+                </div>
+              </div>
+              <div class="col-6 col-sm-4">
+                <div class="q-pa-sm rounded-borders" style="background: #f0fdfa; border: 1px solid #99f6e4;">
+                  <div class="text-caption text-teal-9">Total Anggaran Dibutuhkan</div>
+                  <div class="text-h6 text-weight-bolder text-teal-9 mono-num">{{ formatRupiah(prokerSummary.totalAnggaran) }}</div>
+                  <div class="text-caption text-teal-8" style="font-size: 11px;">Sesuai filter tampilan saat ini</div>
+                </div>
+              </div>
+              <div class="col-6 col-sm-3">
+                <div class="q-pa-sm rounded-borders" style="background: #f0fdf4; border: 1px solid #bbf7d0;">
+                  <div class="text-caption text-green-9">Anggaran Disetujui / Jalan</div>
+                  <div class="text-subtitle1 text-weight-bolder text-green-9 mono-num">{{ formatRupiah(prokerSummary.approvedAnggaran) }}</div>
+                  <div class="text-caption text-green-8" style="font-size: 11px;">Status Disetujui, Berjalan &amp; Selesai</div>
+                </div>
+              </div>
+              <div class="col-6 col-sm-2">
+                <div class="q-pa-sm rounded-borders" style="background: #fffbeb; border: 1px solid #fde68a;">
+                  <div class="text-caption text-amber-10">Masih Rencana</div>
+                  <div class="text-h6 text-weight-bolder text-amber-10 mono-num">{{ prokerSummary.rencana }}</div>
+                  <div class="text-caption text-amber-9" style="font-size: 11px;">Menunggu arahan</div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Rekap Per Divisi (Khusus Superadmin & Ketua RT — Klik untuk Filter Cepat) -->
+            <div v-if="prokerCanViewAll && prokerDivisionSummary.length" class="q-mb-md no-print">
+              <div class="text-caption text-weight-bold text-grey-7 q-mb-xs">Rekap Anggaran per Divisi (klik untuk menyaring):</div>
+              <div class="row q-gutter-xs">
+                <q-chip
+                  clickable dense size="sm"
+                  :outline="prokerFilterDivisi !== 'Semua'"
+                  color="indigo-8" :text-color="prokerFilterDivisi === 'Semua' ? 'white' : 'indigo-9'"
+                  @click="prokerFilterDivisi = 'Semua'"
+                >
+                  Semua Divisi ({{ prokerList.length }})
+                </q-chip>
+                <q-chip
+                  v-for="ds in prokerDivisionSummary"
+                  :key="'ds-' + ds.code"
+                  clickable dense size="sm"
+                  :outline="prokerFilterDivisi !== ds.code"
+                  :color="ds.color || 'teal-8'"
+                  :text-color="prokerFilterDivisi === ds.code ? 'white' : 'grey-9'"
+                  @click="prokerFilterDivisi = ds.code"
+                >
+                  {{ ds.label }}: <strong class="q-mx-xs">{{ ds.count }}</strong> · {{ formatRupiah(ds.total) }}
+                </q-chip>
+              </div>
+            </div>
+
+            <!-- Bar Filter Pencarian, Divisi, & Status -->
+            <div class="row q-col-gutter-sm q-mb-md no-print">
+              <div class="col-12" :class="prokerCanViewAll ? 'col-sm-5' : 'col-sm-8'">
+                <q-input v-model="prokerSearch" outlined dense clearable placeholder="Cari nama program kerja, rincian anggaran, lokasi, PIC...">
+                  <template #prepend><q-icon name="search" /></template>
+                </q-input>
+              </div>
+              <div v-if="prokerCanViewAll" class="col-6 col-sm-4">
+                <q-select
+                  v-model="prokerFilterDivisi"
+                  :options="prokerFilterDivisiOptions"
+                  option-value="value" option-label="label"
+                  emit-value map-options outlined dense
+                  label="Filter Divisi"
+                />
+              </div>
+              <div :class="prokerCanViewAll ? 'col-6 col-sm-3' : 'col-12 col-sm-4'">
+                <q-select
+                  v-model="prokerFilterStatus"
+                  :options="['Semua', 'Rencana', 'Disetujui', 'Berjalan', 'Selesai', 'Ditunda']"
+                  outlined dense label="Status Program"
+                />
+              </div>
+            </div>
+
+            <!-- Loading / Empty -->
+            <div v-if="loadingProker" class="text-center q-pa-lg">
+              <q-spinner color="indigo-8" size="32px" />
+              <div class="text-caption text-grey-6 q-mt-sm">Memuat daftar program kerja divisi...</div>
+            </div>
+            <div v-else-if="!filteredProkerList.length" class="text-center q-pa-xl bg-grey-1 rounded-borders text-grey-6" style="border: 1px dashed #cbd5e1;">
+              <q-icon name="assignment_turned_in" size="46px" color="grey-4" />
+              <div class="text-subtitle2 text-grey-7 q-mt-sm">Belum ada program kerja pada filter ini.</div>
+              <q-btn unelevated no-caps color="indigo-8" icon="add_task" label="Buat Program Kerja Pertama" class="q-mt-md no-print" @click="openProkerDialog()" />
+            </div>
+
+            <!-- Tampilan Kartu HP/Tablet -->
+            <div v-else-if="$q.screen.lt.md" class="q-gutter-sm">
+              <div
+                v-for="p in filteredProkerList"
+                :key="'pk-m-' + p.id"
+                class="ipl-mobile-card"
+                :style="'border-left: 4px solid ' + prokerStatusHex(p.status) + ';'"
+              >
+                <div class="row items-center justify-between q-gutter-xs q-mb-xs">
+                  <q-badge :color="getDivisiColor(p.divisi_code)" class="q-px-sm">{{ p.divisi_label }}</q-badge>
+                  <q-badge :color="prokerStatusColor(p.status)">{{ p.status }}</q-badge>
+                </div>
+                <div class="text-subtitle2 text-weight-bold text-grey-9">{{ p.judul }}</div>
+                <div class="row items-center justify-between q-mt-xs q-pa-xs q-px-sm rounded-borders bg-grey-1" style="border: 1px solid #eef2f6;">
+                  <div class="text-caption text-teal-9">
+                    <q-icon name="event" size="14px" class="q-mr-xs" />{{ formatDateID(p.tanggal_kegiatan) }}
+                  </div>
+                  <div class="text-subtitle2 text-weight-bolder text-indigo-9 mono-num">
+                    {{ formatRupiah(p.anggaran) }}
+                  </div>
+                </div>
+                <div v-if="p.rincian_anggaran" class="text-caption text-grey-8 q-mt-xs">
+                  <strong>Rincian Anggaran:</strong> {{ p.rincian_anggaran }}
+                </div>
+                <div v-if="p.lokasi || p.penanggung_jawab" class="text-caption text-grey-7 q-mt-xs">
+                  <span v-if="p.lokasi"><q-icon name="place" size="13px" /> {{ p.lokasi }}</span>
+                  <span v-if="p.lokasi && p.penanggung_jawab"> · </span>
+                  <span v-if="p.penanggung_jawab">PIC: {{ p.penanggung_jawab }}</span>
+                </div>
+                <div v-if="p.deskripsi" class="text-caption text-grey-8 q-mt-xs" style="white-space: pre-line;">{{ p.deskripsi }}</div>
+                <div v-if="p.catatan_ketua_rt" class="q-mt-xs q-pa-xs q-px-sm rounded-borders bg-indigo-1 text-indigo-10 text-caption">
+                  <q-icon name="comment" size="13px" class="q-mr-xs" /><strong>Arahan Ketua RT:</strong> {{ p.catatan_ketua_rt }}
+                </div>
+                <div class="row items-center justify-end q-gutter-xs q-mt-sm q-pt-xs no-print" style="border-top: 1px dashed #e2e8f0;">
+                  <q-btn outline dense no-caps size="sm" color="indigo-8" icon="edit" label="Edit" class="q-px-sm" @click="openProkerDialog(p)" />
+                  <q-btn flat dense round size="sm" color="negative" icon="delete" @click="deleteProker(p)" />
+                </div>
+              </div>
+            </div>
+
+            <!-- Tampilan Tabel Laptop/Desktop -->
+            <q-table
+              v-else
+              flat bordered wrap-cells
+              :rows="filteredProkerList"
+              :columns="prokerColumns"
+              row-key="id"
+              :pagination="{ rowsPerPage: 15 }"
+            >
+              <template #body-cell-divisi_label="props">
+                <q-td :props="props">
+                  <q-badge :color="getDivisiColor(props.row.divisi_code)" class="q-px-sm q-py-xs">{{ props.row.divisi_label }}</q-badge>
+                </q-td>
+              </template>
+              <template #body-cell-judul="props">
+                <q-td :props="props">
+                  <div class="text-weight-bold text-grey-9">{{ props.row.judul }}</div>
+                  <div v-if="props.row.deskripsi" class="text-caption text-grey-7" style="white-space: pre-line;">{{ props.row.deskripsi }}</div>
+                  <div v-if="props.row.lokasi || props.row.penanggung_jawab" class="text-caption text-grey-6 q-mt-xs">
+                    <span v-if="props.row.lokasi">Lokasi: {{ props.row.lokasi }}</span>
+                    <span v-if="props.row.lokasi && props.row.penanggung_jawab"> · </span>
+                    <span v-if="props.row.penanggung_jawab">PIC: {{ props.row.penanggung_jawab }}</span>
+                  </div>
+                  <div v-if="props.row.catatan_ketua_rt" class="text-caption text-indigo-9 bg-indigo-1 q-px-xs rounded-borders q-mt-xs inline-block">
+                    <q-icon name="comment" size="12px" class="q-mr-xs" />Ketua RT: {{ props.row.catatan_ketua_rt }}
+                  </div>
+                </q-td>
+              </template>
+              <template #body-cell-tanggal_kegiatan="props">
+                <q-td :props="props" class="no-wrap-cell text-weight-medium text-teal-10">
+                  {{ formatDateID(props.row.tanggal_kegiatan) }}
+                </q-td>
+              </template>
+              <template #body-cell-anggaran="props">
+                <q-td :props="props" class="text-right">
+                  <div class="mono-num text-weight-bold text-indigo-10">{{ formatRupiah(props.row.anggaran) }}</div>
+                  <div v-if="props.row.rincian_anggaran" class="text-caption text-grey-6" style="font-size: 11px;">{{ props.row.rincian_anggaran }}</div>
+                </q-td>
+              </template>
+              <template #body-cell-status="props">
+                <q-td :props="props" class="text-center">
+                  <q-badge :color="prokerStatusColor(props.row.status)" class="q-px-sm q-py-xs">{{ props.row.status }}</q-badge>
+                </q-td>
+              </template>
+              <template #body-cell-actions="props">
+                <q-td :props="props" class="no-wrap-cell text-right q-gutter-xs no-print">
+                  <q-btn flat dense round size="sm" icon="edit" color="indigo-8" @click="openProkerDialog(props.row)"><q-tooltip>Edit Program Kerja</q-tooltip></q-btn>
+                  <q-btn flat dense round size="sm" icon="delete" color="negative" @click="deleteProker(props.row)"><q-tooltip>Hapus</q-tooltip></q-btn>
+                </q-td>
+              </template>
+            </q-table>
           </q-tab-panel>
         </q-tab-panels>
       </q-card>
@@ -11249,18 +11539,153 @@ window.CompKegiatan = {
           </q-card-section>
         </q-card>
       </q-dialog>
+
+      <!-- Dialog Buat / Edit Program Kerja Divisi -->
+      <q-dialog v-model="prokerDialog" persistent>
+        <q-card style="width: 580px; max-width: 96vw; max-height: 92vh;" class="column no-wrap">
+          <q-card-section class="bg-indigo-8 text-white row items-center justify-between col-auto">
+            <div>
+              <div class="text-subtitle1 text-weight-bold">{{ prokerForm.id ? 'Edit Program Kerja Divisi' : 'Buat Program Kerja Divisi' }}</div>
+              <div class="text-caption text-indigo-2">Rencana kegiatan, tanggal pelaksanaan, dan estimasi kebutuhan anggaran</div>
+            </div>
+            <q-btn flat round dense icon="close" v-close-popup />
+          </q-card-section>
+          <q-card-section class="col scroll">
+            <q-form @submit.prevent="submitProker" class="q-gutter-sm">
+              <!-- Divisi: bisa dipilih oleh Superadmin & Ketua RT, terkunci otomatis untuk masing-masing divisi -->
+              <q-select
+                v-if="prokerCanViewAll"
+                v-model="prokerForm.divisi_code"
+                :options="prokerDivisionOptions"
+                option-value="value" option-label="label"
+                emit-value map-options outlined dense
+                label="Divisi / Seksi Pengurus *"
+                :rules="[v => !!v || 'Pilih divisi']"
+              />
+              <div v-else class="q-pa-xs q-px-sm rounded-borders bg-teal-1 text-teal-10 text-caption row items-center q-gutter-xs">
+                <q-icon name="badge" size="16px" />
+                <span>Divisi Anda: <strong>{{ prokerMyDivisiLabel }}</strong> (terkunci otomatis)</span>
+              </div>
+
+              <q-input
+                v-model.trim="prokerForm.judul"
+                outlined dense
+                label="Nama Program Kerja *"
+                placeholder="Contoh: Pemeliharaan Lampu PJU Blok A–G / Pengajian Rutin Bulanan"
+                :rules="[v => !!v || 'Nama program kerja wajib diisi']"
+              />
+
+              <div class="row q-col-gutter-sm">
+                <div class="col-12 col-sm-6">
+                  <q-input
+                    v-model="prokerForm.tanggal_kegiatan"
+                    type="date" outlined dense
+                    label="Tanggal Kegiatan *"
+                    :rules="[v => !!v || 'Tanggal kegiatan wajib diisi']"
+                  />
+                </div>
+                <div class="col-12 col-sm-6">
+                  <q-input
+                    :model-value="formatRibuan(prokerForm.anggaran, true)"
+                    @update:model-value="v => prokerForm.anggaran = parseRibuan(v)"
+                    @input="e => syncRibuanDom(e, true)"
+                    outlined dense
+                    prefix="Rp"
+                    placeholder="0"
+                    class="mono-num"
+                    inputmode="numeric"
+                    label="Jumlah Anggaran Dibutuhkan *"
+                    hint="Isi 0 jika tanpa anggaran"
+                  />
+                </div>
+              </div>
+
+              <q-input
+                v-model.trim="prokerForm.rincian_anggaran"
+                outlined dense
+                label="Rincian Anggaran (Opsional)"
+                placeholder="Contoh: Material lampu Rp 600.000, kabel Rp 150.000, konsumsi Rp 250.000"
+              />
+
+              <div class="row q-col-gutter-sm">
+                <div class="col-12 col-sm-6">
+                  <q-input v-model.trim="prokerForm.lokasi" outlined dense label="Lokasi Kegiatan (Opsional)" placeholder="Contoh: Balai Warga / Area Blok B" />
+                </div>
+                <div class="col-12 col-sm-6">
+                  <q-input v-model.trim="prokerForm.penanggung_jawab" outlined dense label="Penanggung Jawab / PIC" />
+                </div>
+              </div>
+
+              <q-select
+                v-model="prokerForm.status"
+                :options="prokerFormStatusOptions"
+                outlined dense label="Status Program"
+              />
+
+              <q-input
+                v-model.trim="prokerForm.deskripsi"
+                outlined dense type="textarea" rows="3"
+                label="Deskripsi / Target Program Kerja"
+                placeholder="Uraikan tujuan, sasaran warga, dan hasil yang diharapkan..."
+              />
+
+              <q-input
+                v-if="prokerCanViewAll"
+                v-model.trim="prokerForm.catatan_ketua_rt"
+                outlined dense type="textarea" rows="2"
+                label="Catatan / Arahan Ketua RT (Khusus Ketua RT & Superadmin)"
+                placeholder="Contoh: Disetujui, koordinasikan pencairan dana dengan Bendahara."
+              />
+
+              <div class="row justify-end q-gutter-sm q-mt-md">
+                <q-btn flat no-caps label="Batal" v-close-popup />
+                <q-btn type="submit" unelevated no-caps color="indigo-8" icon="save" label="Simpan Program Kerja" :loading="saving" />
+              </div>
+            </q-form>
+          </q-card-section>
+        </q-card>
+      </q-dialog>
     </div>
   `,
-  setup(props) {
-    const { ref, reactive, computed, onMounted } = Vue;
+  setup(props, { emit }) {
+    const { ref, reactive, computed, onMounted, watch } = Vue;
     const $q = Quasar.useQuasar();
-    const isAdmin = computed(() => SiwargaAPI.isAdminRole(props.user));
-    const canRespond = computed(() => SiwargaAPI.isFinanceStaff(props.user));
-    const tab = ref('kegiatan');
+    const isAdmin = computed(() => SiwargaAPI.isAdminRole(props.user, props.settings));
+    const canRespond = computed(() => SiwargaAPI.isFinanceStaff(props.user, props.settings));
+    const canAccessProker = computed(() => {
+      const r = String((props.user && props.user.role) || '').trim().toLowerCase();
+      return Boolean(r && r !== 'warga');
+    });
+    const tab = ref(props.initialTab === 'proker' && canAccessProker.value ? 'proker' : 'kegiatan');
+    watch(() => props.initialTab, (val) => {
+      if (val === 'proker' && canAccessProker.value) {
+        tab.value = 'proker';
+        loadProker();
+      } else if (val === 'kegiatan' || val === 'pengaduan') {
+        tab.value = val;
+      }
+    });
     const kegView = ref('upcoming');
     const saving = ref(false);
     const kegiatanList = ref([]);
     const pengaduanList = ref([]);
+
+    // State Program Kerja Divisi
+    const loadingProker = ref(false);
+    const prokerList = ref([]);
+    const prokerCanViewAll = ref(false);
+    const prokerMyDivisiCode = ref('');
+    const prokerMyDivisiLabel = ref('');
+    const prokerDivisions = ref([]);
+    const prokerSearch = ref('');
+    const prokerFilterDivisi = ref('Semua');
+    const prokerFilterStatus = ref('Semua');
+    const prokerDialog = ref(false);
+    const prokerForm = reactive({
+      id: '', divisi_code: '', judul: '', tanggal_kegiatan: '', anggaran: 0,
+      rincian_anggaran: '', lokasi: '', penanggung_jawab: '', deskripsi: '',
+      status: 'Rencana', catatan_ketua_rt: ''
+    });
 
     const kegDialog = ref(false);
     const kegForm = reactive({});
@@ -11593,10 +12018,199 @@ window.CompKegiatan = {
       });
     }
 
-    onMounted(loadData);
+    async function loadProker() {
+      if (!canAccessProker.value) return;
+      loadingProker.value = true;
+      try {
+        const res = await SiwargaAPI.call('getProgramKerjaList');
+        prokerList.value = (res && res.list) || [];
+        prokerCanViewAll.value = Boolean(res && res.can_view_all);
+        prokerMyDivisiCode.value = (res && res.my_divisi_code) || String((props.user && props.user.role) || '').toLowerCase();
+        prokerMyDivisiLabel.value = (res && res.my_divisi_label) || (props.user && props.user.role_label) || prokerMyDivisiCode.value;
+        prokerDivisions.value = (res && res.divisions) || [];
+      } catch (err) {
+        $q.notify({ type: 'negative', message: err.message });
+      } finally {
+        loadingProker.value = false;
+      }
+    }
+
+    const prokerColumns = computed(() => {
+      const cols = [];
+      if (prokerCanViewAll.value) {
+        cols.push({ name: 'divisi_label', label: 'Divisi', field: 'divisi_label', align: 'left', sortable: true });
+      }
+      cols.push(
+        { name: 'judul', label: 'Program Kerja & Uraian', field: 'judul', align: 'left', sortable: true },
+        { name: 'tanggal_kegiatan', label: 'Tgl. Kegiatan', field: 'tanggal_kegiatan', align: 'center', sortable: true },
+        { name: 'anggaran', label: 'Anggaran Dibutuhkan', field: 'anggaran', align: 'right', sortable: true },
+        { name: 'status', label: 'Status', field: 'status', align: 'center', sortable: true },
+        { name: 'actions', label: 'Aksi', field: 'id', align: 'right' }
+      );
+      return cols;
+    });
+
+    const prokerDivisionOptions = computed(() => prokerDivisions.value.map(d => ({ value: d.code, label: d.label })));
+    const prokerFilterDivisiOptions = computed(() => [{ value: 'Semua', label: 'Semua Divisi' }].concat(prokerDivisionOptions.value));
+    const prokerFormStatusOptions = computed(() => {
+      if (prokerCanViewAll.value) return ['Rencana', 'Disetujui', 'Berjalan', 'Selesai', 'Ditunda'];
+      if (prokerForm.id && prokerForm.status === 'Disetujui') return ['Disetujui', 'Berjalan', 'Selesai', 'Ditunda'];
+      return ['Rencana', 'Berjalan', 'Selesai', 'Ditunda'];
+    });
+
+    function getDivisiColor(code) {
+      const found = prokerDivisions.value.find(d => d.code === String(code || '').toLowerCase());
+      return (found && found.color) || 'teal-8';
+    }
+
+    function prokerStatusColor(st) {
+      if (st === 'Disetujui') return 'positive';
+      if (st === 'Berjalan') return 'info';
+      if (st === 'Selesai') return 'indigo-8';
+      if (st === 'Ditunda') return 'grey-7';
+      return 'amber-9';
+    }
+
+    function prokerStatusHex(st) {
+      if (st === 'Disetujui') return '#16a34a';
+      if (st === 'Berjalan') return '#0284c7';
+      if (st === 'Selesai') return '#3730a3';
+      if (st === 'Ditunda') return '#64748b';
+      return '#d97706';
+    }
+
+    const filteredProkerList = computed(() => {
+      const q = String(prokerSearch.value || '').trim().toLowerCase();
+      return prokerList.value.filter(p => {
+        if (prokerCanViewAll.value && prokerFilterDivisi.value !== 'Semua' && p.divisi_code !== prokerFilterDivisi.value) return false;
+        if (prokerFilterStatus.value !== 'Semua' && p.status !== prokerFilterStatus.value) return false;
+        if (!q) return true;
+        return [p.divisi_label, p.judul, p.rincian_anggaran, p.lokasi, p.penanggung_jawab, p.deskripsi, p.catatan_ketua_rt]
+          .some(v => String(v || '').toLowerCase().includes(q));
+      });
+    });
+
+    const prokerSummary = computed(() => {
+      let totalAnggaran = 0;
+      let approvedAnggaran = 0;
+      let rencana = 0;
+      let disetujui = 0;
+      let selesai = 0;
+      filteredProkerList.value.forEach(p => {
+        const ang = Number(p.anggaran || 0);
+        totalAnggaran += ang;
+        if (p.status === 'Disetujui' || p.status === 'Berjalan' || p.status === 'Selesai') approvedAnggaran += ang;
+        if (p.status === 'Rencana') rencana++;
+        if (p.status === 'Disetujui') disetujui++;
+        if (p.status === 'Selesai') selesai++;
+      });
+      return { count: filteredProkerList.value.length, totalAnggaran, approvedAnggaran, rencana, disetujui, selesai };
+    });
+
+    const prokerDivisionSummary = computed(() => {
+      const map = {};
+      prokerList.value.forEach(p => {
+        const code = p.divisi_code || 'lainnya';
+        if (!map[code]) {
+          map[code] = { code, label: p.divisi_label || code, color: getDivisiColor(code), count: 0, total: 0 };
+        }
+        map[code].count++;
+        map[code].total += Number(p.anggaran || 0);
+      });
+      return Object.values(map).sort((a, b) => b.total - a.total);
+    });
+
+    function openProkerDialog(row) {
+      const defDiv = prokerCanViewAll.value
+        ? ((prokerFilterDivisi.value !== 'Semua' ? prokerFilterDivisi.value : '') || (prokerDivisions.value[0] && prokerDivisions.value[0].code) || prokerMyDivisiCode.value)
+        : prokerMyDivisiCode.value;
+      Object.assign(prokerForm, row ? Object.assign({}, row, { anggaran: Number(row.anggaran || 0) }) : {
+        id: '',
+        divisi_code: defDiv,
+        judul: '',
+        tanggal_kegiatan: getLocalTodayStr(),
+        anggaran: 0,
+        rincian_anggaran: '',
+        lokasi: '',
+        penanggung_jawab: (props.user && props.user.nama) || '',
+        deskripsi: '',
+        status: 'Rencana',
+        catatan_ketua_rt: ''
+      });
+      prokerDialog.value = true;
+    }
+
+    async function submitProker() {
+      saving.value = true;
+      try {
+        await SiwargaAPI.call('saveProgramKerja', Object.assign({}, prokerForm, {
+          anggaran: Number(prokerForm.anggaran || 0)
+        }));
+        $q.notify({ type: 'positive', message: 'Program kerja berhasil disimpan.' });
+        prokerDialog.value = false;
+        loadProker();
+      } catch (err) {
+        $q.notify({ type: 'negative', message: err.message });
+      } finally {
+        saving.value = false;
+      }
+    }
+
+    function deleteProker(p) {
+      $q.dialog({
+        title: 'Hapus Program Kerja?',
+        message: 'Hapus program kerja "' + p.judul + '" (' + p.divisi_label + ')?',
+        cancel: true,
+        ok: { label: 'Hapus', color: 'negative', unelevated: true }
+      }).onOk(async () => {
+        try {
+          await SiwargaAPI.call('deleteProgramKerja', { id: p.id });
+          $q.notify({ type: 'positive', message: 'Program kerja dihapus.' });
+          loadProker();
+        } catch (err) {
+          $q.notify({ type: 'negative', message: err.message });
+        }
+      });
+    }
+
+    function exportProkerCsv() {
+      const headers = ['Divisi', 'Program Kerja', 'Tanggal Kegiatan', 'Anggaran (Rp)', 'Rincian Anggaran', 'Lokasi', 'PIC', 'Status', 'Deskripsi', 'Catatan Ketua RT'];
+      const esc = v => '"' + String(v === undefined || v === null ? '' : v).replace(/"/g, '""') + '"';
+      const lines = [headers.map(esc).join(',')];
+      filteredProkerList.value.forEach(p => {
+        lines.push([
+          p.divisi_label, p.judul, p.tanggal_kegiatan, Number(p.anggaran || 0),
+          p.rincian_anggaran || '', p.lokasi || '', p.penanggung_jawab || '',
+          p.status || '', p.deskripsi || '', p.catatan_ketua_rt || ''
+        ].map(esc).join(','));
+      });
+      const blob = new Blob(['\uFEFF' + lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'Program_Kerja_Divisi_SIWARGA_' + getLocalTodayStr() + '.csv';
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }
+
+    function printProker() {
+      window.print();
+    }
+
+    onMounted(() => {
+      loadData();
+      if (canAccessProker.value) loadProker();
+    });
 
     return {
-      isAdmin, canRespond, tab, kegView, saving, kegiatanList, pengaduanList,
+      isAdmin, canRespond, canAccessProker, tab, kegView, saving, kegiatanList, pengaduanList,
+      loadingProker, prokerList, prokerCanViewAll, prokerMyDivisiLabel, prokerDivisions,
+      prokerSearch, prokerFilterDivisi, prokerFilterStatus, prokerDialog, prokerForm,
+      prokerColumns, prokerDivisionOptions, prokerFilterDivisiOptions, prokerFormStatusOptions,
+      filteredProkerList, prokerSummary, prokerDivisionSummary,
+      getDivisiColor, prokerStatusColor, prokerStatusHex, openProkerDialog, submitProker, deleteProker, exportProkerCsv, printProker,
       upcomingKegiatanList, completedKegiatanList, displayedKegiatanList,
       kegDialog, kegForm, rsvpLoadingId, pesertaDialog, pesertaTarget,
       galeriDialog, galeriTarget, galeriCameraRef, galeriMultiRef, uploadingGaleri, uploadGaleriProgressText, removingPhotoId,
@@ -11606,6 +12220,7 @@ window.CompKegiatan = {
       openKegDialog, submitKeg, markKegiatanSelesai, openGaleriDialog, triggerGaleriCamera, triggerGaleriMulti, onPickGaleriFiles, removeGaleriPhoto, openPhotoLightbox,
       openPesertaDialog, toggleRsvp, deleteKeg,
       openAduDialog, submitAdu, openRespondDialog, submitRespond, deleteAdu,
+      formatRupiah: SiwargaAPI.formatRupiah, formatRibuan: SiwargaAPI.formatRibuan, parseRibuan: SiwargaAPI.parseRibuan, syncRibuanDom: SiwargaAPI.syncRibuanDom,
       formatDateID: SiwargaAPI.formatDateID, formatDateTimeID: SiwargaAPI.formatDateTimeID
     };
   }
@@ -23520,9 +24135,14 @@ window.CompProfile = {
                 <q-item-section>{{ menuLabel('info') }}</q-item-section>
               </q-item>
 
-              <q-item v-if="isMenuVisible('kegiatan')" clickable v-ripple :active="activePage === 'kegiatan'" active-class="nav-active" class="nav-item" @click="navigate('kegiatan')">
+              <q-item v-if="isMenuVisible('kegiatan')" clickable v-ripple :active="activePage === 'kegiatan' && kegiatanInitialTab !== 'proker'" active-class="nav-active" class="nav-item" @click="navigate('kegiatan')">
                 <q-item-section avatar><q-icon name="event_note" /></q-item-section>
                 <q-item-section>{{ menuLabel('kegiatan') }}</q-item-section>
+              </q-item>
+
+              <q-item v-if="canAccessProgramKerja" clickable v-ripple :active="activePage === 'kegiatan' && kegiatanInitialTab === 'proker'" active-class="nav-active" class="nav-item" @click="openProgramKerjaPage">
+                <q-item-section avatar><q-icon name="assignment_turned_in" /></q-item-section>
+                <q-item-section>Program Kerja Divisi</q-item-section>
               </q-item>
             </template>
 
@@ -23683,6 +24303,9 @@ window.CompProfile = {
             <comp-kegiatan
               v-else-if="activePage === 'kegiatan'"
               :user="currentUser"
+              :settings="settings"
+              :initial-tab="kegiatanInitialTab"
+              @clear-initial-tab="kegiatanInitialTab = ''"
               @navigate="navigate"
             />
             <comp-finance-ipl
@@ -23941,6 +24564,7 @@ window.CompProfile = {
         const activePage = ref('dashboard');
         const profileInitialTab = ref('data');
         const wargaInitialTab = ref('');
+        const kegiatanInitialTab = ref('');
         const pendingPayBillId = ref('');
         const pendingVerifCount = ref(0);
         const pendingRegCount = ref(0);
@@ -24554,6 +25178,18 @@ window.CompProfile = {
 
         const isSuperadmin = computed(() => currentUser.value && currentUser.value.role === 'superadmin');
 
+        const canAccessProgramKerja = computed(() => {
+          const u = currentUser.value;
+          if (!u) return false;
+          const r = String(u.role || '').trim().toLowerCase();
+          return Boolean(r && r !== 'warga');
+        });
+
+        function openProgramKerjaPage() {
+          kegiatanInitialTab.value = 'proker';
+          navigate('kegiatan', { tab: 'proker' });
+        }
+
         const canEditKetuaPopup = computed(() => {
           const u = currentUser.value;
           if (!u) return false;
@@ -24792,6 +25428,9 @@ window.CompProfile = {
           }
           if (page === 'warga') {
             wargaInitialTab.value = (opts && opts.tab) ? opts.tab : '';
+          }
+          if (page === 'kegiatan') {
+            kegiatanInitialTab.value = (opts && opts.tab) ? opts.tab : '';
           }
           activePage.value = page;
           if ($q.screen.lt.md) leftDrawerOpen.value = false;
@@ -25437,6 +26076,9 @@ window.CompProfile = {
           activePage,
           profileInitialTab,
           wargaInitialTab,
+          kegiatanInitialTab,
+          canAccessProgramKerja,
+          openProgramKerjaPage,
           pendingPayBillId,
           activeMenuTitle,
           pendingVerifCount,
