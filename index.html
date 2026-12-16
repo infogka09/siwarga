@@ -10908,7 +10908,7 @@ window.CompKegiatan = {
           <div class="text-caption text-grey-6">Agenda kegiatan lingkungan RT, kanal pengaduan aspirasi warga{{ canAccessProker ? ', serta Program Kerja masing-masing Divisi' : '' }}</div>
         </div>
         <div class="col-12 col-sm-auto row q-gutter-sm">
-          <q-btn v-if="canAccessProker && tab === 'proker'" unelevated no-caps color="indigo-8" icon="add_task" label="Buat Program Kerja" @click="openProkerDialog()" />
+          <q-btn v-if="canAccessProker && prokerCanCreate && tab === 'proker'" unelevated no-caps color="indigo-8" icon="add_task" label="Buat Program Kerja" @click="openProkerDialog()" />
           <q-btn v-if="isAdmin && tab !== 'proker'" unelevated no-caps color="teal-8" icon="event_available" label="Buat Kegiatan" @click="openKegDialog()" />
           <q-btn v-if="tab !== 'proker'" unelevated no-caps color="deep-orange-7" icon="report_problem" label="Kirim Pengaduan" @click="openAduDialog()" />
         </div>
@@ -11184,9 +11184,22 @@ window.CompKegiatan = {
                       />
                     </div>
                     <div v-if="filteredProkerList.length" class="col-6 col-sm-auto">
-                      <q-btn outline no-caps color="teal-9" icon="download" label="Export CSV" padding="7px 14px" class="full-width bg-white" @click="exportProkerCsv" />
+                      <q-btn
+                        outline no-caps color="green-9" icon="table_view" label="Export Excel"
+                        padding="7px 14px" class="full-width bg-white"
+                        :loading="exportingProkerExcel"
+                        @click="exportProkerExcel"
+                      />
                     </div>
                     <div v-if="filteredProkerList.length" class="col-6 col-sm-auto">
+                      <q-btn
+                        outline no-caps color="red-8" icon="picture_as_pdf" label="Export PDF"
+                        padding="7px 14px" class="full-width bg-white"
+                        :loading="exportingProkerPdf"
+                        @click="exportProkerPdf"
+                      />
+                    </div>
+                    <div v-if="filteredProkerList.length" class="col-12 col-sm-auto">
                       <q-btn outline no-caps color="indigo-9" icon="print" label="Cetak" padding="7px 14px" class="full-width bg-white" @click="printProker" />
                     </div>
                   </div>
@@ -11969,6 +11982,8 @@ window.CompKegiatan = {
 
     // State Program Kerja Divisi
     const loadingProker = ref(false);
+    const exportingProkerExcel = ref(false);
+    const exportingProkerPdf = ref(false);
     const prokerList = ref([]);
     const prokerCanViewAll = ref(false);
     const prokerCanEditAll = ref(false);
@@ -12627,26 +12642,354 @@ window.CompKegiatan = {
       });
     }
 
-    function exportProkerCsv() {
-      const headers = ['Divisi', 'Program Kerja', 'Tanggal Kegiatan', 'Anggaran (Rp)', 'Rincian Anggaran', 'Lokasi', 'PIC', 'Status', 'Deskripsi', 'Catatan Ketua RT'];
-      const esc = v => '"' + String(v === undefined || v === null ? '' : v).replace(/"/g, '""') + '"';
-      const lines = [headers.map(esc).join(',')];
-      filteredProkerList.value.forEach(p => {
-        lines.push([
-          p.divisi_label, p.judul, p.tanggal_kegiatan, Number(p.anggaran || 0),
-          stripProkerHtml(p.rincian_anggaran), p.lokasi || '', p.penanggung_jawab || '',
-          p.status || '', stripProkerHtml(p.deskripsi), p.catatan_ketua_rt || ''
-        ].map(esc).join(','));
+    function loadExternalScript(src) {
+      return new Promise((resolve, reject) => {
+        const existing = document.querySelector('script[src="' + src + '"]');
+        if (existing) {
+          if (existing.dataset.loaded === '1') return resolve();
+          existing.addEventListener('load', () => resolve(), { once: true });
+          existing.addEventListener('error', () => reject(new Error('Gagal memuat ' + src)), { once: true });
+          return;
+        }
+        const s = document.createElement('script');
+        s.src = src;
+        s.async = true;
+        s.onload = () => { s.dataset.loaded = '1'; resolve(); };
+        s.onerror = () => reject(new Error('Gagal memuat library ' + src));
+        document.head.appendChild(s);
       });
-      const blob = new Blob(['\uFEFF' + lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = 'Program_Kerja_Divisi_SIWARGA_' + getLocalTodayStr() + '.csv';
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }
+
+    async function ensureXlsxLib() {
+      if (window.XLSX && window.XLSX.utils && window.XLSX.writeFile) return window.XLSX;
+      const urls = [
+        'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js',
+        'https://unpkg.com/xlsx@0.18.5/dist/xlsx.full.min.js'
+      ];
+      for (let i = 0; i < urls.length; i++) {
+        try {
+          await loadExternalScript(urls[i]);
+          if (window.XLSX && window.XLSX.utils && window.XLSX.writeFile) return window.XLSX;
+        } catch (e) {}
+      }
+      return null;
+    }
+
+    async function ensureJsPdfAutoTable() {
+      if (!(window.jspdf && window.jspdf.jsPDF)) {
+        await loadExternalScript('https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js');
+      }
+      if (!(window.jspdf && window.jspdf.jsPDF && window.jspdf.jsPDF.API && window.jspdf.jsPDF.API.autoTable)) {
+        await loadExternalScript('https://cdn.jsdelivr.net/npm/jspdf-autotable@3.8.4/dist/jspdf.plugin.autotable.min.js');
+      }
+      if (!(window.jspdf && window.jspdf.jsPDF)) {
+        throw new Error('Library PDF (jsPDF) gagal dimuat. Pastikan koneksi internet aktif.');
+      }
+      return window.jspdf.jsPDF;
+    }
+
+    function htmlToExportText(raw) {
+      const s = String(raw || '').trim();
+      if (!s) return '';
+      if (s.indexOf('<') === -1) return s;
+      let formatted = s
+        .replace(/<\s*br\s*\/?>/gi, '\n')
+        .replace(/<\s*\/\s*(p|div|h3|h4|h5|h6|blockquote)\s*>/gi, '\n')
+        .replace(/<\s*li[^>]*>/gi, '- ')
+        .replace(/<\s*\/\s*li\s*>/gi, '\n');
+      try {
+        const doc = new DOMParser().parseFromString(formatted, 'text/html');
+        return String((doc.body && doc.body.textContent) || '')
+          .replace(/\r/g, '')
+          .replace(/[ \t]+\n/g, '\n')
+          .replace(/\n{3,}/g, '\n\n')
+          .trim();
+      } catch (e) {
+        return formatted.replace(/<[^>]+>/g, '').replace(/\n{3,}/g, '\n\n').trim();
+      }
+    }
+
+    function getProkerFilterSummaryText() {
+      const divLabel = prokerCanViewAll.value
+        ? (prokerFilterDivisi.value === 'Semua'
+          ? 'Semua Divisi'
+          : ((prokerDivisionOptions.value.find(d => d.value === prokerFilterDivisi.value) || {}).label || prokerFilterDivisi.value))
+        : (prokerMyDivisiLabel.value || 'Divisi Saya');
+      const stLabel = prokerFilterStatus.value === 'Semua' ? 'Semua Status' : prokerFilterStatus.value;
+      return 'Divisi: ' + divLabel + '  |  Status: ' + stLabel;
+    }
+
+    async function exportProkerExcel() {
+      if (!filteredProkerList.value.length) return;
+      exportingProkerExcel.value = true;
+      try {
+        const cfg = props.settings || {};
+        const namaRt = String(cfg.nama_rt || 'RT 009 / RW 004').trim();
+        const namaLingk = String(cfg.nama_lingkungan || 'Perumahan Griya Kedaung Asri').trim();
+        const today = getLocalTodayStr();
+        const fileBase = 'Program_Kerja_Divisi_SIWARGA_' + today;
+        const rows = filteredProkerList.value;
+        const totalAnggaran = prokerSummary.value.totalAnggaran;
+
+        const detailAoa = [
+          ['REKAP PROGRAM KERJA & AJUAN ANGGARAN DIVISI'],
+          [namaRt + ' · ' + namaLingk + '  |  Dicetak: ' + SiwargaAPI.formatDateID(today) + '  |  ' + getProkerFilterSummaryText()],
+          [],
+          ['No', 'Divisi', 'Nama Program Kerja', 'Tanggal Kegiatan', 'Anggaran (Rp)', 'Rincian Anggaran', 'Lokasi', 'Penanggung Jawab / PIC', 'Status', 'Deskripsi / Target', 'Arahan Ketua RT']
+        ];
+        rows.forEach((p, idx) => {
+          detailAoa.push([
+            idx + 1,
+            p.divisi_label || p.divisi_code || '-',
+            p.judul || '-',
+            SiwargaAPI.formatDateID(p.tanggal_kegiatan),
+            Number(p.anggaran || 0),
+            htmlToExportText(p.rincian_anggaran),
+            p.lokasi || '',
+            p.penanggung_jawab || '',
+            p.status || 'Rencana',
+            htmlToExportText(p.deskripsi),
+            p.catatan_ketua_rt || ''
+          ]);
+        });
+        detailAoa.push(['', '', 'TOTAL ANGGARAN DIBUTUHKAN (' + rows.length + ' Program)', '', totalAnggaran, '', '', '', '', '', '']);
+
+        const XLSX = await ensureXlsxLib();
+        if (XLSX) {
+          const wb = XLSX.utils.book_new();
+          const ws = XLSX.utils.aoa_to_sheet(detailAoa);
+          ws['!cols'] = [
+            { wch: 5 }, { wch: 24 }, { wch: 32 }, { wch: 15 }, { wch: 17 },
+            { wch: 34 }, { wch: 20 }, { wch: 20 }, { wch: 13 }, { wch: 40 }, { wch: 28 }
+          ];
+          ws['!merges'] = [
+            { s: { r: 0, c: 0 }, e: { r: 0, c: 10 } },
+            { s: { r: 1, c: 0 }, e: { r: 1, c: 10 } }
+          ];
+          for (let r = 4; r <= 4 + rows.length; r++) {
+            const addr = XLSX.utils.encode_cell({ r, c: 4 });
+            if (ws[addr] && typeof ws[addr].v === 'number') {
+              ws[addr].t = 'n';
+              ws[addr].z = '#,##0';
+            }
+          }
+          XLSX.utils.book_append_sheet(wb, ws, 'Program Kerja');
+
+          if (prokerCanViewAll.value && prokerDivisionSummary.value.length) {
+            const rekapAoa = [
+              ['REKAP ANGGARAN PROGRAM KERJA PER DIVISI'],
+              [namaRt + ' · ' + namaLingk + '  |  Dicetak: ' + SiwargaAPI.formatDateID(today)],
+              [],
+              ['No', 'Divisi / Seksi', 'Jumlah Program', 'Total Anggaran (Rp)']
+            ];
+            let grandCount = 0;
+            let grandTotal = 0;
+            prokerDivisionSummary.value.forEach((ds, i) => {
+              grandCount += Number(ds.count || 0);
+              grandTotal += Number(ds.total || 0);
+              rekapAoa.push([i + 1, ds.label, Number(ds.count || 0), Number(ds.total || 0)]);
+            });
+            rekapAoa.push(['', 'TOTAL SELURUH DIVISI', grandCount, grandTotal]);
+            const ws2 = XLSX.utils.aoa_to_sheet(rekapAoa);
+            ws2['!cols'] = [{ wch: 5 }, { wch: 30 }, { wch: 16 }, { wch: 20 }];
+            ws2['!merges'] = [
+              { s: { r: 0, c: 0 }, e: { r: 0, c: 3 } },
+              { s: { r: 1, c: 0 }, e: { r: 1, c: 3 } }
+            ];
+            for (let r = 4; r <= 4 + prokerDivisionSummary.value.length; r++) {
+              const addr = XLSX.utils.encode_cell({ r, c: 3 });
+              if (ws2[addr] && typeof ws2[addr].v === 'number') {
+                ws2[addr].t = 'n';
+                ws2[addr].z = '#,##0';
+              }
+            }
+            XLSX.utils.book_append_sheet(wb, ws2, 'Rekap Per Divisi');
+          }
+
+          XLSX.writeFile(wb, fileBase + '.xlsx');
+          $q.notify({ type: 'positive', message: 'File Excel "' + fileBase + '.xlsx" berhasil diunduh!' });
+          return;
+        }
+
+        // Fallback HTML-Excel (.xls) jika CDN offline
+        const escHtml = v => String(v === undefined || v === null ? '' : v)
+          .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\n/g, '<br>');
+        let html = '<html><head><meta charset="utf-8"></head><body><table border="1">';
+        detailAoa.forEach((row, idx) => {
+          html += '<tr>' + row.map(c => (idx === 3 ? '<th style="background:#e0e7ff;font-weight:bold;">' + escHtml(c) + '</th>' : '<td>' + escHtml(c) + '</td>')).join('') + '</tr>';
+        });
+        html += '</table></body></html>';
+        const blob = new Blob(['\uFEFF' + html], { type: 'application/vnd.ms-excel;charset=utf-8;' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = fileBase + '.xls';
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        $q.notify({ type: 'positive', message: 'File Excel "' + fileBase + '.xls" berhasil diunduh!' });
+      } catch (err) {
+        $q.notify({ type: 'negative', message: 'Gagal export Excel: ' + ((err && err.message) || err) });
+      } finally {
+        exportingProkerExcel.value = false;
+      }
+    }
+
+    async function exportProkerPdf() {
+      if (!filteredProkerList.value.length) return;
+      exportingProkerPdf.value = true;
+      try {
+        const jsPDF = await ensureJsPdfAutoTable();
+        const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
+        const pageW = doc.internal.pageSize.getWidth();
+        const pageH = doc.internal.pageSize.getHeight();
+        const cfg = props.settings || {};
+        const namaRt = String(cfg.nama_rt || 'RT 009 / RW 004').trim();
+        const namaLingk = String(cfg.nama_lingkungan || 'Perumahan Griya Kedaung Asri').trim();
+        const today = getLocalTodayStr();
+        const rows = filteredProkerList.value;
+        const sum = prokerSummary.value;
+
+        // Header Banner
+        doc.setFillColor(40, 53, 147); // indigo-8
+        doc.rect(0, 0, pageW, 24, 'F');
+        doc.setTextColor(255, 255, 255);
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(13.5);
+        doc.text('REKAP PROGRAM KERJA & AJUAN ANGGARAN DIVISI', 12, 10.5);
+        doc.setFont('helvetica', 'normal');
+        doc.setFontSize(8.8);
+        doc.text('SIWARGA GKA · ' + namaRt + ' · ' + namaLingk, 12, 16);
+        doc.text(getProkerFilterSummaryText() + '  |  Dicetak: ' + SiwargaAPI.formatDateID(today), 12, 20.8);
+
+        // 4 Kartu Ringkasan KPI
+        const boxY = 28;
+        const boxH = 14.5;
+        const gap = 4;
+        const boxW = (pageW - 24 - gap * 3) / 4;
+        const kpis = [
+          { title: 'Total Program', val: String(sum.count) + ' Program', sub: sum.disetujui + ' Disetujui · ' + sum.selesai + ' Selesai', bg: [248, 250, 252], bd: [203, 213, 225], tc: [30, 41, 59] },
+          { title: 'Total Anggaran Dibutuhkan', val: SiwargaAPI.formatRupiah(sum.totalAnggaran), sub: 'Sesuai filter tampilan', bg: [240, 253, 250], bd: [153, 246, 228], tc: [17, 94, 89] },
+          { title: 'Disetujui / Berjalan / Selesai', val: SiwargaAPI.formatRupiah(sum.approvedAnggaran), sub: 'Realisasi & disetujui', bg: [240, 253, 244], bd: [187, 247, 208], tc: [22, 101, 52] },
+          { title: 'Masih Rencana', val: String(sum.rencana) + ' Program', sub: 'Menunggu arahan', bg: [255, 251, 235], bd: [253, 230, 138], tc: [146, 64, 14] }
+        ];
+        kpis.forEach((k, idx) => {
+          const x = 12 + idx * (boxW + gap);
+          doc.setFillColor(k.bg[0], k.bg[1], k.bg[2]);
+          doc.setDrawColor(k.bd[0], k.bd[1], k.bd[2]);
+          doc.roundedRect(x, boxY, boxW, boxH, 2, 2, 'FD');
+          doc.setTextColor(100, 116, 139);
+          doc.setFont('helvetica', 'normal');
+          doc.setFontSize(7.5);
+          doc.text(k.title, x + 3, boxY + 4.3);
+          doc.setTextColor(k.tc[0], k.tc[1], k.tc[2]);
+          doc.setFont('helvetica', 'bold');
+          doc.setFontSize(10.5);
+          doc.text(k.val, x + 3, boxY + 9.6);
+          doc.setFont('helvetica', 'normal');
+          doc.setFontSize(6.8);
+          doc.text(k.sub, x + 3, boxY + 13);
+        });
+
+        let cursorY = boxY + boxH + 5;
+
+        // Rekap Per Divisi (jika menampilkan semua divisi)
+        if (prokerCanViewAll.value && prokerFilterDivisi.value === 'Semua' && prokerDivisionSummary.value.length > 1) {
+          doc.setTextColor(40, 53, 147);
+          doc.setFont('helvetica', 'bold');
+          doc.setFontSize(9);
+          doc.text('Ringkasan Anggaran per Divisi', 12, cursorY + 2);
+          doc.autoTable({
+            startY: cursorY + 4,
+            margin: { left: 12, right: 12 },
+            head: [['No', 'Divisi / Seksi Pengurus', 'Jumlah Program', 'Total Anggaran']],
+            body: prokerDivisionSummary.value.map((ds, i) => [
+              i + 1,
+              ds.label,
+              ds.count + ' Program',
+              SiwargaAPI.formatRupiah(ds.total)
+            ]),
+            foot: [['', 'TOTAL SELURUH DIVISI', prokerList.value.length + ' Program', SiwargaAPI.formatRupiah(prokerDivisionSummary.value.reduce((a, b) => a + Number(b.total || 0), 0))]],
+            theme: 'grid',
+            styles: { fontSize: 8, cellPadding: 2, textColor: [30, 41, 59] },
+            headStyles: { fillColor: [15, 118, 110], textColor: [255, 255, 255], fontStyle: 'bold' },
+            footStyles: { fillColor: [238, 242, 255], textColor: [30, 27, 75], fontStyle: 'bold' },
+            columnStyles: {
+              0: { halign: 'center', cellWidth: 12 },
+              2: { halign: 'center', cellWidth: 36 },
+              3: { halign: 'right', cellWidth: 46 }
+            }
+          });
+          cursorY = (doc.lastAutoTable && doc.lastAutoTable.finalY ? doc.lastAutoTable.finalY : cursorY) + 6;
+        }
+
+        // Tabel Detail Program Kerja
+        doc.setTextColor(40, 53, 147);
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(9.5);
+        doc.text('Daftar Program Kerja & Rincian Anggaran (' + rows.length + ' Program)', 12, cursorY + 2);
+
+        const bodyRows = rows.map((p, idx) => {
+          const descTxt = htmlToExportText(p.deskripsi);
+          const judulCell = descTxt ? (String(p.judul || '-') + '\n' + descTxt) : String(p.judul || '-');
+          const lokPic = [p.lokasi ? ('Lokasi: ' + p.lokasi) : '', p.penanggung_jawab ? ('PIC: ' + p.penanggung_jawab) : ''].filter(Boolean).join('\n') || '-';
+          return [
+            idx + 1,
+            p.divisi_label || '-',
+            judulCell,
+            SiwargaAPI.formatDateID(p.tanggal_kegiatan),
+            SiwargaAPI.formatRupiah(p.anggaran),
+            htmlToExportText(p.rincian_anggaran) || '-',
+            lokPic,
+            p.status || 'Rencana',
+            p.catatan_ketua_rt || '-'
+          ];
+        });
+
+        doc.autoTable({
+          startY: cursorY + 4,
+          margin: { left: 12, right: 12, bottom: 14 },
+          head: [['No', 'Divisi', 'Program Kerja & Uraian', 'Tgl. Kegiatan', 'Anggaran', 'Rincian Anggaran', 'Lokasi & PIC', 'Status', 'Arahan Ketua RT']],
+          body: bodyRows,
+          foot: [['', '', 'TOTAL ANGGARAN DIBUTUHKAN (' + rows.length + ' Program)', '', SiwargaAPI.formatRupiah(sum.totalAnggaran), '', '', '', '']],
+          theme: 'grid',
+          styles: { fontSize: 7.5, cellPadding: 2.2, valign: 'top', overflow: 'linebreak', textColor: [30, 41, 59] },
+          headStyles: { fillColor: [40, 53, 147], textColor: [255, 255, 255], fontStyle: 'bold', valign: 'middle' },
+          footStyles: { fillColor: [238, 242, 255], textColor: [30, 27, 75], fontStyle: 'bold' },
+          alternateRowStyles: { fillColor: [248, 250, 252] },
+          columnStyles: {
+            0: { halign: 'center', cellWidth: 9 },
+            1: { cellWidth: 28 },
+            2: { cellWidth: 56 },
+            3: { halign: 'center', cellWidth: 22 },
+            4: { halign: 'right', cellWidth: 27, fontStyle: 'bold' },
+            5: { cellWidth: 46 },
+            6: { cellWidth: 34 },
+            7: { halign: 'center', cellWidth: 18 },
+            8: { cellWidth: 33 }
+          }
+        });
+
+        // Nomor halaman di setiap halaman
+        const totalPages = doc.internal.getNumberOfPages();
+        for (let i = 1; i <= totalPages; i++) {
+          doc.setPage(i);
+          doc.setFont('helvetica', 'normal');
+          doc.setFontSize(7.5);
+          doc.setTextColor(100, 116, 139);
+          doc.text('SIWARGA GKA · ' + namaRt + ' · ' + namaLingk, 12, pageH - 6);
+          doc.text('Halaman ' + i + ' dari ' + totalPages, pageW - 12, pageH - 6, { align: 'right' });
+        }
+
+        const pdfName = 'Program_Kerja_Divisi_SIWARGA_' + today + '.pdf';
+        doc.save(pdfName);
+        $q.notify({ type: 'positive', message: 'File PDF "' + pdfName + '" berhasil diunduh!' });
+      } catch (err) {
+        $q.notify({ type: 'negative', message: 'Gagal export PDF: ' + ((err && err.message) || err) });
+      } finally {
+        exportingProkerPdf.value = false;
+      }
     }
 
     function printProker() {
@@ -12660,13 +13003,13 @@ window.CompKegiatan = {
 
     return {
       isAdmin, canRespond, canAccessProker, tab, kegView, saving, kegiatanList, pengaduanList,
-      loadingProker, prokerList, prokerCanViewAll, prokerCanEditAll, prokerCanEditOwn, prokerCanCreate, canEditProker, prokerMyDivisiLabel, prokerDivisions,
+      loadingProker, exportingProkerExcel, exportingProkerPdf, prokerList, prokerCanViewAll, prokerCanEditAll, prokerCanEditOwn, prokerCanCreate, canEditProker, prokerMyDivisiLabel, prokerDivisions,
       prokerSearch, prokerFilterDivisi, prokerFilterStatus, prokerDialog, prokerDetailDialog, prokerDetailItem,
       prokerFormRef, prokerDatePopupRef, prokerBudgetToolbar, prokerDescToolbar, prokerForm,
       prokerColumns, prokerDivisionOptions, prokerFilterDivisiOptions, prokerFormStatusOptions,
       filteredProkerList, prokerSummary, prokerDivisionSummary,
       getDivisiColor, prokerStatusColor, prokerStatusHex, stripProkerHtml, sanitizeProkerHtml,
-      openProkerDetail, openProkerDialog, openProkerDatePicker, closeProkerDatePicker, triggerSubmitProker, submitProker, deleteProker, exportProkerCsv, printProker,
+      openProkerDetail, openProkerDialog, openProkerDatePicker, closeProkerDatePicker, triggerSubmitProker, submitProker, deleteProker, exportProkerExcel, exportProkerPdf, printProker,
       upcomingKegiatanList, completedKegiatanList, displayedKegiatanList,
       kegDialog, kegForm, rsvpLoadingId, pesertaDialog, pesertaTarget,
       galeriDialog, galeriTarget, galeriCameraRef, galeriMultiRef, uploadingGaleri, uploadGaleriProgressText, removingPhotoId,
