@@ -1702,6 +1702,8 @@
     { code: 'warga', label: 'Warga RT', base_role: 'warga', color: 'blue-grey-7', core: true },
     { code: 'bendahara', label: 'Bendahara', base_role: 'bendahara', color: 'indigo-8', core: true },
     { code: 'admin', label: 'Admin RT', base_role: 'admin', color: 'teal-9', core: true },
+    { code: 'security', label: 'Security', base_role: 'petugas', color: 'indigo-9', core: true },
+    { code: 'kebersihan', label: 'Petugas Kebersihan', base_role: 'petugas', color: 'teal-7', core: true },
     { code: 'superadmin', label: 'Superadmin', base_role: 'superadmin', color: 'deep-purple-8', core: true }
   ];
 
@@ -1754,6 +1756,7 @@
   function getEffectiveRole(user, settingsObj) {
     if (!user) return 'warga';
     const r = String(user.role || 'warga').trim().toLowerCase();
+    if (r === 'security' || r === 'kebersihan') return 'petugas';
     if (r === 'superadmin' || r === 'admin' || r === 'bendahara' || r === 'warga') return r;
     if (settingsObj && settingsObj.custom_roles_json) {
       return getRoleMeta(r, settingsObj).base_role || 'warga';
@@ -3539,6 +3542,127 @@
         if (!target) throw new Error('Program kerja tidak ditemukan.');
         if (!canAll && target.divisi_code !== rCode) throw new Error('Akses ditolak.');
         db.program_kerja = db.program_kerja.filter(function (p) { return p.id !== payload.id; });
+        saveMockDb(db);
+        return { deleted: true };
+      }
+
+      // Mock Presensi Security & Petugas Kebersihan
+      case 'getPresensiConfig': {
+        const u = needAuth();
+        const rCode = String(u.role || '').toLowerCase();
+        const isPet = rCode === 'security' || rCode === 'kebersihan';
+        const canCfg = rCode === 'superadmin' || rCode === 'ketua_rt' || String(u.role_label || '').toLowerCase() === 'ketua rt';
+        return {
+          gps: {
+            enabled: String(db.settings.presensi_gps_enabled || 'true') !== 'false',
+            strict: String(db.settings.presensi_gps_strict || 'false') === 'true',
+            lat: Number(db.settings.presensi_gps_lat || -6.3080),
+            lng: Number(db.settings.presensi_gps_lng || 106.7365),
+            radius_m: Number(db.settings.presensi_gps_radius_m || 250),
+            label: db.settings.presensi_gps_label || 'Pos Gerbang Perumahan Griya Kedaung Asri'
+          },
+          is_petugas: isPet,
+          can_submit: isPet || rCode === 'superadmin',
+          can_manage_config: canCfg,
+          can_delete: canCfg
+        };
+      }
+      case 'savePresensiConfig': {
+        const u = needAuth();
+        const rCode = String(u.role || '').toLowerCase();
+        if (rCode !== 'superadmin' && rCode !== 'ketua_rt') throw new Error('Hanya Ketua RT & Superadmin.');
+        db.settings.presensi_gps_enabled = payload.enabled === false ? 'false' : 'true';
+        db.settings.presensi_gps_strict = payload.strict ? 'true' : 'false';
+        db.settings.presensi_gps_lat = String(payload.lat);
+        db.settings.presensi_gps_lng = String(payload.lng);
+        db.settings.presensi_gps_radius_m = String(payload.radius_m || 250);
+        db.settings.presensi_gps_label = String(payload.label || 'Pos Gerbang Perumahan Griya Kedaung Asri');
+        saveMockDb(db);
+        return {
+          success: true,
+          gps: {
+            enabled: db.settings.presensi_gps_enabled !== 'false',
+            strict: db.settings.presensi_gps_strict === 'true',
+            lat: Number(db.settings.presensi_gps_lat),
+            lng: Number(db.settings.presensi_gps_lng),
+            radius_m: Number(db.settings.presensi_gps_radius_m),
+            label: db.settings.presensi_gps_label
+          },
+          message: 'Pengaturan GPS berhasil disimpan.'
+        };
+      }
+      case 'getPresensiList': {
+        const u = needAuth();
+        const rCode = String(u.role || '').toLowerCase();
+        const isPet = rCode === 'security' || rCode === 'kebersihan';
+        const canCfg = rCode === 'superadmin' || rCode === 'ketua_rt' || String(u.role_label || '').toLowerCase() === 'ketua rt';
+        db.presensi_petugas = db.presensi_petugas || [];
+        let rows = isPet ? db.presensi_petugas.filter(function (x) { return x.user_id === u.id; }) : db.presensi_petugas.slice();
+        const todayStr = now.substring(0, 10);
+        const myMasuk = rows.find(function (x) { return x.user_id === u.id && x.tanggal === todayStr && x.jenis === 'Masuk'; }) || null;
+        const myPulang = rows.find(function (x) { return x.user_id === u.id && x.tanggal === todayStr && x.jenis === 'Pulang'; }) || null;
+        if (payload && payload.bulan) rows = rows.filter(function (x) { return String(x.tanggal || '').indexOf(payload.bulan) === 0; });
+        const ptList = isPet ? [] : (db.users || []).filter(function (x) { return (x.role === 'security' || x.role === 'kebersihan') && x.status !== 'Nonaktif'; }).map(function (x) {
+          const m = db.presensi_petugas.find(function (r) { return r.user_id === x.id && r.tanggal === todayStr && r.jenis === 'Masuk'; }) || null;
+          const p = db.presensi_petugas.find(function (r) { return r.user_id === x.id && r.tanggal === todayStr && r.jenis === 'Pulang'; }) || null;
+          return { id: x.id, username: x.username, nama: x.nama, role: x.role, unit_label: x.role === 'security' ? 'Security' : 'Petugas Kebersihan', today_masuk: m, today_pulang: p };
+        });
+        return {
+          list: rows,
+          today: todayStr,
+          today_masuk: myMasuk,
+          today_pulang: myPulang,
+          petugas_list: ptList,
+          gps: {
+            enabled: String(db.settings.presensi_gps_enabled || 'true') !== 'false',
+            strict: String(db.settings.presensi_gps_strict || 'false') === 'true',
+            lat: Number(db.settings.presensi_gps_lat || -6.3080),
+            lng: Number(db.settings.presensi_gps_lng || 106.7365),
+            radius_m: Number(db.settings.presensi_gps_radius_m || 250),
+            label: db.settings.presensi_gps_label || 'Pos Gerbang Perumahan Griya Kedaung Asri'
+          },
+          is_petugas: isPet,
+          can_submit: isPet || rCode === 'superadmin',
+          can_manage_config: canCfg,
+          can_delete: canCfg
+        };
+      }
+      case 'submitPresensiPetugas': {
+        const u = needAuth();
+        const rCode = String(u.role || '').toLowerCase();
+        if (rCode !== 'security' && rCode !== 'kebersihan' && rCode !== 'superadmin') throw new Error('Hanya untuk petugas.');
+        db.presensi_petugas = db.presensi_petugas || [];
+        const b64 = (payload.photoPayload && payload.photoPayload.base64Data) || '';
+        const item = {
+          id: mockId('PRS'),
+          tanggal: now.substring(0, 10),
+          waktu_wib: now.substring(11, 19),
+          user_id: u.id,
+          username: u.username,
+          nama_petugas: u.nama,
+          unit_role: rCode,
+          unit_label: rCode === 'security' ? 'Security' : (rCode === 'kebersihan' ? 'Petugas Kebersihan' : 'Simulasi'),
+          jenis: payload.jenis || 'Masuk',
+          shift: payload.shift || 'Pagi',
+          foto_id: b64 ? ('data:image/jpeg;base64,' + b64) : '',
+          foto_url: '',
+          foto_size_kb: Math.max(1, Math.round((b64.length * 3) / 4 / 1024)),
+          gps_lat: payload.gps_lat || '',
+          gps_lng: payload.gps_lng || '',
+          jarak_meter: payload.gps_lat ? 42 : '',
+          status_lokasi: payload.gps_lat ? 'Dalam Area' : 'GPS Tidak Aktif',
+          catatan: payload.catatan || '',
+          created_at: now
+        };
+        db.presensi_petugas.unshift(item);
+        saveMockDb(db);
+        return { success: true, item: item, message: 'Presensi ' + item.jenis + ' berhasil dicatat!' };
+      }
+      case 'deletePresensiPetugas': {
+        const u = needAuth();
+        const rCode = String(u.role || '').toLowerCase();
+        if (rCode !== 'superadmin' && rCode !== 'ketua_rt') throw new Error('Hanya Ketua RT & Superadmin.');
+        db.presensi_petugas = (db.presensi_petugas || []).filter(function (x) { return x.id !== payload.id; });
         saveMockDb(db);
         return { deleted: true };
       }
@@ -13044,6 +13168,1376 @@ window.CompKegiatan = {
 </script>
 
   <script>
+window.CompPresensi = {
+  props: ['user', 'settings'],
+  emits: ['navigate'],
+  template: `
+    <div>
+      <!-- Header Halaman -->
+      <div class="row items-center justify-between q-mb-md q-col-gutter-sm no-print">
+        <div class="col-12 col-md">
+          <div class="text-subtitle1 text-sm-h6 text-weight-bold text-grey-9 row items-center q-gutter-xs">
+            <q-icon name="badge" color="teal-8" size="26px" />
+            <span>{{ isPetugas ? 'Presensi Harian Petugas' : 'Presensi Security & Petugas Kebersihan' }}</span>
+          </div>
+          <div class="text-caption text-grey-6">
+            {{ isPetugas
+              ? 'Ambil foto selfie langsung dari kamera di area ' + (gpsConfig.label || 'Perumahan GKA') + ' untuk mencatat kehadiran.'
+              : 'Pemantauan kehadiran harian Security & Petugas Kebersihan dengan verifikasi foto selfie (< 1 MB) & validasi lokasi GPS radius GKA.' }}
+          </div>
+        </div>
+        <div class="col-12 col-md-auto row q-col-gutter-xs items-center">
+          <div v-if="canManageConfig" class="col-6 col-sm-auto">
+            <q-btn
+              outline no-caps color="teal-9" icon="my_location" label="Atur GPS GKA"
+              padding="7px 14px" class="full-width bg-white"
+              @click="openGpsConfigDialog"
+            />
+          </div>
+          <div v-if="!isPetugas && canSubmit" class="col-6 col-sm-auto">
+            <q-btn
+              unelevated no-caps color="indigo-8" icon="photo_camera_front"
+              :label="showTestPunch ? 'Tutup Simulasi' : 'Simulasi Absen'"
+              padding="7px 14px" class="full-width"
+              @click="showTestPunch = !showTestPunch"
+            />
+          </div>
+          <div v-if="!isPetugas && filteredList.length" class="col-6 col-sm-auto">
+            <q-btn
+              outline no-caps color="green-9" icon="table_view" label="Export Excel"
+              padding="7px 14px" class="full-width bg-white"
+              :loading="exportingExcel"
+              @click="exportPresensiExcel"
+            />
+          </div>
+          <div v-if="!isPetugas && filteredList.length" class="col-6 col-sm-auto">
+            <q-btn
+              outline no-caps color="red-8" icon="picture_as_pdf" label="Export PDF"
+              padding="7px 14px" class="full-width bg-white"
+              :loading="exportingPdf"
+              @click="exportPresensiPdf"
+            />
+          </div>
+        </div>
+      </div>
+
+      <!-- PANEL ABSEN SELFIE (Otomatis Tampil Utama untuk Security & Kebersihan, atau Simulasi Superadmin) -->
+      <q-card v-if="isPetugas || showTestPunch" flat class="surface-card q-mb-md overflow-hidden">
+        <div class="q-pa-md text-white" style="background: linear-gradient(135deg, #0f766e 0%, #115e59 100%);">
+          <div class="row items-center justify-between q-col-gutter-sm">
+            <div class="col-12 col-sm">
+              <div class="row items-center q-gutter-xs">
+                <q-badge color="amber-4" text-color="teal-10" class="text-weight-bold q-px-sm">
+                  {{ unitLabelSelf }}
+                </q-badge>
+                <span class="text-caption text-teal-1">{{ user && user.username }}</span>
+              </div>
+              <div class="text-h6 text-weight-bold q-mt-xs">{{ (user && user.nama) || 'Petugas' }}</div>
+              <div class="text-caption text-teal-1">{{ liveDateText }}</div>
+            </div>
+            <div class="col-12 col-sm-auto text-left text-sm-right">
+              <div class="text-h4 text-weight-bolder mono-num" style="letter-spacing: 1px;">{{ liveClockText }}</div>
+              <div class="text-caption text-teal-2">Waktu resmi dicatat server (WIB)</div>
+            </div>
+          </div>
+        </div>
+
+        <q-card-section :class="$q.screen.lt.sm ? 'q-pa-md' : 'q-pa-lg'">
+          <!-- Status Lokasi GPS -->
+          <div
+            class="q-pa-sm q-px-md rounded-borders q-mb-md row items-center justify-between q-col-gutter-sm"
+            :style="gpsStatusBannerStyle"
+          >
+            <div class="col-12 col-sm row no-wrap items-center q-gutter-sm">
+              <q-spinner v-if="gpsLoading" color="teal-8" size="22px" />
+              <q-icon v-else :name="gpsStatusIcon" :color="gpsStatusColor" size="24px" />
+              <div>
+                <div class="text-subtitle2 text-weight-bold" :class="'text-' + gpsStatusColor">
+                  {{ gpsStatusTitle }}
+                </div>
+                <div class="text-caption text-grey-8">
+                  {{ gpsStatusSubtitle }}
+                </div>
+              </div>
+            </div>
+            <div class="col-12 col-sm-auto">
+              <q-btn
+                outline dense no-caps color="teal-9" icon="refresh" label="Cek Ulang GPS"
+                class="full-width bg-white q-px-sm"
+                :loading="gpsLoading"
+                @click="detectGpsLocation"
+              />
+            </div>
+          </div>
+
+          <!-- Status Kehadiran Hari Ini -->
+          <div class="row q-col-gutter-sm q-mb-md">
+            <div class="col-6">
+              <div class="q-pa-sm rounded-borders full-height" :style="todayMasuk ? 'background:#f0fdf4; border:1px solid #86efac;' : 'background:#f8fafc; border:1px solid #e2e8f0;'">
+                <div class="text-caption text-grey-7">Absen Masuk Hari Ini</div>
+                <div class="text-subtitle1 text-weight-bolder mono-num q-mt-xs" :class="todayMasuk ? 'text-green-9' : 'text-grey-5'">
+                  {{ todayMasuk ? (todayMasuk.waktu_wib.substring(0, 5) + ' WIB') : 'Belum Absen' }}
+                </div>
+                <div v-if="todayMasuk" class="text-caption text-green-8">
+                  Shift {{ todayMasuk.shift }} · {{ todayMasuk.status_lokasi }}
+                </div>
+              </div>
+            </div>
+            <div class="col-6">
+              <div class="q-pa-sm rounded-borders full-height" :style="todayPulang ? 'background:#fff7ed; border:1px solid #fdba74;' : 'background:#f8fafc; border:1px solid #e2e8f0;'">
+                <div class="text-caption text-grey-7">Absen Pulang Hari Ini</div>
+                <div class="text-subtitle1 text-weight-bolder mono-num q-mt-xs" :class="todayPulang ? 'text-deep-orange-9' : 'text-grey-5'">
+                  {{ todayPulang ? (todayPulang.waktu_wib.substring(0, 5) + ' WIB') : 'Belum Absen' }}
+                </div>
+                <div v-if="todayPulang" class="text-caption text-deep-orange-8">
+                  Shift {{ todayPulang.shift }} · {{ todayPulang.status_lokasi }}
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Pilihan Shift (Besar & Mudah Diketuk) -->
+          <div class="q-mb-md">
+            <div class="text-caption text-weight-bold text-grey-8 q-mb-xs">Pilih Shift Bertugas:</div>
+            <div class="row q-col-gutter-xs">
+              <div v-for="sh in shiftOptions" :key="sh" class="col-4 col-sm-auto">
+                <q-btn
+                  :unelevated="selectedShift === sh"
+                  :outline="selectedShift !== sh"
+                  no-caps
+                  :color="selectedShift === sh ? 'teal-8' : 'grey-7'"
+                  :label="'Shift ' + sh"
+                  class="full-width q-px-md"
+                  padding="8px 14px"
+                  @click="selectedShift = sh"
+                />
+              </div>
+            </div>
+          </div>
+
+          <!-- 2 Tombol Besar Absen Masuk & Absen Pulang -->
+          <div class="row q-col-gutter-md">
+            <div class="col-12 col-sm-6">
+              <q-btn
+                unelevated no-caps color="positive" icon="login"
+                class="full-width text-weight-bold"
+                style="min-height: 62px; font-size: 16px; border-radius: 12px;"
+                @click="openSelfieDialog('Masuk')"
+              >
+                <div class="q-ml-sm text-left">
+                  <div>ABSEN MASUK</div>
+                  <div class="text-caption" style="opacity: 0.9; font-weight: 400;">Ketuk untuk ambil foto selfie</div>
+                </div>
+              </q-btn>
+            </div>
+            <div class="col-12 col-sm-6">
+              <q-btn
+                unelevated no-caps color="deep-orange-7" icon="logout"
+                class="full-width text-weight-bold"
+                style="min-height: 62px; font-size: 16px; border-radius: 12px;"
+                @click="openSelfieDialog('Pulang')"
+              >
+                <div class="q-ml-sm text-left">
+                  <div>ABSEN PULANG</div>
+                  <div class="text-caption" style="opacity: 0.9; font-weight: 400;">Ketuk untuk ambil foto selfie</div>
+                </div>
+              </q-btn>
+            </div>
+          </div>
+        </q-card-section>
+      </q-card>
+
+      <!-- PANEL MONITORING PENGURUS & WARGA: STATUS PETUGAS HARI INI -->
+      <q-card v-if="!isPetugas" flat class="surface-card q-mb-md">
+        <q-card-section :class="$q.screen.lt.sm ? 'q-pa-sm' : 'q-pa-md'">
+          <div class="row items-center justify-between q-mb-sm q-col-gutter-xs">
+            <div class="col">
+              <div class="text-subtitle2 text-weight-bold text-teal-10 row items-center q-gutter-xs">
+                <q-icon name="shield" size="20px" />
+                <span>Status Tugas Petugas Hari Ini ({{ formatDateID(todayDateStr) }})</span>
+              </div>
+              <div class="text-caption text-grey-7">
+                Titik Area GPS: <strong>{{ gpsConfig.label }}</strong> · Radius <strong>{{ gpsConfig.radius_m }} m</strong>
+                <span v-if="!gpsConfig.enabled" class="text-amber-9"> (Validasi GPS Nonaktif)</span>
+                <span v-else-if="gpsConfig.strict" class="text-red-8"> (Mode Ketat: Wajib Dalam Radius)</span>
+              </div>
+            </div>
+            <div class="col-auto">
+              <q-btn flat dense round icon="refresh" color="teal-8" :loading="loading" @click="loadPresensi">
+                <q-tooltip>Muat Ulang Data Presensi</q-tooltip>
+              </q-btn>
+            </div>
+          </div>
+
+          <div v-if="petugasList.length" class="row q-col-gutter-sm">
+            <div v-for="pt in petugasList" :key="pt.id" class="col-12 col-sm-6 col-md-4">
+              <div class="q-pa-sm rounded-borders full-height" style="background: #f8fafc; border: 1px solid #e2e8f0;">
+                <div class="row no-wrap items-center justify-between q-mb-xs">
+                  <div class="text-weight-bold text-grey-9 ellipsis">{{ pt.nama }}</div>
+                  <q-badge :color="pt.role === 'security' ? 'indigo-8' : 'teal-8'" class="q-px-sm">{{ pt.unit_label }}</q-badge>
+                </div>
+                <div class="row q-col-gutter-xs text-caption">
+                  <div class="col-6">
+                    <div class="q-pa-xs rounded-borders" :class="pt.today_masuk ? 'bg-green-1 text-green-10' : 'bg-grey-2 text-grey-6'">
+                      <div><strong>Masuk:</strong> {{ pt.today_masuk ? (pt.today_masuk.waktu_wib.substring(0, 5) + ' WIB') : 'Belum' }}</div>
+                      <div v-if="pt.today_masuk" style="font-size: 11px;">
+                        {{ pt.today_masuk.shift }} · {{ pt.today_masuk.status_lokasi }}
+                      </div>
+                    </div>
+                  </div>
+                  <div class="col-6">
+                    <div class="q-pa-xs rounded-borders" :class="pt.today_pulang ? 'bg-orange-1 text-deep-orange-10' : 'bg-grey-2 text-grey-6'">
+                      <div><strong>Pulang:</strong> {{ pt.today_pulang ? (pt.today_pulang.waktu_wib.substring(0, 5) + ' WIB') : 'Belum' }}</div>
+                      <div v-if="pt.today_pulang" style="font-size: 11px;">
+                        {{ pt.today_pulang.shift }} · {{ pt.today_pulang.status_lokasi }}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div v-else class="q-pa-md rounded-borders bg-amber-1 text-amber-10 row items-center justify-between q-col-gutter-sm" style="border: 1px solid #fcd34d;">
+            <div class="col-12 col-sm text-caption">
+              <q-icon name="info" size="18px" class="q-mr-xs" />
+              Belum ada akun petugas terdaftar. Tambahkan akun dengan peran <strong>Security</strong> atau <strong>Petugas Kebersihan</strong> (username singkat misal <code>SEC01</code> / <code>KBR01</code> + PIN 6 digit acak) di menu <strong>Pengaturan &amp; Akun</strong>.
+            </div>
+            <div v-if="canManageConfig" class="col-12 col-sm-auto">
+              <q-btn unelevated dense no-caps color="teal-8" icon="person_add" label="Kelola Akun Petugas" class="q-px-sm" @click="$emit('navigate', 'settings')" />
+            </div>
+          </div>
+        </q-card-section>
+      </q-card>
+
+      <!-- RIWAYAT & REKAP PRESENSI -->
+      <q-card flat class="surface-card">
+        <q-card-section :class="$q.screen.lt.sm ? 'q-pa-sm' : 'q-pa-md'">
+          <div class="text-subtitle2 text-weight-bold text-grey-9 q-mb-sm">
+            {{ isPetugas ? 'Riwayat Presensi Saya' : 'Rekap & Log Presensi Petugas' }}
+          </div>
+
+          <!-- 4 Kartu Ringkasan -->
+          <div class="row q-col-gutter-sm q-mb-md items-stretch">
+            <div class="col-6 col-sm-3">
+              <div class="full-height q-pa-sm rounded-borders bg-grey-1" style="border: 1px solid #e2e8f0;">
+                <div class="text-caption text-grey-7">Total Presensi</div>
+                <div class="text-h6 text-weight-bolder text-grey-9 mono-num">{{ summary.total }}</div>
+                <div class="text-caption text-grey-6" style="font-size: 11px;">{{ summary.masuk }} Masuk · {{ summary.pulang }} Pulang</div>
+              </div>
+            </div>
+            <div class="col-6 col-sm-3">
+              <div class="full-height q-pa-sm rounded-borders" style="background: #f0fdf4; border: 1px solid #bbf7d0;">
+                <div class="text-caption text-green-9">Dalam Area GKA</div>
+                <div class="text-h6 text-weight-bolder text-green-9 mono-num">{{ summary.dalamArea }}</div>
+                <div class="text-caption text-green-8" style="font-size: 11px;">Terverifikasi GPS ≤ {{ gpsConfig.radius_m }} m</div>
+              </div>
+            </div>
+            <div class="col-6 col-sm-3">
+              <div class="full-height q-pa-sm rounded-borders" style="background: #fff7ed; border: 1px solid #fed7aa;">
+                <div class="text-caption text-deep-orange-9">Di Luar Area</div>
+                <div class="text-h6 text-weight-bolder text-deep-orange-9 mono-num">{{ summary.luarArea }}</div>
+                <div class="text-caption text-deep-orange-8" style="font-size: 11px;">Melebihi radius {{ gpsConfig.radius_m }} m</div>
+              </div>
+            </div>
+            <div class="col-6 col-sm-3">
+              <div class="full-height q-pa-sm rounded-borders" style="background: #eef2ff; border: 1px solid #c7d2fe;">
+                <div class="text-caption text-indigo-9">Unit Bertugas</div>
+                <div class="text-subtitle1 text-weight-bolder text-indigo-9 mono-num q-mt-xs">{{ summary.security }} Sec · {{ summary.kebersihan }} Kbr</div>
+                <div class="text-caption text-indigo-8" style="font-size: 11px;">Sesuai filter tampilan</div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Filter Bar -->
+          <div class="row q-col-gutter-sm q-mb-md no-print">
+            <div class="col-6 col-sm-3">
+              <q-input
+                v-model="filterBulan"
+                type="month" outlined dense
+                label="Bulan"
+                @update:model-value="loadPresensi"
+              />
+            </div>
+            <div v-if="!isPetugas" class="col-6 col-sm-3">
+              <q-select
+                v-model="filterUnit"
+                :options="[{ label: 'Semua Unit', value: 'semua' }, { label: 'Security', value: 'security' }, { label: 'Petugas Kebersihan', value: 'kebersihan' }]"
+                option-value="value" option-label="label"
+                emit-value map-options outlined dense
+                label="Unit Petugas"
+              />
+            </div>
+            <div class="col-6 col-sm-2">
+              <q-select
+                v-model="filterJenis"
+                :options="['Semua', 'Masuk', 'Pulang']"
+                outlined dense label="Jenis"
+              />
+            </div>
+            <div :class="isPetugas ? 'col-6 col-sm-7' : 'col-6 col-sm-4'">
+              <q-input v-model="searchText" outlined dense clearable placeholder="Cari nama petugas, shift, catatan...">
+                <template #prepend><q-icon name="search" /></template>
+              </q-input>
+            </div>
+          </div>
+
+          <!-- Loading / Empty -->
+          <div v-if="loading" class="text-center q-pa-lg">
+            <q-spinner color="teal-8" size="32px" />
+            <div class="text-caption text-grey-6 q-mt-sm">Memuat riwayat presensi petugas...</div>
+          </div>
+          <div v-else-if="!filteredList.length" class="text-center q-pa-xl bg-grey-1 rounded-borders text-grey-6" style="border: 1px dashed #cbd5e1;">
+            <q-icon name="fact_check" size="46px" color="grey-4" />
+            <div class="text-subtitle2 text-grey-7 q-mt-sm">Belum ada catatan presensi pada bulan/filter ini.</div>
+          </div>
+
+          <!-- Tampilan Kartu HP -->
+          <div v-else-if="$q.screen.lt.md" class="column q-gutter-y-sm">
+            <div
+              v-for="r in filteredList"
+              :key="r.id"
+              class="ipl-mobile-card"
+              :style="'border-left: 4px solid ' + (r.jenis === 'Masuk' ? '#16a34a' : '#ea580c') + ';'"
+            >
+              <div class="row no-wrap items-center justify-between q-gutter-xs q-mb-xs">
+                <div class="row items-center q-gutter-xs">
+                  <q-badge :color="r.jenis === 'Masuk' ? 'positive' : 'deep-orange-7'" class="q-px-sm">{{ r.jenis }}</q-badge>
+                  <q-badge :color="r.unit_role === 'security' ? 'indigo-8' : 'teal-8'">{{ r.unit_label }}</q-badge>
+                  <q-badge outline color="grey-8">Shift {{ r.shift }}</q-badge>
+                </div>
+                <div class="text-caption text-weight-bold text-teal-10 mono-num">{{ r.waktu_wib.substring(0, 5) }} WIB</div>
+              </div>
+              <div class="text-subtitle2 text-weight-bold text-grey-9">{{ r.nama_petugas }}</div>
+              <div class="text-caption text-grey-7">{{ formatDateID(r.tanggal) }}</div>
+
+              <div class="row items-center justify-between q-mt-xs q-pa-xs q-px-sm rounded-borders bg-grey-1" style="border: 1px solid #eef2f6;">
+                <div class="text-caption row items-center q-gutter-xs">
+                  <q-icon :name="lokasiIcon(r.status_lokasi)" :color="lokasiColor(r.status_lokasi)" size="16px" />
+                  <span :class="'text-weight-bold text-' + lokasiColor(r.status_lokasi)">{{ r.status_lokasi }}</span>
+                  <span v-if="r.jarak_meter !== ''" class="text-grey-7">({{ r.jarak_meter }} m)</span>
+                </div>
+                <a
+                  v-if="r.gps_lat && r.gps_lng"
+                  :href="'https://www.google.com/maps?q=' + r.gps_lat + ',' + r.gps_lng"
+                  target="_blank" rel="noopener"
+                  class="text-caption text-teal-9"
+                  style="text-decoration: none;"
+                >
+                  <q-icon name="map" size="14px" /> Peta
+                </a>
+              </div>
+
+              <div v-if="r.catatan" class="text-caption text-grey-8 q-mt-xs">{{ r.catatan }}</div>
+
+              <div class="row items-center justify-end q-gutter-xs q-mt-sm q-pt-xs no-print" style="border-top: 1px dashed #e2e8f0;">
+                <q-btn outline dense no-caps size="sm" color="teal-9" icon="photo_camera" :label="'Lihat Selfie (' + (r.foto_size_kb || 0) + ' KB)'" class="q-px-sm" @click="openSelfiePreview(r)" />
+                <q-btn v-if="canDelete" flat dense round size="sm" color="negative" icon="delete" @click="deletePresensi(r)" />
+              </div>
+            </div>
+          </div>
+
+          <!-- Tampilan Tabel Desktop -->
+          <q-table
+            v-else
+            flat bordered wrap-cells
+            :rows="filteredList"
+            :columns="tableColumns"
+            row-key="id"
+            :pagination="{ rowsPerPage: 20 }"
+          >
+            <template #body-cell-waktu="props">
+              <q-td :props="props" class="no-wrap-cell">
+                <div class="text-weight-bold text-grey-9">{{ formatDateID(props.row.tanggal) }}</div>
+                <div class="text-caption text-teal-9 mono-num">{{ props.row.waktu_wib }} WIB</div>
+              </q-td>
+            </template>
+            <template #body-cell-petugas="props">
+              <q-td :props="props">
+                <div class="text-weight-bold text-grey-9">{{ props.row.nama_petugas }}</div>
+                <div class="row items-center q-gutter-xs q-mt-xs">
+                  <q-badge :color="props.row.unit_role === 'security' ? 'indigo-8' : 'teal-8'" class="q-px-sm">{{ props.row.unit_label }}</q-badge>
+                  <span class="text-caption text-grey-6">{{ props.row.username }}</span>
+                </div>
+              </q-td>
+            </template>
+            <template #body-cell-jenis="props">
+              <q-td :props="props" class="text-center no-wrap-cell">
+                <q-badge :color="props.row.jenis === 'Masuk' ? 'positive' : 'deep-orange-7'" class="q-px-sm q-py-xs">{{ props.row.jenis }}</q-badge>
+                <div class="text-caption text-grey-7 q-mt-xs">Shift {{ props.row.shift }}</div>
+              </q-td>
+            </template>
+            <template #body-cell-lokasi="props">
+              <q-td :props="props">
+                <div class="row items-center q-gutter-xs">
+                  <q-badge :color="lokasiColor(props.row.status_lokasi)" class="q-px-sm">{{ props.row.status_lokasi }}</q-badge>
+                  <span v-if="props.row.jarak_meter !== ''" class="text-caption text-grey-8 mono-num">{{ props.row.jarak_meter }} m</span>
+                </div>
+                <div v-if="props.row.gps_lat && props.row.gps_lng" class="text-caption q-mt-xs">
+                  <a
+                    :href="'https://www.google.com/maps?q=' + props.row.gps_lat + ',' + props.row.gps_lng"
+                    target="_blank" rel="noopener"
+                    class="text-teal-9"
+                  >
+                    <q-icon name="place" size="13px" /> {{ props.row.gps_lat }}, {{ props.row.gps_lng }}
+                  </a>
+                </div>
+              </q-td>
+            </template>
+            <template #body-cell-catatan="props">
+              <q-td :props="props">
+                <div class="text-caption text-grey-8">{{ props.row.catatan || '-' }}</div>
+              </q-td>
+            </template>
+            <template #body-cell-actions="props">
+              <q-td :props="props" class="no-wrap-cell text-right q-gutter-xs no-print">
+                <q-btn outline dense no-caps size="sm" color="teal-9" icon="photo_camera" label="Selfie" class="q-px-sm" @click="openSelfiePreview(props.row)">
+                  <q-tooltip>Lihat Foto Selfie ({{ props.row.foto_size_kb || 0 }} KB · Privat)</q-tooltip>
+                </q-btn>
+                <q-btn v-if="canDelete" flat dense round size="sm" color="negative" icon="delete" @click="deletePresensi(props.row)">
+                  <q-tooltip>Hapus Presensi & Foto Drive</q-tooltip>
+                </q-btn>
+              </q-td>
+            </template>
+          </q-table>
+        </q-card-section>
+      </q-card>
+
+      <!-- DIALOG KAMERA SELFIE LANGSUNG + KOMPRES < 1 MB -->
+      <q-dialog v-model="selfieDialog" persistent :maximized="$q.screen.lt.sm" @hide="stopCameraStream">
+        <q-card
+          class="column no-wrap bg-white"
+          :style="$q.screen.lt.sm ? 'width:100vw; max-width:100vw; height:100vh;' : 'width: 560px; max-width: 95vw; max-height: 92vh; border-radius: 14px;'"
+        >
+          <q-card-section class="col-auto text-white" :class="captureJenis === 'Masuk' ? 'bg-positive' : 'bg-deep-orange-7'">
+            <div class="row no-wrap items-start justify-between">
+              <div class="col q-pr-sm">
+                <div class="text-subtitle1 text-weight-bold">
+                  Selfie Presensi {{ captureJenis }} · Shift {{ selectedShift }}
+                </div>
+                <div class="text-caption" style="opacity: 0.92;">
+                  Foto langsung dari kamera depan · otomatis dikompres &lt; 1 MB + stempel GPS
+                </div>
+              </div>
+              <div class="col-auto">
+                <q-btn flat round dense icon="close" color="white" v-close-popup />
+              </div>
+            </div>
+          </q-card-section>
+
+          <q-card-section class="col scroll q-pa-md">
+            <!-- Status GPS di dalam modal -->
+            <div class="q-pa-xs q-px-sm rounded-borders q-mb-sm row items-center justify-between" :style="gpsStatusBannerStyle">
+              <div class="text-caption row items-center q-gutter-xs">
+                <q-icon :name="gpsStatusIcon" :color="gpsStatusColor" size="18px" />
+                <strong :class="'text-' + gpsStatusColor">{{ gpsStatusTitle }}</strong>
+              </div>
+              <q-btn flat dense no-caps size="xs" color="teal-9" icon="my_location" label="Perbarui" :loading="gpsLoading" @click="detectGpsLocation" />
+            </div>
+
+            <!-- Area Kamera / Preview Hasil Selfie -->
+            <div v-if="!capturedPreview" class="text-center">
+              <div
+                v-if="cameraActive"
+                class="relative-position rounded-borders overflow-hidden bg-black q-mx-auto"
+                style="max-width: 420px; aspect-ratio: 3 / 4;"
+              >
+                <video
+                  ref="cameraVideoRef"
+                  autoplay playsinline muted
+                  style="width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1);"
+                ></video>
+                <div
+                  class="absolute-bottom q-pa-xs text-white text-caption"
+                  style="background: rgba(0, 0, 0, 0.55);"
+                >
+                  Hadapkan wajah ke kamera dengan pencahayaan cukup
+                </div>
+              </div>
+
+              <div v-else class="q-pa-lg rounded-borders bg-grey-2 text-grey-8 q-mb-sm" style="border: 1px dashed #94a3b8;">
+                <q-icon name="photo_camera_front" size="52px" color="teal-8" />
+                <div class="text-subtitle2 text-weight-bold q-mt-sm">
+                  {{ cameraError || 'Siap mengambil foto selfie kamera depan' }}
+                </div>
+                <div class="text-caption text-grey-7 q-mt-xs">
+                  Jika kamera langsung tidak muncul, ketuk tombol <strong>Buka Kamera HP</strong> di bawah.
+                </div>
+              </div>
+
+              <!-- Fallback kamera HP langsung (capture="user", tanpa galeri) -->
+              <input
+                ref="nativeCameraInputRef"
+                type="file"
+                accept="image/*"
+                capture="user"
+                style="display: none;"
+                @change="onNativeCameraPicked"
+              />
+
+              <div class="row q-col-gutter-sm q-mt-md justify-center">
+                <div v-if="cameraActive" class="col-12">
+                  <q-btn
+                    unelevated no-caps color="teal-8" icon="camera_alt"
+                    label="AMBIL FOTO SELFIE"
+                    class="full-width text-weight-bold"
+                    style="min-height: 52px; font-size: 16px; border-radius: 10px;"
+                    @click="captureFromVideo"
+                  />
+                </div>
+                <div class="col-12">
+                  <q-btn
+                    :unelevated="!cameraActive"
+                    :outline="cameraActive"
+                    no-caps color="indigo-8" icon="photo_camera"
+                    :label="cameraActive ? 'Atau Gunakan Aplikasi Kamera HP' : 'Buka Kamera HP (Selfie)'"
+                    class="full-width"
+                    padding="10px 14px"
+                    @click="triggerNativeCamera"
+                  />
+                </div>
+              </div>
+            </div>
+
+            <!-- Pratinjau Selfie Terkompres + Watermark -->
+            <div v-else>
+              <div class="rounded-borders overflow-hidden bg-grey-10 text-center relative-position" style="border: 2px solid #0f766e;">
+                <img :src="capturedPreview" alt="Pratinjau Selfie" style="max-width: 100%; max-height: 360px; object-fit: contain; display: block; margin: 0 auto;" />
+              </div>
+              <div class="row items-center justify-between q-mt-xs q-mb-md">
+                <q-badge color="positive" class="q-px-sm q-py-xs">
+                  <q-icon name="check_circle" size="14px" class="q-mr-xs" />
+                  Terkompres: {{ capturedSizeKb }} KB (di bawah 1 MB)
+                </q-badge>
+                <q-btn flat dense no-caps color="deep-orange-8" icon="replay" label="Ulangi Foto" @click="retakeSelfie" />
+              </div>
+
+              <q-input
+                v-model.trim="captureCatatan"
+                outlined dense
+                label="Catatan Singkat (Opsional)"
+                placeholder="Contoh: Pos gerbang aman, serah terima shift lancar"
+              />
+            </div>
+          </q-card-section>
+
+          <q-separator />
+          <q-card-actions class="col-auto bg-grey-1 q-px-md q-py-sm">
+            <div class="row full-width q-col-gutter-sm items-center justify-end">
+              <div class="col-4 col-sm-auto">
+                <q-btn outline no-caps color="grey-7" label="Batal" class="full-width bg-white" padding="10px 14px" v-close-popup />
+              </div>
+              <div class="col-8 col-sm-auto">
+                <q-btn
+                  unelevated no-caps
+                  :color="captureJenis === 'Masuk' ? 'positive' : 'deep-orange-7'"
+                  icon="send"
+                  :label="'Kirim Presensi ' + captureJenis"
+                  class="full-width text-weight-bold"
+                  padding="10px 16px"
+                  :disable="!capturedPayload"
+                  :loading="submitting"
+                  @click="submitPresensi"
+                />
+              </div>
+            </div>
+          </q-card-actions>
+        </q-card>
+      </q-dialog>
+
+      <!-- DIALOG PREVIEW SELFIE PRIVAT (PROXY DRIVE) -->
+      <q-dialog v-model="previewDialog">
+        <q-card style="width: 540px; max-width: 96vw;">
+          <q-card-section class="bg-teal-9 text-white row no-wrap items-center justify-between q-py-sm q-px-md">
+            <div class="col q-pr-sm">
+              <div class="text-subtitle2 text-weight-bold">
+                {{ previewItem.nama_petugas }} ({{ previewItem.unit_label }})
+              </div>
+              <div class="text-caption text-teal-2">
+                {{ previewItem.jenis }} · Shift {{ previewItem.shift }} · {{ formatDateID(previewItem.tanggal) }} {{ previewItem.waktu_wib }} WIB
+              </div>
+            </div>
+            <q-btn flat round dense icon="close" color="white" v-close-popup />
+          </q-card-section>
+          <q-card-section class="bg-grey-10 text-center q-pa-sm" style="min-height: 240px;">
+            <div v-if="previewLoading" class="q-pa-xl text-white">
+              <q-spinner color="teal-3" size="36px" />
+              <div class="text-caption q-mt-sm">Memuat foto selfie terenkripsi dari Google Drive...</div>
+            </div>
+            <img
+              v-else-if="previewDataUrl"
+              :src="previewDataUrl"
+              alt="Foto Selfie Presensi"
+              style="max-width: 100%; max-height: 68vh; object-fit: contain; border-radius: 6px;"
+            />
+            <div v-else class="q-pa-xl text-grey-4">
+              <q-icon name="broken_image" size="42px" />
+              <div class="text-caption q-mt-xs">{{ previewError || 'Foto selfie tidak dapat dimuat.' }}</div>
+            </div>
+          </q-card-section>
+          <q-card-section class="q-py-sm q-px-md bg-grey-1">
+            <div class="row items-center justify-between text-caption">
+              <div>
+                <q-badge :color="lokasiColor(previewItem.status_lokasi)" class="q-mr-xs">{{ previewItem.status_lokasi }}</q-badge>
+                <span v-if="previewItem.jarak_meter !== ''" class="text-grey-8">Jarak {{ previewItem.jarak_meter }} meter dari titik GKA</span>
+              </div>
+              <a
+                v-if="previewItem.gps_lat && previewItem.gps_lng"
+                :href="'https://www.google.com/maps?q=' + previewItem.gps_lat + ',' + previewItem.gps_lng"
+                target="_blank" rel="noopener"
+                class="text-teal-9 text-weight-bold"
+              >
+                Buka Google Maps
+              </a>
+            </div>
+          </q-card-section>
+        </q-card>
+      </q-dialog>
+
+      <!-- DIALOG PENGATURAN TITIK LOKASI GPS & RADIUS GKA (KHUSUS KETUA RT & SUPERADMIN) -->
+      <q-dialog v-model="gpsConfigDialog" persistent :maximized="$q.screen.lt.sm">
+        <q-card :style="$q.screen.lt.sm ? 'width:100vw;height:100vh;' : 'width: 540px; max-width: 95vw; border-radius: 12px;'" class="column no-wrap">
+          <q-card-section class="bg-teal-8 text-white col-auto">
+            <div class="row no-wrap items-start justify-between">
+              <div class="col q-pr-sm">
+                <div class="text-subtitle1 text-weight-bold">Pengaturan Titik Lokasi GPS (Radius GKA)</div>
+                <div class="text-caption text-teal-1">Tentukan koordinat Pos Gerbang / Pusat Perumahan GKA & batas radius presensi</div>
+              </div>
+              <q-btn flat round dense icon="close" color="white" v-close-popup />
+            </div>
+          </q-card-section>
+          <q-card-section class="col scroll q-pa-md">
+            <div class="q-pa-sm rounded-borders bg-teal-1 text-teal-10 text-caption q-mb-md" style="border: 1px solid #99f6e4;">
+              <div class="text-weight-bold q-mb-xs">Cara Paling Mudah:</div>
+              Berdiri di area Pos Gerbang / Balai Warga Perumahan GKA, lalu klik tombol <strong>Ambil Titik Lokasi Saya Sekarang</strong> di bawah ini.
+              <div class="q-mt-sm">
+                <q-btn
+                  unelevated dense no-caps color="teal-8" icon="my_location"
+                  label="Ambil Titik Lokasi Saya Sekarang (GPS)"
+                  class="q-px-sm"
+                  :loading="detectingPin"
+                  @click="fillGpsConfigFromCurrentLocation"
+                />
+              </div>
+            </div>
+
+            <div class="row q-col-gutter-md">
+              <div class="col-12">
+                <q-toggle v-model="gpsForm.enabled" color="teal-8" label="Aktifkan Validasi Lokasi GPS (Radius GKA)" />
+              </div>
+              <div class="col-12">
+                <q-input v-model.trim="gpsForm.label" outlined dense label="Nama Titik Pusat Lokasi" placeholder="Contoh: Pos Gerbang Perumahan Griya Kedaung Asri" />
+              </div>
+              <div class="col-6">
+                <q-input v-model.number="gpsForm.lat" type="number" step="0.000001" outlined dense label="Latitude *" />
+              </div>
+              <div class="col-6">
+                <q-input v-model.number="gpsForm.lng" type="number" step="0.000001" outlined dense label="Longitude *" />
+              </div>
+              <div class="col-12">
+                <q-input
+                  v-model.number="gpsForm.radius_m"
+                  type="number" outlined dense suffix="meter"
+                  label="Radius Area Diizinkan (30 - 5000 meter) *"
+                  hint="Rekomendasi untuk satu komplek perumahan: 200 – 350 meter"
+                />
+              </div>
+              <div class="col-12">
+                <q-toggle
+                  v-model="gpsForm.strict"
+                  color="deep-orange-7"
+                  label="Mode Ketat: Tolak presensi jika petugas berada di luar radius / GPS mati"
+                />
+                <div class="text-caption text-grey-6 q-pl-md">
+                  Jika dimatikan, petugas di luar radius tetap bisa kirim selfie namun otomatis ditandai <strong>Di Luar Area</strong> untuk dipantau pengurus &amp; warga.
+                </div>
+              </div>
+            </div>
+          </q-card-section>
+          <q-separator />
+          <q-card-actions class="col-auto bg-grey-1 q-px-md q-py-sm justify-end q-gutter-sm">
+            <q-btn outline no-caps color="grey-7" label="Batal" class="bg-white" v-close-popup />
+            <q-btn unelevated no-caps color="teal-8" icon="save" label="Simpan Titik GPS" :loading="savingGpsConfig" @click="saveGpsConfig" />
+          </q-card-actions>
+        </q-card>
+      </q-dialog>
+    </div>
+  `,
+  setup(props) {
+    const { ref, reactive, computed, onMounted, onUnmounted, watch, nextTick } = Vue;
+    const $q = Quasar.useQuasar();
+
+    const loading = ref(false);
+    const submitting = ref(false);
+    const exportingExcel = ref(false);
+    const exportingPdf = ref(false);
+    const showTestPunch = ref(false);
+
+    const list = ref([]);
+    const petugasList = ref([]);
+    const todayDateStr = ref(getLocalTodayStr());
+    const todayMasuk = ref(null);
+    const todayPulang = ref(null);
+    const isPetugas = ref(false);
+    const canSubmit = ref(false);
+    const canManageConfig = ref(false);
+    const canDelete = ref(false);
+
+    const gpsConfig = reactive({
+      enabled: true,
+      strict: false,
+      lat: -6.3080,
+      lng: 106.7365,
+      radius_m: 250,
+      label: 'Pos Gerbang Perumahan Griya Kedaung Asri'
+    });
+
+    const filterBulan = ref(getLocalTodayStr().substring(0, 7));
+    const filterUnit = ref('semua');
+    const filterJenis = ref('Semua');
+    const searchText = ref('');
+
+    // Jam digital live WIB
+    const liveClockText = ref('--:--:--');
+    const liveDateText = ref('');
+    let clockTimer = null;
+
+    function updateLiveClock() {
+      const now = new Date();
+      try {
+        liveClockText.value = new Intl.DateTimeFormat('id-ID', {
+          timeZone: 'Asia/Jakarta', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false
+        }).format(now).replace(/\./g, ':');
+        liveDateText.value = new Intl.DateTimeFormat('id-ID', {
+          timeZone: 'Asia/Jakarta', weekday: 'long', day: 'numeric', month: 'long', year: 'numeric'
+        }).format(now);
+      } catch (e) {
+        liveClockText.value = now.toTimeString().substring(0, 8);
+        liveDateText.value = SiwargaAPI.formatDateID(getLocalTodayStr());
+      }
+    }
+
+    function getLocalTodayStr() {
+      const now = new Date();
+      return now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0') + '-' + String(now.getDate()).padStart(2, '0');
+    }
+
+    const unitLabelSelf = computed(() => {
+      const r = String((props.user && props.user.role) || '').toLowerCase();
+      if (r === 'security') return 'Security RT';
+      if (r === 'kebersihan') return 'Petugas Kebersihan';
+      return (props.user && props.user.role_label) || 'Petugas';
+    });
+
+    const shiftOptions = computed(() => {
+      const r = String((props.user && props.user.role) || '').toLowerCase();
+      if (r === 'kebersihan') return ['Reguler', 'Pagi', 'Siang'];
+      return ['Pagi', 'Siang', 'Malam'];
+    });
+    const selectedShift = ref('Pagi');
+
+    // State GPS HP Petugas
+    const gpsLoading = ref(false);
+    const gpsCurrent = reactive({ lat: null, lng: null, accuracy: null, distance: null, error: '' });
+
+    function calcHaversine(lat1, lng1, lat2, lng2) {
+      const toRad = d => (d * Math.PI) / 180;
+      const R = 6371000;
+      const dLat = toRad(lat2 - lat1);
+      const dLng = toRad(lng2 - lng1);
+      const a = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+        Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) * Math.sin(dLng / 2);
+      return Math.round(R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a)));
+    }
+
+    function recomputeGpsDistance() {
+      if (typeof gpsCurrent.lat === 'number' && typeof gpsCurrent.lng === 'number') {
+        gpsCurrent.distance = calcHaversine(gpsCurrent.lat, gpsCurrent.lng, Number(gpsConfig.lat), Number(gpsConfig.lng));
+      } else {
+        gpsCurrent.distance = null;
+      }
+    }
+
+    function detectGpsLocation() {
+      if (!navigator.geolocation) {
+        gpsCurrent.error = 'Perangkat/browser tidak mendukung GPS.';
+        return;
+      }
+      gpsLoading.value = true;
+      gpsCurrent.error = '';
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          gpsCurrent.lat = Number(pos.coords.latitude.toFixed(6));
+          gpsCurrent.lng = Number(pos.coords.longitude.toFixed(6));
+          gpsCurrent.accuracy = Math.round(pos.coords.accuracy || 0);
+          recomputeGpsDistance();
+          gpsLoading.value = false;
+        },
+        (err) => {
+          gpsCurrent.error = err && err.code === 1
+            ? 'Izin lokasi ditolak. Aktifkan izin Lokasi/GPS di browser HP Anda.'
+            : 'Gagal mendapatkan sinyal GPS. Pastikan GPS HP aktif.';
+          gpsCurrent.distance = null;
+          gpsLoading.value = false;
+        },
+        { enableHighAccuracy: true, timeout: 12000, maximumAge: 15000 }
+      );
+    }
+
+    const gpsInRadius = computed(() => {
+      if (gpsCurrent.distance === null) return null;
+      return gpsCurrent.distance <= Number(gpsConfig.radius_m || 250);
+    });
+
+    const gpsStatusColor = computed(() => {
+      if (!gpsConfig.enabled) return 'grey-7';
+      if (gpsInRadius.value === true) return 'positive';
+      if (gpsInRadius.value === false) return 'deep-orange-8';
+      return 'amber-9';
+    });
+
+    const gpsStatusIcon = computed(() => {
+      if (!gpsConfig.enabled) return 'location_off';
+      if (gpsInRadius.value === true) return 'verified_user';
+      if (gpsInRadius.value === false) return 'wrong_location';
+      return 'gps_not_fixed';
+    });
+
+    const gpsStatusTitle = computed(() => {
+      if (gpsLoading.value) return 'Mendeteksi lokasi GPS Anda...';
+      if (!gpsConfig.enabled) return 'Validasi GPS Sedang Nonaktif';
+      if (gpsInRadius.value === true) return 'Lokasi Valid · Dalam Area GKA (' + gpsCurrent.distance + ' m)';
+      if (gpsInRadius.value === false) return 'Di Luar Radius GKA (' + gpsCurrent.distance + ' m · maks ' + gpsConfig.radius_m + ' m)';
+      return gpsCurrent.error || 'Lokasi GPS Belum Terdeteksi';
+    });
+
+    const gpsStatusSubtitle = computed(() => {
+      if (gpsCurrent.lat !== null && gpsCurrent.lng !== null) {
+        return 'Titik: ' + gpsConfig.label + ' · Akurasi GPS ±' + (gpsCurrent.accuracy || 0) + ' m';
+      }
+      return 'Titik acuan: ' + gpsConfig.label + ' (radius ' + gpsConfig.radius_m + ' m)';
+    });
+
+    const gpsStatusBannerStyle = computed(() => {
+      if (gpsInRadius.value === true) return 'background:#f0fdf4; border:1px solid #86efac;';
+      if (gpsInRadius.value === false) return 'background:#fff7ed; border:1px solid #fdba74;';
+      return 'background:#fffbeb; border:1px solid #fde68a;';
+    });
+
+    // Dialog Selfie Kamera Langsung + Kompresi < 1 MB + Watermark
+    const selfieDialog = ref(false);
+    const captureJenis = ref('Masuk');
+    const captureCatatan = ref('');
+    const cameraVideoRef = ref(null);
+    const nativeCameraInputRef = ref(null);
+    const cameraActive = ref(false);
+    const cameraError = ref('');
+    const capturedPreview = ref('');
+    const capturedPayload = ref(null);
+    const capturedSizeKb = ref(0);
+    let mediaStream = null;
+
+    function stopCameraStream() {
+      if (mediaStream) {
+        try { mediaStream.getTracks().forEach(t => t.stop()); } catch (e) {}
+        mediaStream = null;
+      }
+      cameraActive.value = false;
+    }
+
+    async function startFrontCamera() {
+      stopCameraStream();
+      cameraError.value = '';
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        cameraError.value = 'Gunakan tombol "Buka Kamera HP (Selfie)" di bawah.';
+        return;
+      }
+      try {
+        mediaStream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: 'user', width: { ideal: 960 }, height: { ideal: 960 } },
+          audio: false
+        });
+        cameraActive.value = true;
+        await nextTick();
+        if (cameraVideoRef.value) {
+          cameraVideoRef.value.srcObject = mediaStream;
+          try { await cameraVideoRef.value.play(); } catch (e) {}
+        }
+      } catch (err) {
+        cameraError.value = 'Kamera browser belum diizinkan. Gunakan tombol "Buka Kamera HP (Selfie)" di bawah.';
+        cameraActive.value = false;
+      }
+    }
+
+    async function openSelfieDialog(jenis) {
+      captureJenis.value = jenis;
+      captureCatatan.value = '';
+      capturedPreview.value = '';
+      capturedPayload.value = null;
+      capturedSizeKb.value = 0;
+      selfieDialog.value = true;
+      detectGpsLocation();
+      await nextTick();
+      startFrontCamera();
+    }
+
+    function compressWithWatermark(sourceEl, srcW, srcH, mirror) {
+      const maxDim = 800;
+      let w = srcW || 640;
+      let h = srcH || 640;
+      if (w > maxDim || h > maxDim) {
+        const scale = Math.min(maxDim / w, maxDim / h);
+        w = Math.round(w * scale);
+        h = Math.round(h * scale);
+      }
+      const canvas = document.createElement('canvas');
+      canvas.width = w;
+      canvas.height = h;
+      const ctx = canvas.getContext('2d');
+      ctx.save();
+      if (mirror) {
+        ctx.translate(w, 0);
+        ctx.scale(-1, 1);
+      }
+      ctx.drawImage(sourceEl, 0, 0, w, h);
+      ctx.restore();
+
+      // Stempel Watermark Anti-Manipulasi
+      const barH = Math.max(66, Math.round(h * 0.14));
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.72)';
+      ctx.fillRect(0, h - barH, w, barH);
+      ctx.fillStyle = '#ffffff';
+      const fontLg = Math.max(13, Math.round(w * 0.024));
+      const fontSm = Math.max(11, Math.round(w * 0.019));
+      ctx.font = 'bold ' + fontLg + 'px sans-serif';
+      const namaTxt = ((props.user && props.user.nama) || 'Petugas') + ' (' + unitLabelSelf.value + ') · ' + captureJenis.value.toUpperCase() + ' · Shift ' + selectedShift.value;
+      ctx.fillText(namaTxt.slice(0, 62), 12, h - barH + fontLg + 8);
+      ctx.font = fontSm + 'px sans-serif';
+      ctx.fillStyle = '#e2e8f0';
+      const timeTxt = liveDateText.value + ' · ' + liveClockText.value + ' WIB · SIWARGA GKA';
+      ctx.fillText(timeTxt.slice(0, 74), 12, h - barH + fontLg + fontSm + 15);
+      const gpsLine = gpsCurrent.lat !== null
+        ? ('GPS: ' + gpsCurrent.lat + ', ' + gpsCurrent.lng + ' · Jarak ' + gpsCurrent.distance + ' m (' + (gpsInRadius.value ? 'Dalam Area' : 'Di Luar Area') + ')')
+        : 'GPS: Tidak terdeteksi di perangkat';
+      ctx.fillStyle = gpsInRadius.value ? '#86efac' : '#fde68a';
+      ctx.fillText(gpsLine.slice(0, 78), 12, h - 10);
+
+      // Kompres JPEG progresif agar dijamin jauh di bawah 1 MB (target <= 650 KB)
+      let quality = 0.72;
+      let dataUrl = canvas.toDataURL('image/jpeg', quality);
+      while (Math.round((dataUrl.length * 3) / 4) > 650 * 1024 && quality > 0.35) {
+        quality -= 0.1;
+        dataUrl = canvas.toDataURL('image/jpeg', quality);
+      }
+      const approxBytes = Math.round((dataUrl.replace(/^data:[^;]+;base64,/, '').length * 3) / 4);
+      capturedPreview.value = dataUrl;
+      capturedSizeKb.value = Math.max(1, Math.round(approxBytes / 1024));
+      capturedPayload.value = {
+        base64Data: dataUrl.replace(/^data:[^;]+;base64,/, ''),
+        mimeType: 'image/jpeg',
+        fileName: 'selfie_' + captureJenis.value.toLowerCase() + '.jpg'
+      };
+    }
+
+    function captureFromVideo() {
+      const video = cameraVideoRef.value;
+      if (!video || !video.videoWidth) {
+        $q.notify({ type: 'warning', message: 'Kamera belum siap, tunggu sebentar lalu coba lagi.' });
+        return;
+      }
+      compressWithWatermark(video, video.videoWidth, video.videoHeight, true);
+      stopCameraStream();
+    }
+
+    function triggerNativeCamera() {
+      if (nativeCameraInputRef.value) {
+        nativeCameraInputRef.value.value = '';
+        nativeCameraInputRef.value.click();
+      }
+    }
+
+    function onNativeCameraPicked(evt) {
+      const file = evt && evt.target && evt.target.files && evt.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        const img = new Image();
+        img.onload = () => {
+          compressWithWatermark(img, img.naturalWidth || img.width, img.naturalHeight || img.height, false);
+          stopCameraStream();
+        };
+        img.onerror = () => {
+          $q.notify({ type: 'negative', message: 'Gagal membaca file foto dari kamera.' });
+        };
+        img.src = reader.result;
+      };
+      reader.readAsDataURL(file);
+    }
+
+    function retakeSelfie() {
+      capturedPreview.value = '';
+      capturedPayload.value = null;
+      capturedSizeKb.value = 0;
+      startFrontCamera();
+    }
+
+    async function submitPresensi() {
+      if (!capturedPayload.value || submitting.value) return;
+      submitting.value = true;
+      try {
+        const res = await SiwargaAPI.call('submitPresensiPetugas', {
+          jenis: captureJenis.value,
+          shift: selectedShift.value,
+          catatan: captureCatatan.value,
+          gps_lat: gpsCurrent.lat,
+          gps_lng: gpsCurrent.lng,
+          gps_accuracy_m: gpsCurrent.accuracy,
+          device_info: (navigator.userAgent || '').slice(0, 100),
+          photoPayload: capturedPayload.value
+        });
+        $q.notify({ type: 'positive', message: (res && res.message) || 'Presensi berhasil dicatat!' });
+        selfieDialog.value = false;
+        loadPresensi();
+      } catch (err) {
+        $q.notify({ type: 'negative', message: (err && err.message) || 'Gagal mengirim presensi.' });
+      } finally {
+        submitting.value = false;
+      }
+    }
+
+    // Preview Selfie Privat via Proxy Backend
+    const previewDialog = ref(false);
+    const previewItem = ref({});
+    const previewLoading = ref(false);
+    const previewDataUrl = ref('');
+    const previewError = ref('');
+
+    async function openSelfiePreview(row) {
+      previewItem.value = Object.assign({}, row || {});
+      previewDataUrl.value = '';
+      previewError.value = '';
+      previewDialog.value = true;
+      const fid = row.foto_id || row.foto_url;
+      if (!fid) {
+        previewError.value = 'ID foto tidak tersedia.';
+        return;
+      }
+      if (String(fid).indexOf('data:image/') === 0) {
+        previewDataUrl.value = fid;
+        return;
+      }
+      previewLoading.value = true;
+      try {
+        const res = await SiwargaAPI.call('getPrivateDriveFile', { file_id: fid });
+        previewDataUrl.value = (res && res.dataUrl) || '';
+      } catch (err) {
+        previewError.value = (err && err.message) || 'Gagal memuat foto selfie.';
+      } finally {
+        previewLoading.value = false;
+      }
+    }
+
+    // Pengaturan GPS GKA (Ketua RT & Superadmin)
+    const gpsConfigDialog = ref(false);
+    const savingGpsConfig = ref(false);
+    const detectingPin = ref(false);
+    const gpsForm = reactive({ enabled: true, strict: false, lat: -6.3080, lng: 106.7365, radius_m: 250, label: '' });
+
+    function openGpsConfigDialog() {
+      Object.assign(gpsForm, {
+        enabled: gpsConfig.enabled,
+        strict: gpsConfig.strict,
+        lat: Number(gpsConfig.lat),
+        lng: Number(gpsConfig.lng),
+        radius_m: Number(gpsConfig.radius_m || 250),
+        label: gpsConfig.label || 'Pos Gerbang Perumahan Griya Kedaung Asri'
+      });
+      gpsConfigDialog.value = true;
+    }
+
+    function fillGpsConfigFromCurrentLocation() {
+      if (!navigator.geolocation) {
+        $q.notify({ type: 'negative', message: 'Perangkat tidak mendukung GPS.' });
+        return;
+      }
+      detectingPin.value = true;
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          gpsForm.lat = Number(pos.coords.latitude.toFixed(6));
+          gpsForm.lng = Number(pos.coords.longitude.toFixed(6));
+          detectingPin.value = false;
+          $q.notify({ type: 'positive', message: 'Koordinat lokasi Anda berhasil diambil (' + gpsForm.lat + ', ' + gpsForm.lng + ').' });
+        },
+        () => {
+          detectingPin.value = false;
+          $q.notify({ type: 'negative', message: 'Gagal mengambil GPS. Pastikan izin lokasi aktif di browser.' });
+        },
+        { enableHighAccuracy: true, timeout: 12000 }
+      );
+    }
+
+    async function saveGpsConfig() {
+      savingGpsConfig.value = true;
+      try {
+        const res = await SiwargaAPI.call('savePresensiConfig', Object.assign({}, gpsForm));
+        if (res && res.gps) Object.assign(gpsConfig, res.gps);
+        recomputeGpsDistance();
+        $q.notify({ type: 'positive', message: (res && res.message) || 'Pengaturan GPS berhasil disimpan.' });
+        gpsConfigDialog.value = false;
+      } catch (err) {
+        $q.notify({ type: 'negative', message: (err && err.message) || 'Gagal menyimpan pengaturan GPS.' });
+      } finally {
+        savingGpsConfig.value = false;
+      }
+    }
+
+    async function loadPresensi() {
+      loading.value = true;
+      try {
+        const res = await SiwargaAPI.call('getPresensiList', { bulan: filterBulan.value });
+        list.value = (res && res.list) || [];
+        petugasList.value = (res && res.petugas_list) || [];
+        todayDateStr.value = (res && res.today) || getLocalTodayStr();
+        todayMasuk.value = (res && res.today_masuk) || null;
+        todayPulang.value = (res && res.today_pulang) || null;
+        isPetugas.value = Boolean(res && res.is_petugas);
+        canSubmit.value = Boolean(res && res.can_submit);
+        canManageConfig.value = Boolean(res && res.can_manage_config);
+        canDelete.value = Boolean(res && res.can_delete);
+        if (res && res.gps) Object.assign(gpsConfig, res.gps);
+        recomputeGpsDistance();
+        if (isPetugas.value) {
+          selectedShift.value = shiftOptions.value[0];
+          detectGpsLocation();
+        }
+      } catch (err) {
+        $q.notify({ type: 'negative', message: (err && err.message) || 'Gagal memuat data presensi.' });
+      } finally {
+        loading.value = false;
+      }
+    }
+
+    function deletePresensi(row) {
+      $q.dialog({
+        title: 'Hapus Catatan Presensi?',
+        message: 'Hapus presensi ' + row.jenis + ' milik ' + row.nama_petugas + ' (' + SiwargaAPI.formatDateID(row.tanggal) + ' ' + row.waktu_wib + ' WIB) beserta foto selfienya di Google Drive?',
+        cancel: true,
+        ok: { label: 'Hapus', color: 'negative', unelevated: true }
+      }).onOk(async () => {
+        try {
+          await SiwargaAPI.call('deletePresensiPetugas', { id: row.id });
+          $q.notify({ type: 'positive', message: 'Data presensi & foto Drive dihapus.' });
+          loadPresensi();
+        } catch (err) {
+          $q.notify({ type: 'negative', message: err.message });
+        }
+      });
+    }
+
+    const filteredList = computed(() => {
+      const q = String(searchText.value || '').trim().toLowerCase();
+      return list.value.filter(r => {
+        if (!isPetugas.value && filterUnit.value !== 'semua' && r.unit_role !== filterUnit.value) return false;
+        if (filterJenis.value !== 'Semua' && r.jenis !== filterJenis.value) return false;
+        if (!q) return true;
+        return [r.nama_petugas, r.username, r.unit_label, r.shift, r.status_lokasi, r.catatan]
+          .some(v => String(v || '').toLowerCase().includes(q));
+      });
+    });
+
+    const summary = computed(() => {
+      let masuk = 0, pulang = 0, dalamArea = 0, luarArea = 0, security = 0, kebersihan = 0;
+      filteredList.value.forEach(r => {
+        if (r.jenis === 'Masuk') masuk++;
+        else pulang++;
+        if (r.status_lokasi === 'Dalam Area') dalamArea++;
+        else if (r.status_lokasi === 'Di Luar Area') luarArea++;
+        if (r.unit_role === 'security') security++;
+        else if (r.unit_role === 'kebersihan') kebersihan++;
+      });
+      return { total: filteredList.value.length, masuk, pulang, dalamArea, luarArea, security, kebersihan };
+    });
+
+    const tableColumns = [
+      { name: 'waktu', label: 'Tanggal & Jam WIB', field: 'tanggal', align: 'left', sortable: true },
+      { name: 'petugas', label: 'Petugas & Unit', field: 'nama_petugas', align: 'left', sortable: true },
+      { name: 'jenis', label: 'Jenis & Shift', field: 'jenis', align: 'center', sortable: true },
+      { name: 'lokasi', label: 'Validasi GPS (Radius GKA)', field: 'status_lokasi', align: 'left', sortable: true },
+      { name: 'catatan', label: 'Catatan', field: 'catatan', align: 'left' },
+      { name: 'actions', label: 'Aksi', field: 'id', align: 'right' }
+    ];
+
+    function lokasiColor(st) {
+      if (st === 'Dalam Area') return 'positive';
+      if (st === 'Di Luar Area') return 'deep-orange-7';
+      return 'grey-7';
+    }
+
+    function lokasiIcon(st) {
+      if (st === 'Dalam Area') return 'verified_user';
+      if (st === 'Di Luar Area') return 'wrong_location';
+      return 'gps_off';
+    }
+
+    // Export Excel (.xlsx) & PDF (.pdf)
+    function loadExtScript(src) {
+      return new Promise((resolve, reject) => {
+        const ex = document.querySelector('script[src="' + src + '"]');
+        if (ex) {
+          if (ex.dataset.loaded === '1') return resolve();
+          ex.addEventListener('load', () => resolve(), { once: true });
+          ex.addEventListener('error', () => reject(new Error('Gagal memuat ' + src)), { once: true });
+          return;
+        }
+        const s = document.createElement('script');
+        s.src = src;
+        s.async = true;
+        s.onload = () => { s.dataset.loaded = '1'; resolve(); };
+        s.onerror = () => reject(new Error('Gagal memuat ' + src));
+        document.head.appendChild(s);
+      });
+    }
+
+    async function exportPresensiExcel() {
+      if (!filteredList.value.length) return;
+      exportingExcel.value = true;
+      try {
+        if (!(window.XLSX && window.XLSX.utils && window.XLSX.writeFile)) {
+          try { await loadExtScript('https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js'); } catch (e) {}
+        }
+        const cfg = props.settings || {};
+        const namaRt = String(cfg.nama_rt || 'RT 009 / RW 004').trim();
+        const namaLingk = String(cfg.nama_lingkungan || 'Perumahan Griya Kedaung Asri').trim();
+        const fileBase = 'Rekap_Presensi_Petugas_SIWARGA_' + (filterBulan.value || getLocalTodayStr());
+        const aoa = [
+          ['REKAP PRESENSI SECURITY & PETUGAS KEBERSIHAN'],
+          [namaRt + ' · ' + namaLingk + ' | Periode: ' + (filterBulan.value || 'Semua') + ' | Dicetak: ' + SiwargaAPI.formatDateID(getLocalTodayStr())],
+          [],
+          ['No', 'Tanggal', 'Jam WIB', 'Nama Petugas', 'Username', 'Unit', 'Jenis', 'Shift', 'Status Lokasi GPS', 'Jarak (m)', 'Koordinat', 'Ukuran Foto (KB)', 'Catatan']
+        ];
+        filteredList.value.forEach((r, idx) => {
+          aoa.push([
+            idx + 1, SiwargaAPI.formatDateID(r.tanggal), r.waktu_wib, r.nama_petugas, r.username,
+            r.unit_label, r.jenis, r.shift, r.status_lokasi, r.jarak_meter === '' ? '-' : r.jarak_meter,
+            (r.gps_lat && r.gps_lng) ? (r.gps_lat + ', ' + r.gps_lng) : '-', r.foto_size_kb || 0, r.catatan || ''
+          ]);
+        });
+        if (window.XLSX && window.XLSX.utils && window.XLSX.writeFile) {
+          const wb = window.XLSX.utils.book_new();
+          const ws = window.XLSX.utils.aoa_to_sheet(aoa);
+          ws['!cols'] = [{ wch: 5 }, { wch: 15 }, { wch: 10 }, { wch: 24 }, { wch: 12 }, { wch: 18 }, { wch: 10 }, { wch: 10 }, { wch: 16 }, { wch: 10 }, { wch: 22 }, { wch: 14 }, { wch: 28 }];
+          ws['!merges'] = [{ s: { r: 0, c: 0 }, e: { r: 0, c: 12 } }, { s: { r: 1, c: 0 }, e: { r: 1, c: 12 } }];
+          window.XLSX.utils.book_append_sheet(wb, ws, 'Rekap Presensi');
+          window.XLSX.writeFile(wb, fileBase + '.xlsx');
+          $q.notify({ type: 'positive', message: 'File Excel "' + fileBase + '.xlsx" berhasil diunduh!' });
+        } else {
+          throw new Error('Library Excel tidak dapat dimuat.');
+        }
+      } catch (err) {
+        $q.notify({ type: 'negative', message: 'Gagal export Excel: ' + ((err && err.message) || err) });
+      } finally {
+        exportingExcel.value = false;
+      }
+    }
+
+    async function exportPresensiPdf() {
+      if (!filteredList.value.length) return;
+      exportingPdf.value = true;
+      try {
+        if (!(window.jspdf && window.jspdf.jsPDF)) {
+          await loadExtScript('https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js');
+        }
+        if (!(window.jspdf && window.jspdf.jsPDF && window.jspdf.jsPDF.API && window.jspdf.jsPDF.API.autoTable)) {
+          await loadExtScript('https://cdn.jsdelivr.net/npm/jspdf-autotable@3.8.4/dist/jspdf.plugin.autotable.min.js');
+        }
+        const jsPDF = window.jspdf.jsPDF;
+        const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
+        const pageW = doc.internal.pageSize.getWidth();
+        const pageH = doc.internal.pageSize.getHeight();
+        const cfg = props.settings || {};
+        const namaRt = String(cfg.nama_rt || 'RT 009 / RW 004').trim();
+        const namaLingk = String(cfg.nama_lingkungan || 'Perumahan Griya Kedaung Asri').trim();
+
+        doc.setFillColor(15, 118, 110);
+        doc.rect(0, 0, pageW, 22, 'F');
+        doc.setTextColor(255, 255, 255);
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(13);
+        doc.text('REKAP PRESENSI SECURITY & PETUGAS KEBERSIHAN', 12, 10);
+        doc.setFont('helvetica', 'normal');
+        doc.setFontSize(8.5);
+        doc.text('SIWARGA GKA · ' + namaRt + ' · ' + namaLingk + ' | Periode: ' + (filterBulan.value || 'Semua'), 12, 16.5);
+
+        doc.autoTable({
+          startY: 27,
+          margin: { left: 12, right: 12, bottom: 14 },
+          head: [['No', 'Tanggal', 'Jam WIB', 'Nama Petugas', 'Unit', 'Jenis', 'Shift', 'Status GPS', 'Jarak', 'Catatan']],
+          body: filteredList.value.map((r, i) => [
+            i + 1, SiwargaAPI.formatDateID(r.tanggal), r.waktu_wib, r.nama_petugas,
+            r.unit_label, r.jenis, r.shift, r.status_lokasi,
+            r.jarak_meter === '' ? '-' : (r.jarak_meter + ' m'), r.catatan || '-'
+          ]),
+          theme: 'grid',
+          styles: { fontSize: 8, cellPadding: 2, textColor: [30, 41, 59] },
+          headStyles: { fillColor: [15, 118, 110], textColor: [255, 255, 255], fontStyle: 'bold' },
+          alternateRowStyles: { fillColor: [248, 250, 252] }
+        });
+
+        const totalPages = doc.internal.getNumberOfPages();
+        for (let i = 1; i <= totalPages; i++) {
+          doc.setPage(i);
+          doc.setFontSize(7.5);
+          doc.setTextColor(100, 116, 139);
+          doc.text('SIWARGA GKA · Titik GPS: ' + gpsConfig.label + ' (Radius ' + gpsConfig.radius_m + ' m)', 12, pageH - 6);
+          doc.text('Halaman ' + i + ' dari ' + totalPages, pageW - 12, pageH - 6, { align: 'right' });
+        }
+
+        const pdfName = 'Rekap_Presensi_Petugas_SIWARGA_' + (filterBulan.value || getLocalTodayStr()) + '.pdf';
+        doc.save(pdfName);
+        $q.notify({ type: 'positive', message: 'File PDF "' + pdfName + '" berhasil diunduh!' });
+      } catch (err) {
+        $q.notify({ type: 'negative', message: 'Gagal export PDF: ' + ((err && err.message) || err) });
+      } finally {
+        exportingPdf.value = false;
+      }
+    }
+
+    watch(() => props.user && ((props.user.id || '') + ':' + (props.user.role || '')), () => {
+      loadPresensi();
+    });
+
+    onMounted(() => {
+      updateLiveClock();
+      clockTimer = setInterval(updateLiveClock, 1000);
+      loadPresensi();
+    });
+
+    onUnmounted(() => {
+      if (clockTimer) clearInterval(clockTimer);
+      stopCameraStream();
+    });
+
+    return {
+      loading, submitting, exportingExcel, exportingPdf, showTestPunch,
+      list, petugasList, todayDateStr, todayMasuk, todayPulang,
+      isPetugas, canSubmit, canManageConfig, canDelete, gpsConfig,
+      filterBulan, filterUnit, filterJenis, searchText,
+      liveClockText, liveDateText, unitLabelSelf, shiftOptions, selectedShift,
+      gpsLoading, gpsStatusColor, gpsStatusIcon, gpsStatusTitle, gpsStatusSubtitle, gpsStatusBannerStyle, detectGpsLocation,
+      selfieDialog, captureJenis, captureCatatan, cameraVideoRef, nativeCameraInputRef,
+      cameraActive, cameraError, capturedPreview, capturedPayload, capturedSizeKb,
+      openSelfieDialog, captureFromVideo, triggerNativeCamera, onNativeCameraPicked, retakeSelfie, stopCameraStream, submitPresensi,
+      previewDialog, previewItem, previewLoading, previewDataUrl, previewError, openSelfiePreview,
+      gpsConfigDialog, savingGpsConfig, detectingPin, gpsForm, openGpsConfigDialog, fillGpsConfigFromCurrentLocation, saveGpsConfig,
+      filteredList, summary, tableColumns, lokasiColor, lokasiIcon,
+      loadPresensi, deletePresensi, exportPresensiExcel, exportPresensiPdf,
+      formatDateID: SiwargaAPI.formatDateID
+    };
+  }
+};
+</script>
+
+  <script>
 window.CompFinanceIpl = {
   props: ['user', 'settings', 'autoOpenBillId'],
   emits: ['refresh-badges', 'clear-auto-open'],
@@ -21538,7 +23032,16 @@ window.CompSettings = {
                 </div>
                 <div class="col-12 col-sm-5"><q-select v-model="userForm.status" :options="['Aktif', 'Nonaktif']" outlined dense label="Status" /></div>
               </div>
+              <div
+                v-if="userForm.role === 'security' || userForm.role === 'kebersihan'"
+                class="q-pa-sm rounded-borders bg-teal-1 text-teal-10 text-caption"
+                style="border: 1px solid #99f6e4;"
+              >
+                <q-icon name="verified_user" size="16px" class="q-mr-xs" />
+                <strong>Akun Petugas Terisolasi:</strong> Gunakan username singkat (misal <code>SEC01</code> atau <code>KBR01</code>) dan <strong>PIN 6 digit acak</strong>. Petugas hanya dapat mengakses halaman Presensi Selfie &amp; tidak bisa melihat data warga/keuangan.
+              </div>
               <q-select
+                v-if="userForm.role !== 'security' && userForm.role !== 'kebersihan'"
                 v-model="userForm.kk_id"
                 :options="kkOptions"
                 option-value="value"
@@ -21548,15 +23051,27 @@ window.CompSettings = {
                 @update:model-value="onSelectKk"
               />
               <q-input
+                v-if="userForm.role !== 'security' && userForm.role !== 'kebersihan'"
                 v-model="userForm.no_rumah"
                 outlined dense
                 label="Nomor Rumah"
                 hint="Otomatis terisi dari KK; perubahan Nama, Nomor Rumah & Status ikut tersinkron ke sheet Keluarga & Warga"
               />
-              <q-input v-model="userForm.password" type="password" outlined dense :label="userForm.id ? 'Password Baru (Kosongkan jika tidak diubah)' : 'Password *'">
+              <q-input
+                v-model="userForm.password"
+                :type="(userForm.role === 'security' || userForm.role === 'kebersihan') ? 'text' : 'password'"
+                outlined dense
+                :label="(userForm.role === 'security' || userForm.role === 'kebersihan')
+                  ? (userForm.id ? 'PIN 6 Digit Baru (Kosongkan jika tidak diubah)' : 'PIN 6 Digit Petugas *')
+                  : (userForm.id ? 'Password Baru (Kosongkan jika tidak diubah)' : 'Password *')"
+              >
                 <template #after>
-                  <q-btn flat dense no-caps size="sm" color="teal-8" icon="vpn_key" label="Acak Kuat" @click="fillDefaultWargaPwd">
-                    <q-tooltip>Buat password acak unik 10 karakter yang kuat</q-tooltip>
+                  <q-btn
+                    flat dense no-caps size="sm" color="teal-8" icon="vpn_key"
+                    :label="(userForm.role === 'security' || userForm.role === 'kebersihan') ? 'PIN Acak' : 'Acak Kuat'"
+                    @click="fillDefaultWargaPwd"
+                  >
+                    <q-tooltip>{{ (userForm.role === 'security' || userForm.role === 'kebersihan') ? 'Buat PIN 6 digit acak yang aman untuk petugas' : 'Buat password acak unik 10 karakter yang kuat' }}</q-tooltip>
                   </q-btn>
                 </template>
               </q-input>
@@ -22012,8 +23527,10 @@ window.CompSettings = {
     function isActiveHouseUser(u) {
       if (!u) return false;
       if (String(u.status || 'Aktif').trim().toLowerCase() !== 'aktif') return false;
+      const roleLow = String(u.role || '').trim().toLowerCase();
+      if (roleLow === 'security' || roleLow === 'kebersihan') return false;
       const rm = String(u.no_rumah || '').trim().toUpperCase();
-      if (!rm || rm === '-' || rm === 'SEKRETARIAT') return false;
+      if (!rm || rm === '-' || rm === 'SEKRETARIAT' || rm === 'PETUGAS') return false;
       const kkId = String(u.kk_id || '').trim();
       const k = (kkId && kkLookupMap.value.byId[kkId]) || kkLookupMap.value.byHouse[rm] || null;
       const kkAktifRaw = u.kk_status_aktif || (k ? k.status_aktif : '');
@@ -22382,6 +23899,16 @@ window.CompSettings = {
     }
 
     function fillDefaultWargaPwd() {
+      if (userForm.role === 'security' || userForm.role === 'kebersihan') {
+        const weakPins = ['000000', '111111', '222222', '333333', '444444', '555555', '666666', '777777', '888888', '999999', '123456', '654321', '123123', '112233'];
+        let pin = '';
+        do {
+          pin = String(Math.floor(100000 + Math.random() * 900000));
+        } while (weakPins.indexOf(pin) !== -1);
+        userForm.password = pin;
+        $q.notify({ type: 'info', timeout: 8000, message: 'PIN 6 digit acak petugas dibuat: ' + pin + ' (catat & berikan ke petugas secara pribadi)' });
+        return;
+      }
       const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789@#';
       let pwd = 'Gka';
       for (let i = 0; i < 7; i++) {
@@ -24187,6 +25714,7 @@ window.CompProfile = {
     surat: 'Administrasi Surat',
     info: 'Informasi & Pengumuman',
     kegiatan: 'Kegiatan & Pengaduan',
+    presensi: 'Presensi Petugas',
     finance_ipl: 'SIWARGA Finance — Tagihan IPL',
     finance_verif: 'SIWARGA Finance — Verifikasi Bendahara',
     finance_kas: 'SIWARGA Finance — Kas Masuk & Keluar',
@@ -25000,6 +26528,7 @@ window.CompProfile = {
         <q-scroll-area style="height: calc(100% - 76px)">
           <q-list padding class="q-px-sm">
             <q-item
+              v-if="!isPetugas"
               clickable
               v-ripple
               :active="activePage === 'dashboard'"
@@ -25011,7 +26540,16 @@ window.CompProfile = {
               <q-item-section>{{ menuLabel('dashboard') }}</q-item-section>
             </q-item>
 
-            <template v-if="hasAnyPortalMenu">
+            <!-- Menu Khusus Akun Petugas (Security & Petugas Kebersihan — Terisolasi Penuh) -->
+            <template v-if="isPetugas">
+              <q-item-label header class="nav-section-title">PRESENSI PETUGAS</q-item-label>
+              <q-item clickable v-ripple :active="activePage === 'presensi'" active-class="nav-active" class="nav-item" @click="navigate('presensi')">
+                <q-item-section avatar><q-icon name="badge" /></q-item-section>
+                <q-item-section>Absen Masuk / Pulang</q-item-section>
+              </q-item>
+            </template>
+
+            <template v-if="!isPetugas && hasAnyPortalMenu">
               <q-item-label header class="nav-section-title">{{ groupLabel('portal') }}</q-item-label>
 
               <q-item v-if="isMenuVisible('warga')" clickable v-ripple :active="activePage === 'warga'" active-class="nav-active" class="nav-item" @click="navigate('warga')">
@@ -25044,9 +26582,14 @@ window.CompProfile = {
                   <q-badge color="deep-orange-7" rounded>{{ pendingProkerCount }}</q-badge>
                 </q-item-section>
               </q-item>
+
+              <q-item clickable v-ripple :active="activePage === 'presensi'" active-class="nav-active" class="nav-item" @click="navigate('presensi')">
+                <q-item-section avatar><q-icon name="badge" /></q-item-section>
+                <q-item-section>Presensi Petugas</q-item-section>
+              </q-item>
             </template>
 
-            <template v-if="hasAnyFinanceMenu">
+            <template v-if="!isPetugas && hasAnyFinanceMenu">
               <q-item-label header class="nav-section-title q-mt-sm">{{ groupLabel('finance') }}</q-item-label>
 
               <q-item v-if="isMenuVisible('finance_ipl')" clickable v-ripple :active="activePage === 'finance_ipl'" active-class="nav-active" class="nav-item" @click="navigate('finance_ipl')">
@@ -25208,6 +26751,12 @@ window.CompProfile = {
               @clear-initial-tab="kegiatanInitialTab = ''"
               @navigate="navigate"
               @update-badges="onUpdateBadges"
+            />
+            <comp-presensi
+              v-else-if="activePage === 'presensi'"
+              :user="currentUser"
+              :settings="settings"
+              @navigate="navigate"
             />
             <comp-finance-ipl
               v-else-if="activePage === 'finance_ipl'"
@@ -26080,11 +27629,16 @@ window.CompProfile = {
 
         const isSuperadmin = computed(() => currentUser.value && currentUser.value.role === 'superadmin');
 
+        const isPetugas = computed(() => {
+          const r = String((currentUser.value && currentUser.value.role) || '').trim().toLowerCase();
+          return r === 'security' || r === 'kebersihan';
+        });
+
         const canAccessProgramKerja = computed(() => {
           const u = currentUser.value;
           if (!u) return false;
           const r = String(u.role || '').trim().toLowerCase();
-          return Boolean(r && r !== 'warga');
+          return Boolean(r && r !== 'warga' && r !== 'security' && r !== 'kebersihan');
         });
 
         function openProgramKerjaPage() {
@@ -26257,6 +27811,13 @@ window.CompProfile = {
         );
 
         const mobileNavItems = computed(() => {
+          if (isPetugas.value) {
+            return [
+              { key: 'presensi', icon: 'badge', label: 'Presensi', badge: 0 },
+              { key: 'profile', icon: 'lock', label: 'Ganti PIN', badge: 0 },
+              { key: '__drawer__', icon: 'menu', label: 'Menu', badge: 0 }
+            ];
+          }
           const candidates = [
             { key: 'dashboard', icon: 'dashboard', label: 'Beranda', badge: 0 }
           ];
@@ -26316,7 +27877,12 @@ window.CompProfile = {
         }
 
         function navigate(page, opts) {
-          if (page !== 'dashboard' && page !== 'settings' && page !== 'profile' && !isMenuVisible(page)) {
+          if (isPetugas.value && page !== 'presensi' && page !== 'profile') {
+            activePage.value = 'presensi';
+            if ($q.screen.lt.md) leftDrawerOpen.value = false;
+            return;
+          }
+          if (page !== 'dashboard' && page !== 'presensi' && page !== 'settings' && page !== 'profile' && !isMenuVisible(page)) {
             $q.notify({ type: 'warning', message: 'Menu ini sedang dinonaktifkan atau tidak tersedia untuk peran Anda.' });
             activePage.value = 'dashboard';
             return;
@@ -26364,6 +27930,7 @@ window.CompProfile = {
           const savedUsername = pwdReloginUsername.value || (currentUser.value && currentUser.value.username) || '';
           SiwargaAPI.setToken('');
           writeStoredLastActivity(0);
+          try { localStorage.removeItem('siwarga_is_petugas'); } catch (e) {}
           currentUser.value = null;
           if (savedUsername) {
             loginForm.username = savedUsername;
@@ -26675,7 +28242,8 @@ window.CompProfile = {
           SiwargaAPI.setToken(res.token);
           await refreshPublicConfig();
           currentUser.value = res.user;
-          activePage.value = 'dashboard';
+          const targetIsPetugas = String((res.user && res.user.role) || '').toLowerCase() === 'security' || String((res.user && res.user.role) || '').toLowerCase() === 'kebersihan';
+          activePage.value = targetIsPetugas ? 'presensi' : 'dashboard';
           pendingVerifCount.value = 0;
           pendingProkerCount.value = 0;
           $q.notify({
@@ -26763,6 +28331,7 @@ window.CompProfile = {
           } catch (e) {}
           SiwargaAPI.setToken('');
           writeStoredLastActivity(0);
+          try { localStorage.removeItem('siwarga_is_petugas'); } catch (e) {}
           currentUser.value = null;
           loginForm.password = '';
           $q.notify({
@@ -26775,7 +28344,7 @@ window.CompProfile = {
         }
 
         function checkIdleTimeout() {
-          if (!currentUser.value) {
+          if (!currentUser.value || isPetugas.value) {
             if (idleWarningDialog.value) idleWarningDialog.value = false;
             return;
           }
@@ -26834,10 +28403,11 @@ window.CompProfile = {
             await refreshPublicConfig();
             const token = SiwargaAPI.getToken();
             if (token) {
-              // Cek apakah sesi lokal sudah melewati batas idle saat tab/HP ditutup
+              // Cek apakah sesi lokal sudah melewati batas idle saat tab/HP ditutup (kecuali akun petugas)
               const mins = idleTimeoutMinutes.value;
               const prevAct = readStoredLastActivity();
-              if (mins > 0 && prevAct > 0 && (Date.now() - prevAct) >= mins * 60 * 1000) {
+              const savedPetugasFlag = (function () { try { return localStorage.getItem('siwarga_is_petugas') === '1'; } catch (e) { return false; } })();
+              if (!savedPetugasFlag && mins > 0 && prevAct > 0 && (Date.now() - prevAct) >= mins * 60 * 1000) {
                 try { await SiwargaAPI.call('logout'); } catch (e) {}
                 SiwargaAPI.setToken('');
                 writeStoredLastActivity(0);
@@ -26851,14 +28421,24 @@ window.CompProfile = {
                 const sess = await SiwargaAPI.call('checkSession');
                 if (sess && sess.user) {
                   currentUser.value = sess.user;
+                  const sessIsPet = String(sess.user.role || '').toLowerCase() === 'security' || String(sess.user.role || '').toLowerCase() === 'kebersihan';
+                  try {
+                    if (sessIsPet) localStorage.setItem('siwarga_is_petugas', '1');
+                    else localStorage.removeItem('siwarga_is_petugas');
+                  } catch (e) {}
                   recordUserActivity(true);
-                  applyDeepLinkPage();
+                  if (sessIsPet) {
+                    activePage.value = 'presensi';
+                  } else {
+                    applyDeepLinkPage();
+                    maybeShowPostLoginPopup(sess.user, false);
+                  }
                   refreshBadgeCounts();
                   initOneSignalIfReady();
-                  maybeShowPostLoginPopup(sess.user, false);
                 } else {
                   SiwargaAPI.setToken('');
                   writeStoredLastActivity(0);
+                  try { localStorage.removeItem('siwarga_is_petugas'); } catch (e) {}
                 }
               }
             }
@@ -26917,13 +28497,18 @@ window.CompProfile = {
             SiwargaAPI.setToken(res.token);
             await refreshPublicConfig();
             currentUser.value = res.user;
+            const loggedInIsPet = String((res.user && res.user.role) || '').toLowerCase() === 'security' || String((res.user && res.user.role) || '').toLowerCase() === 'kebersihan';
+            try {
+              if (loggedInIsPet) localStorage.setItem('siwarga_is_petugas', '1');
+              else localStorage.removeItem('siwarga_is_petugas');
+            } catch (e) {}
             recordUserActivity(true);
-            activePage.value = 'dashboard';
-            applyDeepLinkPage();
+            activePage.value = loggedInIsPet ? 'presensi' : 'dashboard';
+            if (!loggedInIsPet) applyDeepLinkPage();
             $q.notify({ type: 'positive', message: 'Selamat datang, ' + res.user.nama });
             refreshBadgeCounts();
             initOneSignalIfReady();
-            maybeShowPostLoginPopup(res.user, true);
+            if (!loggedInIsPet) maybeShowPostLoginPopup(res.user, true);
           } catch (err) {
             resetHumanCaptcha(true);
             $q.notify({ type: 'negative', message: err.message });
@@ -26951,6 +28536,7 @@ window.CompProfile = {
           } catch (e) {}
           SiwargaAPI.setToken('');
           writeStoredLastActivity(0);
+          try { localStorage.removeItem('siwarga_is_petugas'); } catch (e) {}
           currentUser.value = null;
           loginForm.password = '';
           resetHumanCaptcha(true);
@@ -26991,6 +28577,7 @@ window.CompProfile = {
           profileInitialTab,
           wargaInitialTab,
           kegiatanInitialTab,
+          isPetugas,
           canAccessProgramKerja,
           openProgramKerjaPage,
           pendingPayBillId,
@@ -27337,6 +28924,7 @@ window.CompProfile = {
     app.component('comp-surat', window.CompSurat);
     app.component('comp-info', window.CompInfo);
     app.component('comp-kegiatan', window.CompKegiatan);
+    app.component('comp-presensi', window.CompPresensi);
     app.component('comp-finance-ipl', window.CompFinanceIpl);
     app.component('comp-finance-verif', window.CompFinanceVerif);
     app.component('comp-finance-kas', window.CompFinanceKas);
