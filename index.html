@@ -22428,10 +22428,10 @@ window.CompSettings = {
               </div>
               <div class="row q-gutter-sm">
                 <q-btn v-if="isSuperadmin" outline color="indigo-8" icon="badge" :label="'Kelola Peran (' + customRoles.length + ')'" @click="openRoleManager" />
-                <q-btn outline color="deep-orange-8" icon="sync_problem" label="Sinkron &amp; Bersihkan Data Yatim" :loading="syncingOrphans" @click="confirmSyncOrphans">
+                <q-btn v-if="isSuperadmin" outline color="deep-orange-8" icon="sync_problem" label="Sinkron &amp; Bersihkan Data Yatim" :loading="syncingOrphans" @click="confirmSyncOrphans">
                   <q-tooltip>Deteksi &amp; bersihkan data Keluarga/Warga yang akun Users-nya sudah dihapus manual di Google Sheets</q-tooltip>
                 </q-btn>
-                <q-btn outline color="amber-9" icon="enhanced_encryption" label="Upgrade Password Default Warga" :loading="upgradingPwds" @click="confirmUpgradeWargaPasswords" />
+                <q-btn v-if="isSuperadmin" outline color="amber-9" icon="enhanced_encryption" label="Upgrade Password Default Warga" :loading="upgradingPwds" @click="confirmUpgradeWargaPasswords" />
                 <q-btn unelevated color="teal-8" icon="person_add" label="Tambah Akun" @click="openUserDialog()" />
               </div>
             </div>
