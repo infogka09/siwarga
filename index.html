@@ -13929,12 +13929,8 @@ window.CompPresensi = {
       return (props.user && props.user.role_label) || 'Petugas';
     });
 
-    const shiftOptions = computed(() => {
-      const r = String((props.user && props.user.role) || '').toLowerCase();
-      if (r === 'kebersihan') return ['Reguler', 'Pagi', 'Malam'];
-      return ['Pagi', 'Siang', 'Malam'];
-    });
-    const selectedShift = ref('Pagi');
+    const shiftOptions = computed(() => ['Reguler', 'Pagi', 'Malam']);
+    const selectedShift = ref('Reguler');
 
     // State GPS HP Petugas
     const gpsLoading = ref(false);
