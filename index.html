@@ -4113,6 +4113,14 @@
         }
         return { sent: true, id: 'MOCK_PUSH_1', recipients: 1, message: 'Simulasi Preview Lokal: Tes Push Notification OK!' };
       }
+      case 'testIplEmailNotification': {
+        needAuth(['admin']);
+        const toEm = String((payload && payload.to_email) || '').trim();
+        if (!toEm || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(toEm)) {
+          throw new Error('Masukkan alamat email tujuan tes yang valid.');
+        }
+        return { sent: true, to: toEm, remaining_quota: 98, message: 'Simulasi Preview Lokal: Email tes IPL terkirim ke ' + toEm + ' (Sisa kuota: 98 email)' };
+      }
       case 'getDbCapacityStats': {
         const u = needAuth();
         if (u.role !== 'superadmin') throw new Error('Fitur ini khusus Superadmin.');
@@ -21966,6 +21974,12 @@ window.CompSettings = {
               <q-badge v-if="isSuperadmin && !isFeatureActive('tab_push')" color="grey-6" style="font-size: 10px;">OFF</q-badge>
             </div>
           </q-tab>
+          <q-tab v-if="isSettingsTabVisible('email_notif_ipl')" name="email_ipl" icon="mark_email_read">
+            <div class="row items-center no-wrap q-gutter-xs">
+              <span>Notif Email IPL</span>
+              <q-badge v-if="isSuperadmin && !isFeatureActive('email_notif_ipl')" color="grey-6" style="font-size: 10px;">OFF</q-badge>
+            </div>
+          </q-tab>
           <q-tab v-if="isSettingsTabVisible('tab_whatsapp')" name="whatsapp" icon="chat">
             <div class="row items-center no-wrap q-gutter-xs">
               <span>WhatsApp API</span>
@@ -22426,6 +22440,86 @@ window.CompSettings = {
               <div>2. Pilih <strong>Custom code</strong> (disarankan untuk GitHub Pages subfolder) atau <strong>Typical site</strong> → isi Site Name: <code>SIWARGA GKA</code>, Site URL: <code>https://infogka09.github.io</code> <em>(OneSignal memang hanya menyimpan domain utama tanpa <code>/siwarga/</code> — ini normal)</em>.</div>
               <div>3. Jika memakai <strong>Typical site</strong>, centang <strong>Service workers</strong> dan isi Path: <code>/siwarga/</code>, Main &amp; Updater filename: <code>OneSignalSDKWorker.js</code>, Registration scope: <code>/siwarga/</code> lalu klik <strong>Save</strong>. Pastikan <code>public/OneSignalSDKWorker.js</code> sudah di-upload ke repo GitHub.</div>
               <div>4. Buka <strong>Settings → API keys and IDs</strong> di OneSignal → salin <strong>App ID</strong> dan <strong>App API Key (REST API Key)</strong> ke form di atas, nyalakan toggle, klik <strong>Simpan Konfigurasi Push</strong>, lalu aktifkan ikon lonceng notifikasi di HP sebelum klik <strong>Kirim Tes Push</strong>.</div>
+            </div>
+          </q-tab-panel>
+
+          <!-- TAB NOTIFIKASI EMAIL PEMBAYARAN IPL -->
+          <q-tab-panel v-if="isSettingsTabVisible('email_notif_ipl')" name="email_ipl" class="q-pa-md">
+            <q-banner rounded class="bg-indigo-1 text-indigo-10 q-mb-md" style="border: 1px solid #c7d2fe;">
+              <template #avatar><q-icon name="mark_email_read" color="indigo-8" /></template>
+              <div class="text-weight-bold">Notifikasi Email Otomatis Pembayaran IPL Warga</div>
+              <div class="text-caption">
+                Sistem mengirim email bukti resmi otomatis (No-Reply via Gmail Apps Script) ke alamat email warga setiap kali pembayaran IPL diverifikasi <strong>Lunas</strong>, <strong>Ditolak / Perlu Perbaikan</strong>, atau saat pencatatan <strong>Pelunasan Rapel Multi-Bulan</strong>.
+              </div>
+            </q-banner>
+
+            <q-form @submit.prevent="saveProfile" class="row q-col-gutter-md">
+              <div class="col-12">
+                <q-toggle
+                  v-model="emailIplEnabledBool"
+                  color="indigo-8"
+                  label="Aktifkan Pengiriman Email Otomatis ke Warga saat Verifikasi IPL"
+                />
+                <div class="text-caption text-grey-6 q-ml-xl">
+                  {{ emailIplEnabledBool ? 'Aktif — setiap verifikasi Lunas / Ditolak akan mengirim email bukti ke warga yang alamat emailnya sudah diisi.' : 'Nonaktif sementara — verifikasi IPL tetap berjalan normal tanpa mengirim email ke warga.' }}
+                </div>
+              </div>
+              <div class="col-12 col-sm-6">
+                <q-input
+                  v-model="form.email_ipl_sender_name"
+                  outlined dense
+                  label="Nama Pengirim Email (Opsional)"
+                  placeholder="SIWARGA GKA (No-Reply)"
+                  hint="Kosongkan untuk memakai nama pengirim bawaan sistem"
+                />
+              </div>
+              <div class="col-12 col-sm-6">
+                <q-input
+                  v-model="form.email_ipl_footer_note"
+                  outlined dense
+                  label="Catatan Tambahan di Footer Email (Opsional)"
+                  placeholder="Contoh: Simpan email ini sebagai bukti pelunasan IPL yang sah."
+                  hint="Muncul di bagian bawah setiap email verifikasi IPL"
+                />
+              </div>
+              <div class="col-12 row justify-end">
+                <q-btn type="submit" unelevated color="indigo-8" icon="save" label="Simpan Konfigurasi Email" :loading="saving" />
+              </div>
+            </q-form>
+
+            <q-separator class="q-my-md" />
+
+            <div class="row items-center justify-between q-mb-xs">
+              <div class="text-subtitle2 text-weight-bold text-grey-9">Uji Coba Kirim Email Notifikasi IPL</div>
+              <q-badge v-if="emailQuotaInfo !== null" color="teal-8" outline class="q-pa-xs">
+                Sisa Kuota Harian Gmail: {{ emailQuotaInfo }} email
+              </q-badge>
+            </div>
+            <div class="text-caption text-grey-6 q-mb-sm">
+              Kirim contoh email bukti pembayaran IPL <strong>Lunas</strong> ke alamat email Anda untuk memastikan pengiriman berjalan lancar:
+            </div>
+            <div class="row q-col-gutter-sm items-center">
+              <div class="col-12 col-sm-7">
+                <q-input
+                  v-model.trim="testEmailIplTo"
+                  type="email"
+                  outlined dense
+                  label="Alamat Email Tujuan Tes"
+                  placeholder="contoh@gmail.com"
+                >
+                  <template #prepend><q-icon name="mail" color="indigo-7" /></template>
+                </q-input>
+              </div>
+              <div class="col-12 col-sm-5">
+                <q-btn unelevated color="teal-8" icon="send" label="Kirim Tes Email IPL" :loading="testingEmailIpl" @click="runTestEmailIpl" />
+              </div>
+            </div>
+
+            <div class="q-mt-md q-pa-md bg-grey-1 rounded-borders text-caption text-grey-8" style="border: 1px solid #e2e8f0; line-height: 1.65;">
+              <div class="text-weight-bold text-indigo-9 q-mb-xs">Informasi Pengiriman Email Otomatis IPL:</div>
+              <div>1. <strong>Kapan Email Dikirim:</strong> Otomatis saat Bendahara/Ketua RT menyetujui bukti bayar IPL (<strong>Lunas</strong>), menolak bukti agar diunggah ulang (<strong>Ditolak</strong>), atau mencatat pelunasan <strong>Rapel Multi-Bulan</strong> langsung Lunas.</div>
+              <div>2. <strong>Syarat Penerima:</strong> Alamat email warga sudah terisi valid di menu <strong>Data Warga &amp; Keluarga</strong> atau <strong>Profil &amp; Password</strong> warga.</div>
+              <div>3. <strong>Kuota Gmail Gratis:</strong> Akun Gmail standar menyediakan kuota gratis ±100 email/hari dari Google Apps Script (otomatis ter-reset setiap 24 jam). Jika kuota habis atau email warga kosong, proses verifikasi IPL tetap berhasil tanpa error.</div>
             </div>
           </q-tab-panel>
 
@@ -23507,7 +23601,7 @@ window.CompSettings = {
       { key: 'tab_users', category: 'Tab Pengaturan', icon: 'manage_accounts', label: 'Akun Pengguna', desc: 'Tab manajemen tambah, edit, reset password/PIN, dan hapus akun pengguna warga, pengurus, & petugas.' },
       { key: 'program_kerja', category: 'Modul Tambahan', icon: 'assignment_turned_in', label: 'Program Kerja Divisi', desc: 'Modul penyusunan program kerja & ajuan anggaran per divisi, monitoring Ketua RT/Bendahara, & export Excel/PDF.' },
       { key: 'presensi', category: 'Modul Tambahan', icon: 'badge', label: 'Presensi Security & Kebersihan', desc: 'Modul absen masuk/pulang selfie kamera (< 1 MB), validasi lokasi GPS radius perumahan, & rekap kehadiran petugas.' },
-      { key: 'email_notif_ipl', category: 'Modul Tambahan', icon: 'mark_email_read', label: 'Notifikasi Email Pembayaran IPL', desc: 'Kirim email otomatis ke warga saat bukti pembayaran IPL diverifikasi Lunas/Ditolak oleh pengurus maupun saat pelunasan rapel.' }
+      { key: 'email_notif_ipl', category: 'Tab & Modul', icon: 'mark_email_read', label: 'Notifikasi Email Pembayaran IPL', desc: 'Menampilkan tab Notif Email IPL di Pengaturan RT serta mengirim email otomatis ke warga saat bukti IPL diverifikasi Lunas/Ditolak atau rapel.' }
     ];
 
     function isFeatureActive(featureKey) {
@@ -23520,7 +23614,7 @@ window.CompSettings = {
     }
 
     const hasAnyVisibleSettingsTab = computed(() =>
-      isSuperadmin.value || ['tab_profile', 'tab_push', 'tab_whatsapp', 'tab_users'].some(k => isFeatureActive(k))
+      isSuperadmin.value || ['tab_profile', 'tab_push', 'email_notif_ipl', 'tab_whatsapp', 'tab_users'].some(k => isFeatureActive(k))
     );
 
     function resolveInitialSettingsTab() {
@@ -23528,6 +23622,7 @@ window.CompSettings = {
       const order = [
         { key: 'tab_profile', name: 'profile' },
         { key: 'tab_push', name: 'push' },
+        { key: 'email_notif_ipl', name: 'email_ipl' },
         { key: 'tab_whatsapp', name: 'whatsapp' },
         { key: 'tab_users', name: 'users' }
       ];
@@ -23538,7 +23633,7 @@ window.CompSettings = {
 
     watch(() => JSON.stringify(menuState._features || {}), () => {
       if (isSuperadmin.value) return;
-      const tabToKey = { profile: 'tab_profile', push: 'tab_push', whatsapp: 'tab_whatsapp', users: 'tab_users' };
+      const tabToKey = { profile: 'tab_profile', push: 'tab_push', email_ipl: 'email_notif_ipl', whatsapp: 'tab_whatsapp', users: 'tab_users' };
       const curKey = tabToKey[tab.value];
       if (curKey && !isFeatureActive(curKey)) {
         tab.value = resolveInitialSettingsTab();
@@ -23585,6 +23680,9 @@ window.CompSettings = {
     const testPushTitle = ref('Tes Notifikasi SIWARGA GKA');
     const testPushMessage = ref('Push notification HP untuk Pengumuman & Kegiatan RT 009 sudah aktif!');
     const testingPush = ref(false);
+    const testEmailIplTo = ref('');
+    const testingEmailIpl = ref(false);
+    const emailQuotaInfo = ref(null);
     const upgradingPwds = ref(false);
     const impersonatingId = ref('');
     const searchUser = ref('');
@@ -23608,6 +23706,10 @@ window.CompSettings = {
     const pushNotifEnabledBool = computed({
       get: () => String(form.push_notif_enabled) === 'true',
       set: (v) => { form.push_notif_enabled = v ? 'true' : 'false'; }
+    });
+    const emailIplEnabledBool = computed({
+      get: () => String(form.email_ipl_enabled === undefined || form.email_ipl_enabled === '' ? 'true' : form.email_ipl_enabled) !== 'false',
+      set: (v) => { form.email_ipl_enabled = v ? 'true' : 'false'; }
     });
     const kkList = ref([]);
     const userDialog = ref(false);
@@ -23824,6 +23926,30 @@ window.CompSettings = {
         $q.notify({ type: 'negative', message: err.message });
       } finally {
         testingPush.value = false;
+      }
+    }
+
+    async function runTestEmailIpl() {
+      const target = String(testEmailIplTo.value || '').trim();
+      if (!target) {
+        $q.notify({ type: 'warning', message: 'Masukkan alamat email tujuan tes terlebih dahulu.' });
+        return;
+      }
+      testingEmailIpl.value = true;
+      try {
+        const res = await SiwargaAPI.call('testIplEmailNotification', {
+          to_email: target,
+          email_ipl_sender_name: form.email_ipl_sender_name || '',
+          email_ipl_footer_note: form.email_ipl_footer_note || ''
+        });
+        if (res && res.remaining_quota !== undefined && res.remaining_quota !== null) {
+          emailQuotaInfo.value = res.remaining_quota;
+        }
+        $q.notify({ type: 'positive', timeout: 5500, message: (res && res.message) || ('Email tes berhasil dikirim ke ' + target) });
+      } catch (err) {
+        $q.notify({ type: 'negative', message: err.message });
+      } finally {
+        testingEmailIpl.value = false;
       }
     }
 
@@ -24500,9 +24626,9 @@ window.CompSettings = {
       isCustomRoleAllowed, toggleCustomRoleMenu, isFinanceManageRoleAllowed, toggleFinanceManageRole, isReportTtdRoleAllowed, toggleReportTtdRole, prokerDivisionRoleOptions, isProkerDivEditAllowed, toggleProkerDivEdit, openRoleManager, resetRoleDraft,
       startEditRole, addOrUpdateRoleDraft, removeCustomRole, restoreDefaultCustomRoles, saveCustomRoles,
       tab, saving, savingMenus, form, bankAccounts, menuState, menuGroups, featureToggleItems, isFeatureActive, isSettingsTabVisible, hasAnyVisibleSettingsTab,
-      logoFile, logoPreview, showWaToken, showUserPwd, testWaPhone, testingWa, showPushKey, testPushTitle, testPushMessage, testingPush, upgradingPwds, impersonatingId,
+      logoFile, logoPreview, showWaToken, showUserPwd, testWaPhone, testingWa, showPushKey, testPushTitle, testPushMessage, testingPush, testEmailIplTo, testingEmailIpl, emailQuotaInfo, upgradingPwds, impersonatingId,
       searchUser, filterUserRole, filterUserLogin, loadingUsers, activeHouseTotal, isActiveHouseUser, userLoginStats, filteredUsers,
-      waProviderOptions, waVars, waAutoReminderBool, pushNotifEnabledBool,
+      waProviderOptions, waVars, waAutoReminderBool, pushNotifEnabledBool, emailIplEnabledBool,
       users, userColumns, userPagination, kkOptions, userDialog, userForm, syncingOrphans,
       loadingDbStats, trimmingRows, backingUpDb, archivingYear, dbStats, dbSheetColumns, selectedArchiveYear, archiveYearOptions, selectedYearSummary, archiveConfirmDialog, archiveConfirmInput,
       loadDbStats, runTrimEmptyRows, runBackupOnly, openArchiveConfirmDialog, confirmArchiveCloseBook,
@@ -24511,7 +24637,7 @@ window.CompSettings = {
       isLoginToday, formatLoginTime, formatRupiah: SiwargaAPI.formatRupiah, formatDateTimeID: SiwargaAPI.formatDateTimeID, formatRibuan: SiwargaAPI.formatRibuan, parseRibuan: SiwargaAPI.parseRibuan, syncRibuanDom: SiwargaAPI.syncRibuanDom, loadUsers,
       addBankAccount, removeBankAccount, resetMenuDefaults, saveMenuConfig,
       fillDefaultWargaPwd, confirmUpgradeWargaPasswords, canLoginAs, confirmLoginAs,
-      onPickLogo, resetLogo, onChangeWaProvider, appendWaVar, runTestWa, runTestPush,
+      onPickLogo, resetLogo, onChangeWaProvider, appendWaVar, runTestWa, runTestPush, runTestEmailIpl,
       onSelectKk, onUserUsernameInput, saveProfile, runSetup, openUserDialog, submitUser, deleteUser, confirmSyncOrphans
     };
   }
