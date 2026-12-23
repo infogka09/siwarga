@@ -13931,7 +13931,7 @@ window.CompPresensi = {
 
     const shiftOptions = computed(() => {
       const r = String((props.user && props.user.role) || '').toLowerCase();
-      if (r === 'kebersihan') return ['Reguler', 'Pagi', 'Siang'];
+      if (r === 'kebersihan') return ['Reguler', 'Pagi', 'Malam'];
       return ['Pagi', 'Siang', 'Malam'];
     });
     const selectedShift = ref('Pagi');
