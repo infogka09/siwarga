@@ -1646,7 +1646,8 @@
       tab_whatsapp: true,
       tab_users: true,
       program_kerja: true,
-      presensi: true
+      presensi: true,
+      email_notif_ipl: true
     },
     _permissions: {
       finance_manage_roles: ['superadmin', 'admin', 'bendahara', 'ketua_rt'],
@@ -1673,7 +1674,7 @@
       parsed = {};
     }
     const defFeatures = DEFAULT_MENU_CONFIG._features || {
-      tab_profile: true, tab_push: true, tab_whatsapp: true, tab_users: true, program_kerja: true, presensi: true
+      tab_profile: true, tab_push: true, tab_whatsapp: true, tab_users: true, program_kerja: true, presensi: true, email_notif_ipl: true
     };
     const inFeatures = parsed._features || {};
     const mergedFeatures = {};
@@ -2302,7 +2303,7 @@
           ? inPerms.proker_denied_edit_roles.map(function (c) { return String(c || '').trim().toLowerCase(); }).filter(function (c) { return c && c !== 'superadmin' && c !== 'ketua_rt'; })
           : [];
         const defFeatures = DEFAULT_MENU_CONFIG._features || {
-          tab_profile: true, tab_push: true, tab_whatsapp: true, tab_users: true, program_kerja: true, presensi: true
+          tab_profile: true, tab_push: true, tab_whatsapp: true, tab_users: true, program_kerja: true, presensi: true, email_notif_ipl: true
         };
         const inFeatures = incoming._features || {};
         const sanitizedFeatures = {};
@@ -23498,7 +23499,7 @@ window.CompSettings = {
     }
     const menuState = reactive(SiwargaAPI.parseMenuConfig(props.settings));
     if (!menuState._features) {
-      menuState._features = { tab_profile: true, tab_push: true, tab_whatsapp: true, tab_users: true, program_kerja: true, presensi: true };
+      menuState._features = { tab_profile: true, tab_push: true, tab_whatsapp: true, tab_users: true, program_kerja: true, presensi: true, email_notif_ipl: true };
     }
 
     const featureToggleItems = [
@@ -23507,7 +23508,8 @@ window.CompSettings = {
       { key: 'tab_whatsapp', category: 'Tab Pengaturan', icon: 'chat', label: 'WhatsApp API', desc: 'Tab pengaturan WhatsApp API (Fonnte/Wablas/Meta) serta tombol kirim pengingat & log WA di menu Tagihan IPL.' },
       { key: 'tab_users', category: 'Tab Pengaturan', icon: 'manage_accounts', label: 'Akun Pengguna', desc: 'Tab manajemen tambah, edit, reset password/PIN, dan hapus akun pengguna warga, pengurus, & petugas.' },
       { key: 'program_kerja', category: 'Modul Tambahan', icon: 'assignment_turned_in', label: 'Program Kerja Divisi', desc: 'Modul penyusunan program kerja & ajuan anggaran per divisi, monitoring Ketua RT/Bendahara, & export Excel/PDF.' },
-      { key: 'presensi', category: 'Modul Tambahan', icon: 'badge', label: 'Presensi Security & Kebersihan', desc: 'Modul absen masuk/pulang selfie kamera (< 1 MB), validasi lokasi GPS radius perumahan, & rekap kehadiran petugas.' }
+      { key: 'presensi', category: 'Modul Tambahan', icon: 'badge', label: 'Presensi Security & Kebersihan', desc: 'Modul absen masuk/pulang selfie kamera (< 1 MB), validasi lokasi GPS radius perumahan, & rekap kehadiran petugas.' },
+      { key: 'email_notif_ipl', category: 'Modul Tambahan', icon: 'mark_email_read', label: 'Notifikasi Email Pembayaran IPL', desc: 'Kirim email otomatis ke warga saat bukti pembayaran IPL diverifikasi Lunas/Ditolak oleh pengurus maupun saat pelunasan rapel.' }
     ];
 
     function isFeatureActive(featureKey) {
@@ -23918,7 +23920,8 @@ window.CompSettings = {
             tab_whatsapp: isFeatureActive('tab_whatsapp'),
             tab_users: isFeatureActive('tab_users'),
             program_kerja: isFeatureActive('program_kerja'),
-            presensi: isFeatureActive('presensi')
+            presensi: isFeatureActive('presensi'),
+            email_notif_ipl: isFeatureActive('email_notif_ipl')
           },
           _permissions: {
             finance_manage_roles: (menuState._permissions && Array.isArray(menuState._permissions.finance_manage_roles))
@@ -24709,9 +24712,9 @@ window.CompProfile = {
                         v-model.trim="kkForm.email"
                         type="email"
                         outlined dense
-                        label="Email Warga (Notifikasi Bukti Lunas) *"
+                        :label="emailNotifIplEnabled ? 'Email Warga (Notifikasi Bukti Lunas) *' : 'Email Warga *'"
                         placeholder="nama@gmail.com"
-                        hint="Wajib diisi — menerima email otomatis saat pembayaran IPL diverifikasi"
+                        :hint="emailNotifIplEnabled ? 'Wajib diisi — menerima email otomatis saat pembayaran IPL diverifikasi' : 'Wajib diisi — alamat email aktif untuk data Kartu Keluarga & informasi RT'"
                         :rules="[
                           v => !!(v && String(v).trim()) || 'Alamat email wajib diisi',
                           v => isValidEmail(v) || 'Format alamat email tidak valid'
@@ -25819,6 +25822,7 @@ window.CompProfile = {
     }
 
     const roleMeta = computed(() => SiwargaAPI.getRoleMeta(profileUser.value.role || (props.user && props.user.role) || 'warga', props.settings));
+    const emailNotifIplEnabled = computed(() => SiwargaAPI.isFeatureEnabled('email_notif_ipl', props.settings));
 
     function isValidEmail(v) {
       return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(v || '').trim());
@@ -25834,7 +25838,7 @@ window.CompProfile = {
       docPreviewDialog, docPreviewTitle, docPreviewUrl, docPreviewOriginalUrl,
       kartuWargaDialog, kartuIncludeRtTtd, isKartuWargaReady, kartuWargaPreviewHtml, openMyKartuWarga, printMyKartuWarga,
       profileUser, keluarga, anggotaList, anggotaDialog, anggotaColumns,
-      accountForm, kkForm, wargaForm, pwdForm, initials, roleMeta,
+      accountForm, kkForm, wargaForm, pwdForm, initials, roleMeta, emailNotifIplEnabled,
       isDocImage, triggerDocPick, onPickDocFile, clearPendingDoc, openDocPreview, openSecureDoc,
       triggerPickFoto, onAvatarClick, onPickFotoNative, cancelPendingFoto, saveFotoOnly, confirmRemoveFoto,
       openNewAnggotaDialog, openEditAnggotaDialog, submitAnggota, confirmDeleteAnggota, submitProfile, submitPassword,
