@@ -23059,12 +23059,21 @@ window.CompSettings = {
               />
               <q-input
                 v-model="userForm.password"
-                :type="(userForm.role === 'security' || userForm.role === 'kebersihan') ? 'text' : 'password'"
+                :type="(showUserPwd || userForm.role === 'security' || userForm.role === 'kebersihan') ? 'text' : 'password'"
                 outlined dense
                 :label="(userForm.role === 'security' || userForm.role === 'kebersihan')
                   ? (userForm.id ? 'PIN 6 Digit Baru (Kosongkan jika tidak diubah)' : 'PIN 6 Digit Petugas *')
                   : (userForm.id ? 'Password Baru (Kosongkan jika tidak diubah)' : 'Password *')"
               >
+                <template #append>
+                  <q-icon
+                    :name="(showUserPwd || userForm.role === 'security' || userForm.role === 'kebersihan') ? 'visibility_off' : 'visibility'"
+                    class="cursor-pointer text-grey-7"
+                    @click="showUserPwd = !showUserPwd"
+                  >
+                    <q-tooltip>{{ showUserPwd ? 'Sembunyikan password' : 'Lihat password' }}</q-tooltip>
+                  </q-icon>
+                </template>
                 <template #after>
                   <q-btn
                     flat dense no-caps size="sm" color="teal-8" icon="vpn_key"
@@ -23424,6 +23433,7 @@ window.CompSettings = {
     const logoFile = ref(null);
     const logoPreview = ref('');
     const showWaToken = ref(false);
+    const showUserPwd = ref(false);
     const testWaPhone = ref('');
     const testingWa = ref(false);
     const showPushKey = ref(false);
@@ -23915,6 +23925,7 @@ window.CompSettings = {
         pwd += chars.charAt(Math.floor(Math.random() * chars.length));
       }
       userForm.password = pwd;
+      showUserPwd.value = true;
       $q.notify({ type: 'info', timeout: 7000, message: 'Password acak dibuat: ' + pwd + ' (catat & kirim ke warga secara pribadi)' });
     }
 
@@ -23939,6 +23950,7 @@ window.CompSettings = {
     }
 
     function openUserDialog(row) {
+      showUserPwd.value = false;
       Object.assign(userForm, row ? Object.assign({}, row, { password: '' }) : {
         id: '', username: '', nama: '', role: 'warga', kk_id: '', no_rumah: '', password: '', status: 'Aktif'
       });
@@ -24330,7 +24342,7 @@ window.CompSettings = {
       isCustomRoleAllowed, toggleCustomRoleMenu, isFinanceManageRoleAllowed, toggleFinanceManageRole, isReportTtdRoleAllowed, toggleReportTtdRole, prokerDivisionRoleOptions, isProkerDivEditAllowed, toggleProkerDivEdit, openRoleManager, resetRoleDraft,
       startEditRole, addOrUpdateRoleDraft, removeCustomRole, restoreDefaultCustomRoles, saveCustomRoles,
       tab, saving, savingMenus, form, bankAccounts, menuState, menuGroups,
-      logoFile, logoPreview, showWaToken, testWaPhone, testingWa, showPushKey, testPushTitle, testPushMessage, testingPush, upgradingPwds, impersonatingId,
+      logoFile, logoPreview, showWaToken, showUserPwd, testWaPhone, testingWa, showPushKey, testPushTitle, testPushMessage, testingPush, upgradingPwds, impersonatingId,
       searchUser, filterUserRole, filterUserLogin, loadingUsers, activeHouseTotal, isActiveHouseUser, userLoginStats, filteredUsers,
       waProviderOptions, waVars, waAutoReminderBool, pushNotifEnabledBool,
       users, userColumns, userPagination, kkOptions, userDialog, userForm, syncingOrphans,
