@@ -1646,6 +1646,7 @@
       tab_whatsapp: true,
       tab_users: true,
       tab_archive: false,
+      login_as: false,
       program_kerja: true,
       presensi: true,
       email_notif_ipl: true
@@ -1655,6 +1656,7 @@
       verif_revisi_roles: ['superadmin', 'admin', 'bendahara'],
       report_ttd_roles: ['superadmin', 'admin', 'bendahara', 'ketua_rt', 'sekretaris'],
       archive_access_roles: ['superadmin', 'ketua_rt'],
+      login_as_roles: ['superadmin', 'ketua_rt'],
       proker_denied_edit_roles: []
     },
     dashboard: { enabled: true, label: 'Dashboard Utama', roles: ['superadmin', 'admin', 'bendahara', 'warga'] },
@@ -1676,7 +1678,7 @@
       parsed = {};
     }
     const defFeatures = DEFAULT_MENU_CONFIG._features || {
-      tab_profile: true, tab_push: true, tab_whatsapp: true, tab_users: true, tab_archive: false, program_kerja: true, presensi: true, email_notif_ipl: true
+      tab_profile: true, tab_push: true, tab_whatsapp: true, tab_users: true, tab_archive: false, login_as: false, program_kerja: true, presensi: true, email_notif_ipl: true
     };
     const inFeatures = parsed._features || {};
     const mergedFeatures = {};
@@ -1702,6 +1704,9 @@
         archive_access_roles: (parsed._permissions && Array.isArray(parsed._permissions.archive_access_roles))
           ? parsed._permissions.archive_access_roles.map(function (c) { return String(c || '').trim().toLowerCase(); }).filter(Boolean)
           : DEFAULT_MENU_CONFIG._permissions.archive_access_roles.slice(),
+        login_as_roles: (parsed._permissions && Array.isArray(parsed._permissions.login_as_roles))
+          ? parsed._permissions.login_as_roles.map(function (c) { return String(c || '').trim().toLowerCase(); }).filter(Boolean)
+          : DEFAULT_MENU_CONFIG._permissions.login_as_roles.slice(),
         proker_denied_edit_roles: (parsed._permissions && Array.isArray(parsed._permissions.proker_denied_edit_roles))
           ? parsed._permissions.proker_denied_edit_roles.map(function (c) { return String(c || '').trim().toLowerCase(); }).filter(function (c) { return c && c !== 'superadmin' && c !== 'ketua_rt'; })
           : []
@@ -1735,6 +1740,18 @@
     const cfg = parseMenuConfig(settingsObj);
     const allowed = (cfg._permissions && Array.isArray(cfg._permissions.archive_access_roles))
       ? cfg._permissions.archive_access_roles
+      : [];
+    return allowed.indexOf(r) !== -1;
+  }
+
+  function canUseLoginAs(user, settingsObj) {
+    if (!user) return false;
+    const r = String(user.role || '').trim().toLowerCase();
+    if (r === 'superadmin') return true;
+    if (!isFeatureEnabled('login_as', settingsObj)) return false;
+    const cfg = parseMenuConfig(settingsObj);
+    const allowed = (cfg._permissions && Array.isArray(cfg._permissions.login_as_roles))
+      ? cfg._permissions.login_as_roles
       : [];
     return allowed.indexOf(r) !== -1;
   }
@@ -2319,11 +2336,15 @@
           ? inPerms.archive_access_roles.map(function (c) { return String(c || '').trim().toLowerCase(); }).filter(Boolean)
           : DEFAULT_MENU_CONFIG._permissions.archive_access_roles.slice();
         if (archiveRoles.indexOf('superadmin') === -1) archiveRoles.unshift('superadmin');
+        const loginAsRoles = Array.isArray(inPerms.login_as_roles)
+          ? inPerms.login_as_roles.map(function (c) { return String(c || '').trim().toLowerCase(); }).filter(Boolean)
+          : DEFAULT_MENU_CONFIG._permissions.login_as_roles.slice();
+        if (loginAsRoles.indexOf('superadmin') === -1) loginAsRoles.unshift('superadmin');
         const prokerDenied = Array.isArray(inPerms.proker_denied_edit_roles)
           ? inPerms.proker_denied_edit_roles.map(function (c) { return String(c || '').trim().toLowerCase(); }).filter(function (c) { return c && c !== 'superadmin' && c !== 'ketua_rt'; })
           : [];
         const defFeatures = DEFAULT_MENU_CONFIG._features || {
-          tab_profile: true, tab_push: true, tab_whatsapp: true, tab_users: true, tab_archive: false, program_kerja: true, presensi: true, email_notif_ipl: true
+          tab_profile: true, tab_push: true, tab_whatsapp: true, tab_users: true, tab_archive: false, login_as: false, program_kerja: true, presensi: true, email_notif_ipl: true
         };
         const inFeatures = incoming._features || {};
         const sanitizedFeatures = {};
@@ -2341,6 +2362,7 @@
             verif_revisi_roles: revRoles,
             report_ttd_roles: ttdRoles,
             archive_access_roles: archiveRoles,
+            login_as_roles: loginAsRoles,
             proker_denied_edit_roles: prokerDenied
           }
         };
@@ -4720,6 +4742,7 @@
     canAccessMenu: canAccessMenu,
     isFeatureEnabled: isFeatureEnabled,
     canAccessArchiveDb: canAccessArchiveDb,
+    canUseLoginAs: canUseLoginAs,
     canManageReportSignatures: function (user, settingsObj) {
       if (!user) return false;
       if (user.role === 'superadmin') return true;
@@ -22275,6 +22298,23 @@ window.CompSettings = {
                         {{ cr.label }}
                       </q-chip>
                     </div>
+                    <!-- Pilihan Peran yang Diberi Hak Akses Fitur Login As -->
+                    <div v-if="ft.key === 'login_as' && isFeatureActive('login_as')" class="row wrap items-center q-gutter-xs q-mt-xs">
+                      <span class="text-caption text-weight-medium text-deep-purple-9">Hak akses peran:</span>
+                      <q-chip dense size="sm" color="deep-purple-8" text-color="white" icon="verified_user">Superadmin (Selalu Aktif)</q-chip>
+                      <q-chip
+                        v-for="cr in adminCustomRoleOptions"
+                        :key="'las-' + cr.code"
+                        dense clickable size="sm"
+                        :outline="!isLoginAsRoleAllowed(cr.code)"
+                        :color="isLoginAsRoleAllowed(cr.code) ? (cr.color || 'teal-8') : 'grey-5'"
+                        :text-color="isLoginAsRoleAllowed(cr.code) ? 'white' : 'grey-7'"
+                        :icon="isLoginAsRoleAllowed(cr.code) ? 'check' : 'close'"
+                        @click="toggleLoginAsRole(cr.code)"
+                      >
+                        {{ cr.label }}
+                      </q-chip>
+                    </div>
                   </q-item-section>
                   <q-item-section side>
                     <q-toggle
@@ -23826,11 +23866,14 @@ window.CompSettings = {
     }
     const menuState = reactive(SiwargaAPI.parseMenuConfig(props.settings));
     if (!menuState._features) {
-      menuState._features = { tab_profile: true, tab_push: true, tab_whatsapp: true, tab_users: true, tab_archive: false, program_kerja: true, presensi: true, email_notif_ipl: true };
+      menuState._features = { tab_profile: true, tab_push: true, tab_whatsapp: true, tab_users: true, tab_archive: false, login_as: false, program_kerja: true, presensi: true, email_notif_ipl: true };
     }
     if (!menuState._permissions) menuState._permissions = {};
     if (!Array.isArray(menuState._permissions.archive_access_roles)) {
       menuState._permissions.archive_access_roles = ['superadmin', 'ketua_rt'];
+    }
+    if (!Array.isArray(menuState._permissions.login_as_roles)) {
+      menuState._permissions.login_as_roles = ['superadmin', 'ketua_rt'];
     }
 
     const featureToggleItems = [
@@ -23839,14 +23882,41 @@ window.CompSettings = {
       { key: 'tab_whatsapp', category: 'Tab Pengaturan', icon: 'chat', label: 'WhatsApp API', desc: 'Tab pengaturan WhatsApp API (Fonnte/Wablas/Meta) serta tombol kirim pengingat & log WA di menu Tagihan IPL.' },
       { key: 'tab_users', category: 'Tab Pengaturan', icon: 'manage_accounts', label: 'Akun Pengguna', desc: 'Tab manajemen tambah, edit, reset password/PIN, dan hapus akun pengguna warga, pengurus, & petugas.' },
       { key: 'tab_archive', category: 'Tab Pengaturan', icon: 'inventory_2', label: 'Arsip & Kapasitas DB', desc: 'Tab monitoring kapasitas Google Sheets, backup Drive, tutup buku tahunan, audit log, & pemantau keamanan (khusus peran terpilih saat ON).' },
+      { key: 'login_as', category: 'Keamanan & Support', icon: 'switch_account', label: 'Login As (Masuk Sebagai Pengguna)', desc: 'Izinkan peran pengurus terpilih masuk sementara ke akun pengguna lain tanpa password. Saat OFF, hanya Superadmin yang dapat memakainya untuk support.' },
       { key: 'program_kerja', category: 'Modul Tambahan', icon: 'assignment_turned_in', label: 'Program Kerja Divisi', desc: 'Modul penyusunan program kerja & ajuan anggaran per divisi, monitoring Ketua RT/Bendahara, & export Excel/PDF.' },
       { key: 'presensi', category: 'Modul Tambahan', icon: 'badge', label: 'Presensi Security & Kebersihan', desc: 'Modul absen masuk/pulang selfie kamera (< 1 MB), validasi lokasi GPS radius perumahan, & rekap kehadiran petugas.' },
       { key: 'email_notif_ipl', category: 'Tab & Modul', icon: 'mark_email_read', label: 'Notifikasi Email Pembayaran IPL', desc: 'Menampilkan tab Notif Email IPL di Pengaturan RT serta mengirim email otomatis ke warga saat bukti IPL diverifikasi Lunas/Ditolak atau rapel.' }
     ];
 
     function isFeatureActive(featureKey) {
-      if (!menuState._features) return featureKey !== 'tab_archive';
+      if (!menuState._features) return featureKey !== 'tab_archive' && featureKey !== 'login_as';
       return menuState._features[featureKey] !== false;
+    }
+
+    const adminCustomRoleOptions = computed(() =>
+      (customRoles.value || []).filter(cr => cr && cr.base_role === 'admin')
+    );
+
+    function isLoginAsRoleAllowed(roleCode) {
+      const c = String(roleCode || '').trim().toLowerCase();
+      if (c === 'superadmin') return true;
+      const list = (menuState._permissions && Array.isArray(menuState._permissions.login_as_roles))
+        ? menuState._permissions.login_as_roles
+        : [];
+      return list.indexOf(c) !== -1;
+    }
+
+    function toggleLoginAsRole(roleCode) {
+      const c = String(roleCode || '').trim().toLowerCase();
+      if (!c || c === 'superadmin') return;
+      if (!menuState._permissions) menuState._permissions = {};
+      if (!Array.isArray(menuState._permissions.login_as_roles)) {
+        menuState._permissions.login_as_roles = ['superadmin', 'ketua_rt'];
+      }
+      const list = menuState._permissions.login_as_roles;
+      const idx = list.indexOf(c);
+      if (idx === -1) list.push(c);
+      else list.splice(idx, 1);
     }
 
     function isArchiveRoleAllowed(roleCode) {
@@ -24122,9 +24192,14 @@ window.CompSettings = {
 
     function canLoginAs(row) {
       if (!row || !props.user) return false;
+      const effCfg = Object.assign({}, props.settings, { menu_config_json: JSON.stringify(menuState) });
+      if (!SiwargaAPI.canUseLoginAs(props.user, effCfg)) return false;
       if (String(row.id) === String(props.user.id)) return false;
       if (String(row.status || 'Aktif') !== 'Aktif') return false;
-      if (row.role === 'superadmin' && !isSuperadmin.value) return false;
+      const targetRole = String(row.role || '').trim().toLowerCase();
+      const myRole = String(props.user.role || '').trim().toLowerCase();
+      if (targetRole === 'superadmin' && !isSuperadmin.value) return false;
+      if (targetRole === 'ketua_rt' && !isSuperadmin.value && myRole !== 'ketua_rt') return false;
       return true;
     }
 
@@ -24318,6 +24393,7 @@ window.CompSettings = {
             tab_whatsapp: isFeatureActive('tab_whatsapp'),
             tab_users: isFeatureActive('tab_users'),
             tab_archive: isFeatureActive('tab_archive'),
+            login_as: isFeatureActive('login_as'),
             program_kerja: isFeatureActive('program_kerja'),
             presensi: isFeatureActive('presensi'),
             email_notif_ipl: isFeatureActive('email_notif_ipl')
@@ -24334,6 +24410,9 @@ window.CompSettings = {
               : ['superadmin', 'admin', 'bendahara', 'ketua_rt', 'sekretaris'],
             archive_access_roles: (menuState._permissions && Array.isArray(menuState._permissions.archive_access_roles))
               ? menuState._permissions.archive_access_roles.slice()
+              : ['superadmin', 'ketua_rt'],
+            login_as_roles: (menuState._permissions && Array.isArray(menuState._permissions.login_as_roles))
+              ? menuState._permissions.login_as_roles.slice()
               : ['superadmin', 'ketua_rt'],
             proker_denied_edit_roles: (menuState._permissions && Array.isArray(menuState._permissions.proker_denied_edit_roles))
               ? menuState._permissions.proker_denied_edit_roles.slice()
@@ -24916,7 +24995,7 @@ window.CompSettings = {
       getRoleBadgeColor, getRoleBadgeLabel, isWargaBaseRole, baseRoleShortLabel,
       isCustomRoleAllowed, toggleCustomRoleMenu, isFinanceManageRoleAllowed, toggleFinanceManageRole, isReportTtdRoleAllowed, toggleReportTtdRole, prokerDivisionRoleOptions, isProkerDivEditAllowed, toggleProkerDivEdit, openRoleManager, resetRoleDraft,
       startEditRole, addOrUpdateRoleDraft, removeCustomRole, restoreDefaultCustomRoles, saveCustomRoles,
-      tab, saving, savingMenus, form, bankAccounts, menuState, menuGroups, featureToggleItems, isFeatureActive, isArchiveRoleAllowed, toggleArchiveRole, canAccessArchiveTab, isSettingsTabVisible, hasAnyVisibleSettingsTab,
+      tab, saving, savingMenus, form, bankAccounts, menuState, menuGroups, featureToggleItems, isFeatureActive, isArchiveRoleAllowed, toggleArchiveRole, canAccessArchiveTab, adminCustomRoleOptions, isLoginAsRoleAllowed, toggleLoginAsRole, isSettingsTabVisible, hasAnyVisibleSettingsTab,
       logoFile, logoPreview, showWaToken, showUserPwd, testWaPhone, testingWa, showPushKey, testPushTitle, testPushMessage, testingPush, testEmailIplTo, testingEmailIpl, emailQuotaInfo, upgradingPwds, impersonatingId,
       searchUser, filterUserRole, filterUserLogin, loadingUsers, activeHouseTotal, isActiveHouseUser, userLoginStats, filteredUsers,
       waProviderOptions, waVars, waAutoReminderBool, pushNotifEnabledBool, emailIplEnabledBool,
