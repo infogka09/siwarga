@@ -15632,7 +15632,7 @@ window.CompFinanceIpl = {
           </q-card-section>
 
           <div class="bg-grey-2 q-px-md q-py-xs row items-center justify-between q-gutter-xs" style="border-bottom: 1px solid #e2e8f0;">
-            <div class="row items-center q-gutter-xs" v-if="proofItem.bukti_url && !proofItem.bukti_url.endsWith('/preview')">
+            <div class="row items-center q-gutter-xs" v-if="!proofItem._loading && !proofItem._error && proofItem._resolvedUrl && !proofItem._isPdf">
               <q-btn outline dense size="sm" color="grey-8" icon="zoom_out" @click="zoomProof(-0.25)" :disable="proofZoom <= 0.5">
                 <q-tooltip>Perkecil</q-tooltip>
               </q-btn>
@@ -15645,7 +15645,9 @@ window.CompFinanceIpl = {
               <q-btn outline dense size="sm" color="grey-8" icon="rotate_right" label="Putar" @click="rotateProof" />
               <span class="text-caption text-grey-6 gt-xs q-ml-xs">(Klik gambar untuk zoom cepat)</span>
             </div>
-            <div v-else class="text-caption text-grey-7">Pratinjau Dokumen Drive</div>
+            <div v-else class="text-caption text-grey-7">
+              {{ proofItem._loading ? 'Memuat dokumen terenkripsi...' : (proofItem._isPdf ? 'Pratinjau Dokumen PDF' : 'Pratinjau Bukti Pembayaran') }}
+            </div>
             <div class="row items-center q-gutter-xs">
               <q-btn
                 v-if="canDeleteProof(proofItem)"
@@ -15656,14 +15658,22 @@ window.CompFinanceIpl = {
                 @click="confirmDeleteProof(proofItem, true)"
               />
               <q-btn
-                v-if="proofItem.bukti_url"
-                outline dense size="sm"
+                v-if="proofItem._resolvedUrl"
+                outline dense no-caps size="sm"
+                color="teal-9"
+                icon="download"
+                label="Unduh"
+                type="a"
+                :href="proofItem._resolvedUrl"
+                :download="proofItem._fileName || ('Bukti_IPL_' + (proofItem.no_rumah || 'warga') + (proofItem._isPdf ? '.pdf' : '.jpg'))"
+              />
+              <q-btn
+                v-if="proofItem.bukti_id || proofItem.bukti_url"
+                outline dense no-caps size="sm"
                 color="indigo-8"
                 icon="open_in_new"
-                label="Buka Asli"
-                type="a"
-                :href="proofItem.bukti_url"
-                target="_blank"
+                label="Buka Tab Baru"
+                @click="openProofInNewTab(proofItem)"
               />
             </div>
           </div>
@@ -15672,14 +15682,25 @@ window.CompFinanceIpl = {
             class="q-pa-md text-center"
             style="background: #1e293b; min-height: 360px; max-height: 72vh; overflow: auto;"
           >
+            <div v-if="proofItem._loading" class="column items-center justify-center text-white q-py-xl" style="min-height: 300px;">
+              <q-spinner-dots color="teal-3" size="46px" />
+              <div class="text-body2 q-mt-md text-teal-1">Memuat bukti pembayaran secara aman...</div>
+              <div class="text-caption text-grey-4 q-mt-xs">Mengambil file dari Google Drive Private melalui server</div>
+            </div>
+            <div v-else-if="proofItem._error" class="column items-center justify-center text-white q-py-xl" style="min-height: 300px;">
+              <q-icon name="error_outline" color="amber-4" size="48px" />
+              <div class="text-subtitle2 q-mt-sm text-amber-2">Gagal Memuat Pratinjau Dokumen</div>
+              <div class="text-caption text-grey-3 q-mt-xs q-mb-md" style="max-width: 440px;">{{ proofItem._error }}</div>
+              <q-btn unelevated dense no-caps color="teal-7" icon="refresh" label="Coba Muat Ulang" @click="openProofPreview(proofItem)" />
+            </div>
             <iframe
-              v-if="proofItem.bukti_url && proofItem.bukti_url.endsWith('/preview')"
-              :src="proofItem.bukti_url"
+              v-else-if="proofItem._resolvedUrl && proofItem._isPdf"
+              :src="proofItem._resolvedUrl"
               style="width: 100%; height: 66vh; border: none; border-radius: 8px; background: #fff;"
             />
             <img
-              v-else-if="proofItem.bukti_url"
-              :src="proofItem.bukti_url"
+              v-else-if="proofItem._resolvedUrl"
+              :src="proofItem._resolvedUrl"
               alt="Bukti pembayaran"
               @click="toggleProofZoom"
               :style="proofZoom > 1
@@ -16535,18 +16556,56 @@ window.CompFinanceIpl = {
     }
 
     async function openProofPreview(bill) {
-      proofItem.value = Object.assign({}, bill || {});
+      const rawUrl = String((bill && (bill._origBuktiUrl || bill.bukti_url)) || '').trim();
+      const isDirectData = rawUrl.startsWith('data:');
+      const isDirectPdf = rawUrl.startsWith('data:application/pdf');
+      proofItem.value = Object.assign({}, bill || {}, {
+        _origBuktiUrl: rawUrl,
+        _loading: !isDirectData,
+        _error: '',
+        _resolvedUrl: isDirectData ? rawUrl : '',
+        _isPdf: isDirectPdf,
+        _fileName: ''
+      });
       proofZoom.value = 1;
       proofRotate.value = 0;
       proofDialog.value = true;
-      if (bill && (bill.bukti_id || bill.bukti_url) && !String(bill.bukti_url || '').startsWith('data:')) {
+      if (!isDirectData && bill && (bill.bukti_id || rawUrl)) {
         try {
-          const res = await SiwargaAPI.fetchPrivateDriveFile(bill.bukti_id, bill.bukti_url);
+          const res = await SiwargaAPI.fetchPrivateDriveFile(bill.bukti_id, rawUrl);
           if (res && (res.dataUrl || res.objectUrl)) {
-            const resolvedUrl = (res.mimeType === 'application/pdf') ? (res.objectUrl || res.dataUrl) : (res.dataUrl || res.objectUrl);
-            proofItem.value = Object.assign({}, proofItem.value, { bukti_url: resolvedUrl });
+            const mime = String(res.mimeType || '').toLowerCase();
+            const isPdf = mime === 'application/pdf' || /\.pdf$/i.test(String(res.fileName || ''));
+            const resolvedUrl = isPdf ? (res.objectUrl || res.dataUrl) : (res.dataUrl || res.objectUrl);
+            proofItem.value = Object.assign({}, proofItem.value, {
+              _loading: false,
+              _error: '',
+              _resolvedUrl: resolvedUrl,
+              _isPdf: isPdf,
+              _fileName: res.fileName || ''
+            });
+          } else {
+            proofItem.value = Object.assign({}, proofItem.value, {
+              _loading: false,
+              _error: 'File bukti pembayaran tidak ditemukan atau kosong.'
+            });
           }
-        } catch (e) {}
+        } catch (err) {
+          proofItem.value = Object.assign({}, proofItem.value, {
+            _loading: false,
+            _error: (err && err.message) ? err.message : 'Gagal mengambil file bukti dari Google Drive.'
+          });
+        }
+      }
+    }
+
+    async function openProofInNewTab(bill) {
+      if (!bill) return;
+      try {
+        const rawUrl = String(bill._origBuktiUrl || bill.bukti_url || '').trim();
+        await SiwargaAPI.openPrivateDriveFile(bill.bukti_id, rawUrl, 'Bukti Bayar — Rumah ' + (bill.no_rumah || '-'));
+      } catch (err) {
+        $q.notify({ type: 'negative', message: (err && err.message) || 'Gagal membuka dokumen bukti.' });
       }
     }
 
@@ -17138,7 +17197,7 @@ window.CompFinanceIpl = {
       exportingExcel, excelPeriodLabel, excelCounts, exportIplExcel,
       statusColor, loadData, openGenerateDialog, submitGenerate,
       openUploadDialog, onPickFile, triggerUploadCamera, triggerUploadGallery, onUploadCameraPicked, submitUpload, openRapelDialog, filterKkSelect, filterRapelPeriodeSelect, addAllUnpaidToCustom, onSelectRapelKk, setRapelEndCurrent, setRapelEndYear, onPickRapelFile, triggerRapelCamera, triggerRapelGallery, onRapelCameraPicked, submitRapel,
-      openProofPreview, deletingProofId, canDeleteProof, confirmDeleteProof, zoomProof, toggleProofZoom, rotateProof, resetProofView, copyRekening,
+      openProofPreview, openProofInNewTab, deletingProofId, canDeleteProof, confirmDeleteProof, zoomProof, toggleProofZoom, rotateProof, resetProofView, copyRekening,
       buildWaMeLink, sendSingleWa, openWaBulkDialog, selectAllWa, submitWaBulk, openWaLogDialog,
       formatRupiah: SiwargaAPI.formatRupiah, formatRibuan: SiwargaAPI.formatRibuan, parseRibuan: SiwargaAPI.parseRibuan, syncRibuanDom: SiwargaAPI.syncRibuanDom, formatDateID: SiwargaAPI.formatDateID, formatPeriodeID: SiwargaAPI.formatPeriodeID, formatPeriodsSummary: SiwargaAPI.formatPeriodsSummary
     };
@@ -17239,22 +17298,20 @@ window.CompFinanceVerif = {
                     </div>
 
                     <div class="q-mt-md text-center" v-if="item.bukti_url">
-                      <template v-if="!item.bukti_url.endsWith('/preview')">
+                      <template v-if="String(item.bukti_url || '').startsWith('data:image/')">
                         <div class="relative-position inline-block cursor-pointer" @click="openProofPreview(item)">
                           <img :src="item.bukti_url" class="proof-thumb" style="max-height: 220px; cursor: zoom-in;" alt="Bukti transfer" />
                           <q-tooltip>Klik untuk memperbesar / preview bukti transfer</q-tooltip>
                         </div>
-                        <div class="row justify-center q-gutter-xs q-mt-xs">
-                          <q-btn flat dense no-caps size="sm" color="teal-9" icon="zoom_in" label="Perbesar / Preview" @click="openProofPreview(item)" />
-                          <q-btn flat dense no-caps size="sm" color="indigo-7" icon="open_in_new" label="Buka Tab Baru" type="a" :href="item.bukti_url" target="_blank" />
-                        </div>
                       </template>
-                      <template v-else>
-                        <div class="row justify-center q-gutter-xs">
-                          <q-btn outline dense color="teal-8" icon="visibility" label="Preview Bukti" @click="openProofPreview(item)" />
-                          <q-btn outline dense color="indigo-8" icon="open_in_new" label="Buka di Drive" type="a" :href="item.bukti_url" target="_blank" />
-                        </div>
-                      </template>
+                      <div v-else class="q-pa-sm rounded-borders bg-grey-1 text-caption text-grey-8 q-mb-xs" style="border: 1px dashed #cbd5e1;">
+                        <q-icon :name="String(item.bukti_url || '').endsWith('/preview') ? 'picture_as_pdf' : 'image'" :color="String(item.bukti_url || '').endsWith('/preview') ? 'red-7' : 'teal-8'" size="22px" class="q-mr-xs" />
+                        <span>Lampiran {{ String(item.bukti_url || '').endsWith('/preview') ? 'Dokumen PDF' : 'Foto' }} Bukti Transfer Tersimpan (Private Drive)</span>
+                      </div>
+                      <div class="row justify-center q-gutter-xs q-mt-xs">
+                        <q-btn unelevated dense no-caps size="sm" color="teal-8" icon="visibility" label="Preview Bukti" class="q-px-sm" @click="openProofPreview(item)" />
+                        <q-btn outline dense no-caps size="sm" color="indigo-8" icon="open_in_new" label="Buka Tab Baru" class="q-px-sm" @click="openProofInNewTab(item)" />
+                      </div>
                     </div>
                     <div v-else class="q-mt-md q-pa-sm bg-amber-1 text-amber-10 text-caption rounded-borders">
                       <q-icon name="info" /> Tanpa lampiran gambar (pembayaran tunai / catatan manual).
@@ -17563,7 +17620,7 @@ window.CompFinanceVerif = {
 
           <!-- Toolbar Zoom & Putar -->
           <div class="bg-grey-2 q-px-md q-py-xs row items-center justify-between q-gutter-xs" style="border-bottom: 1px solid #e2e8f0;">
-            <div class="row items-center q-gutter-xs" v-if="proofItem.bukti_url && !proofItem.bukti_url.endsWith('/preview')">
+            <div class="row items-center q-gutter-xs" v-if="!proofItem._loading && !proofItem._error && proofItem._resolvedUrl && !proofItem._isPdf">
               <q-btn outline dense size="sm" color="grey-8" icon="zoom_out" @click="zoomProof(-0.25)" :disable="proofZoom <= 0.5">
                 <q-tooltip>Perkecil</q-tooltip>
               </q-btn>
@@ -17575,17 +17632,29 @@ window.CompFinanceVerif = {
               </q-btn>
               <q-btn outline dense size="sm" color="grey-8" icon="rotate_right" label="Putar" @click="rotateProof" />
             </div>
-            <div v-else class="text-caption text-grey-7">Pratinjau Dokumen Drive</div>
-            <q-btn
-              v-if="proofItem.bukti_url"
-              outline dense size="sm"
-              color="indigo-8"
-              icon="open_in_new"
-              label="Buka Asli"
-              type="a"
-              :href="proofItem.bukti_url"
-              target="_blank"
-            />
+            <div v-else class="text-caption text-grey-7">
+              {{ proofItem._loading ? 'Memuat dokumen terenkripsi...' : (proofItem._isPdf ? 'Pratinjau Dokumen PDF' : 'Pratinjau Bukti Pembayaran') }}
+            </div>
+            <div class="row items-center q-gutter-xs">
+              <q-btn
+                v-if="proofItem._resolvedUrl"
+                outline dense no-caps size="sm"
+                color="teal-9"
+                icon="download"
+                label="Unduh"
+                type="a"
+                :href="proofItem._resolvedUrl"
+                :download="proofItem._fileName || ('Bukti_IPL_' + (proofItem.no_rumah || 'warga') + (proofItem._isPdf ? '.pdf' : '.jpg'))"
+              />
+              <q-btn
+                v-if="proofItem.bukti_id || proofItem.bukti_url"
+                outline dense no-caps size="sm"
+                color="indigo-8"
+                icon="open_in_new"
+                label="Buka Tab Baru"
+                @click="openProofInNewTab(proofItem)"
+              />
+            </div>
           </div>
 
           <!-- Area Gambar / Dokumen -->
@@ -17593,14 +17662,25 @@ window.CompFinanceVerif = {
             class="q-pa-md text-center"
             style="background: #1e293b; min-height: 360px; max-height: 72vh; overflow: auto;"
           >
+            <div v-if="proofItem._loading" class="column items-center justify-center text-white q-py-xl" style="min-height: 300px;">
+              <q-spinner-dots color="teal-3" size="46px" />
+              <div class="text-body2 q-mt-md text-teal-1">Memuat bukti pembayaran secara aman...</div>
+              <div class="text-caption text-grey-4 q-mt-xs">Mengambil file dari Google Drive Private melalui server</div>
+            </div>
+            <div v-else-if="proofItem._error" class="column items-center justify-center text-white q-py-xl" style="min-height: 300px;">
+              <q-icon name="error_outline" color="amber-4" size="48px" />
+              <div class="text-subtitle2 q-mt-sm text-amber-2">Gagal Memuat Pratinjau Dokumen</div>
+              <div class="text-caption text-grey-3 q-mt-xs q-mb-md" style="max-width: 440px;">{{ proofItem._error }}</div>
+              <q-btn unelevated dense no-caps color="teal-7" icon="refresh" label="Coba Muat Ulang" @click="openProofPreview(proofItem)" />
+            </div>
             <iframe
-              v-if="proofItem.bukti_url && proofItem.bukti_url.endsWith('/preview')"
-              :src="proofItem.bukti_url"
+              v-else-if="proofItem._resolvedUrl && proofItem._isPdf"
+              :src="proofItem._resolvedUrl"
               style="width: 100%; height: 66vh; border: none; border-radius: 8px; background: #fff;"
             />
             <img
-              v-else-if="proofItem.bukti_url"
-              :src="proofItem.bukti_url"
+              v-else-if="proofItem._resolvedUrl"
+              :src="proofItem._resolvedUrl"
               alt="Preview Bukti Transfer"
               @click="proofZoom = proofZoom > 1 ? 1 : 2"
               :style="proofZoom > 1
@@ -17814,18 +17894,56 @@ window.CompFinanceVerif = {
     }
 
     async function openProofPreview(item) {
-      proofItem.value = Object.assign({}, item || {});
+      const rawUrl = String((item && (item._origBuktiUrl || item.bukti_url)) || '').trim();
+      const isDirectData = rawUrl.startsWith('data:');
+      const isDirectPdf = rawUrl.startsWith('data:application/pdf');
+      proofItem.value = Object.assign({}, item || {}, {
+        _origBuktiUrl: rawUrl,
+        _loading: !isDirectData,
+        _error: '',
+        _resolvedUrl: isDirectData ? rawUrl : '',
+        _isPdf: isDirectPdf,
+        _fileName: ''
+      });
       proofZoom.value = 1;
       proofRotate.value = 0;
       proofDialog.value = true;
-      if (item && (item.bukti_id || item.bukti_url) && !String(item.bukti_url || '').startsWith('data:')) {
+      if (!isDirectData && item && (item.bukti_id || rawUrl)) {
         try {
-          const res = await SiwargaAPI.fetchPrivateDriveFile(item.bukti_id, item.bukti_url);
+          const res = await SiwargaAPI.fetchPrivateDriveFile(item.bukti_id, rawUrl);
           if (res && (res.dataUrl || res.objectUrl)) {
-            const resolvedUrl = (res.mimeType === 'application/pdf') ? (res.objectUrl || res.dataUrl) : (res.dataUrl || res.objectUrl);
-            proofItem.value = Object.assign({}, proofItem.value, { bukti_url: resolvedUrl });
+            const mime = String(res.mimeType || '').toLowerCase();
+            const isPdf = mime === 'application/pdf' || /\.pdf$/i.test(String(res.fileName || ''));
+            const resolvedUrl = isPdf ? (res.objectUrl || res.dataUrl) : (res.dataUrl || res.objectUrl);
+            proofItem.value = Object.assign({}, proofItem.value, {
+              _loading: false,
+              _error: '',
+              _resolvedUrl: resolvedUrl,
+              _isPdf: isPdf,
+              _fileName: res.fileName || ''
+            });
+          } else {
+            proofItem.value = Object.assign({}, proofItem.value, {
+              _loading: false,
+              _error: 'File bukti pembayaran tidak ditemukan atau kosong.'
+            });
           }
-        } catch (e) {}
+        } catch (err) {
+          proofItem.value = Object.assign({}, proofItem.value, {
+            _loading: false,
+            _error: (err && err.message) ? err.message : 'Gagal mengambil file bukti dari Google Drive.'
+          });
+        }
+      }
+    }
+
+    async function openProofInNewTab(item) {
+      if (!item) return;
+      try {
+        const rawUrl = String(item._origBuktiUrl || item.bukti_url || '').trim();
+        await SiwargaAPI.openPrivateDriveFile(item.bukti_id, rawUrl, 'Bukti Bayar · Rumah ' + (item.no_rumah || '-'));
+      } catch (err) {
+        $q.notify({ type: 'negative', message: (err && err.message) || 'Gagal membuka dokumen bukti.' });
       }
     }
 
@@ -17954,7 +18072,7 @@ window.CompFinanceVerif = {
       actionDialog, actionType, selectedItem, catatanBendahara, revertTargetStatus, deleteProofOnAction, deletingProofId,
       approveMode, approveModeOptions, rekeningLamaInfo, addToLegacyCard, canEditLegacyCard, hasLegacyNoteHint, isLegacyApproved, onChangeApproveMode,
       proofDialog, proofItem, proofZoom, proofRotate,
-      loadData, openActionDialog, submitVerify, confirmDeleteProof, openProofPreview, zoomProof, rotateProof, resetProofView, verifyFromPreview,
+      loadData, openActionDialog, submitVerify, confirmDeleteProof, openProofPreview, openProofInNewTab, zoomProof, rotateProof, resetProofView, verifyFromPreview,
       formatRupiah: SiwargaAPI.formatRupiah, formatDateID: SiwargaAPI.formatDateID, formatPeriodeID: SiwargaAPI.formatPeriodeID
     };
   }
@@ -18387,7 +18505,7 @@ window.CompFinanceKas = {
 
           <!-- Toolbar Zoom & Putar -->
           <div class="bg-grey-2 q-px-md q-py-xs row items-center justify-between q-gutter-xs" style="border-bottom: 1px solid #e2e8f0;">
-            <div class="row items-center q-gutter-xs" v-if="buktiItem.bukti_url && !buktiItem.bukti_url.endsWith('/preview')">
+            <div class="row items-center q-gutter-xs" v-if="!buktiItem._loading && !buktiItem._error && buktiItem._resolvedUrl && !buktiItem._isPdf">
               <q-btn outline dense size="sm" color="grey-8" icon="zoom_out" @click="zoomBukti(-0.25)" :disable="buktiZoom <= 0.5">
                 <q-tooltip>Perkecil</q-tooltip>
               </q-btn>
@@ -18400,17 +18518,29 @@ window.CompFinanceKas = {
               <q-btn outline dense size="sm" color="grey-8" icon="rotate_right" label="Putar" @click="rotateBukti" />
               <span class="text-caption text-grey-6 gt-xs q-ml-xs">(Klik gambar untuk zoom cepat)</span>
             </div>
-            <div v-else class="text-caption text-grey-7">Pratinjau Dokumen Drive</div>
-            <q-btn
-              v-if="buktiItem.bukti_url"
-              outline dense size="sm"
-              color="indigo-8"
-              icon="open_in_new"
-              label="Buka Asli"
-              type="a"
-              :href="buktiItem.bukti_url"
-              target="_blank"
-            />
+            <div v-else class="text-caption text-grey-7">
+              {{ buktiItem._loading ? 'Memuat dokumen terenkripsi...' : (buktiItem._isPdf ? 'Pratinjau Dokumen PDF' : 'Pratinjau Bukti Kas') }}
+            </div>
+            <div class="row items-center q-gutter-xs">
+              <q-btn
+                v-if="buktiItem._resolvedUrl"
+                outline dense no-caps size="sm"
+                color="teal-9"
+                icon="download"
+                label="Unduh"
+                type="a"
+                :href="buktiItem._resolvedUrl"
+                :download="buktiItem._fileName || ('Bukti_Kas_' + (buktiItem.id || 'nota') + (buktiItem._isPdf ? '.pdf' : '.jpg'))"
+              />
+              <q-btn
+                v-if="buktiItem.bukti_id || buktiItem.bukti_url"
+                outline dense no-caps size="sm"
+                color="indigo-8"
+                icon="open_in_new"
+                label="Buka Tab Baru"
+                @click="openBuktiInNewTab(buktiItem)"
+              />
+            </div>
           </div>
 
           <!-- Area Gambar / Dokumen Scrollable -->
@@ -18418,14 +18548,25 @@ window.CompFinanceKas = {
             class="q-pa-md text-center"
             style="background: #1e293b; min-height: 360px; max-height: 72vh; overflow: auto;"
           >
+            <div v-if="buktiItem._loading" class="column items-center justify-center text-white q-py-xl" style="min-height: 300px;">
+              <q-spinner-dots color="teal-3" size="46px" />
+              <div class="text-body2 q-mt-md text-teal-1">Memuat bukti transaksi secara aman...</div>
+              <div class="text-caption text-grey-4 q-mt-xs">Mengambil file dari Google Drive Private melalui server</div>
+            </div>
+            <div v-else-if="buktiItem._error" class="column items-center justify-center text-white q-py-xl" style="min-height: 300px;">
+              <q-icon name="error_outline" color="amber-4" size="48px" />
+              <div class="text-subtitle2 q-mt-sm text-amber-2">Gagal Memuat Pratinjau Dokumen</div>
+              <div class="text-caption text-grey-3 q-mt-xs q-mb-md" style="max-width: 440px;">{{ buktiItem._error }}</div>
+              <q-btn unelevated dense no-caps color="teal-7" icon="refresh" label="Coba Muat Ulang" @click="viewBukti(buktiItem)" />
+            </div>
             <iframe
-              v-if="buktiItem.bukti_url && buktiItem.bukti_url.endsWith('/preview')"
-              :src="buktiItem.bukti_url"
+              v-else-if="buktiItem._resolvedUrl && buktiItem._isPdf"
+              :src="buktiItem._resolvedUrl"
               style="width: 100%; height: 66vh; border: none; border-radius: 8px; background: #fff;"
             />
             <img
-              v-else-if="buktiItem.bukti_url"
-              :src="buktiItem.bukti_url"
+              v-else-if="buktiItem._resolvedUrl"
+              :src="buktiItem._resolvedUrl"
               alt="Nota kas"
               @click="toggleBuktiZoom"
               :style="buktiZoom > 1
@@ -19275,18 +19416,56 @@ window.CompFinanceKas = {
     }
 
     async function viewBukti(row) {
-      buktiItem.value = Object.assign({}, row || {});
+      const rawUrl = String((row && (row._origBuktiUrl || row.bukti_url)) || '').trim();
+      const isDirectData = rawUrl.startsWith('data:');
+      const isDirectPdf = rawUrl.startsWith('data:application/pdf');
+      buktiItem.value = Object.assign({}, row || {}, {
+        _origBuktiUrl: rawUrl,
+        _loading: !isDirectData,
+        _error: '',
+        _resolvedUrl: isDirectData ? rawUrl : '',
+        _isPdf: isDirectPdf,
+        _fileName: ''
+      });
       buktiZoom.value = 1;
       buktiRotate.value = 0;
       buktiDialog.value = true;
-      if (row && (row.bukti_id || row.bukti_url) && !String(row.bukti_url || '').startsWith('data:')) {
+      if (!isDirectData && row && (row.bukti_id || rawUrl)) {
         try {
-          const res = await SiwargaAPI.fetchPrivateDriveFile(row.bukti_id, row.bukti_url);
+          const res = await SiwargaAPI.fetchPrivateDriveFile(row.bukti_id, rawUrl);
           if (res && (res.dataUrl || res.objectUrl)) {
-            const resolvedUrl = (res.mimeType === 'application/pdf') ? (res.objectUrl || res.dataUrl) : (res.dataUrl || res.objectUrl);
-            buktiItem.value = Object.assign({}, buktiItem.value, { bukti_url: resolvedUrl });
+            const mime = String(res.mimeType || '').toLowerCase();
+            const isPdf = mime === 'application/pdf' || /\.pdf$/i.test(String(res.fileName || ''));
+            const resolvedUrl = isPdf ? (res.objectUrl || res.dataUrl) : (res.dataUrl || res.objectUrl);
+            buktiItem.value = Object.assign({}, buktiItem.value, {
+              _loading: false,
+              _error: '',
+              _resolvedUrl: resolvedUrl,
+              _isPdf: isPdf,
+              _fileName: res.fileName || ''
+            });
+          } else {
+            buktiItem.value = Object.assign({}, buktiItem.value, {
+              _loading: false,
+              _error: 'File bukti transaksi tidak ditemukan atau kosong.'
+            });
           }
-        } catch (e) {}
+        } catch (err) {
+          buktiItem.value = Object.assign({}, buktiItem.value, {
+            _loading: false,
+            _error: (err && err.message) ? err.message : 'Gagal mengambil file bukti dari Google Drive.'
+          });
+        }
+      }
+    }
+
+    async function openBuktiInNewTab(row) {
+      if (!row) return;
+      try {
+        const rawUrl = String(row._origBuktiUrl || row.bukti_url || '').trim();
+        await SiwargaAPI.openPrivateDriveFile(row.bukti_id, rawUrl, 'Bukti Kas — ' + (row.kategori || 'Transaksi'));
+      } catch (err) {
+        $q.notify({ type: 'negative', message: (err && err.message) || 'Gagal membuka dokumen bukti kas.' });
       }
     }
 
@@ -20221,7 +20400,7 @@ window.CompFinanceKas = {
       kategoriList, filteredKategoriList, katDialog, katFilterTipe, savingKat, katForm,
       buktiDialog, buktiItem, buktiZoom, buktiRotate,
       bankSelectOptions, selectedBankAccount, onMetodeChange, copyBankNorek,
-      onTipeChange, openForm, submitForm, deleteTx, viewBukti, zoomBukti, toggleBuktiZoom, rotateBukti, resetBuktiView,
+      onTipeChange, openForm, submitForm, deleteTx, viewBukti, openBuktiInNewTab, zoomBukti, toggleBuktiZoom, rotateBukti, resetBuktiView,
       openKatDialog, resetKatForm, editKategori, submitKategori, toggleKategori,
       payrollDialog, payrollTab, payrollPeriodeOptions, payrollStaff, activePayrollStaff, savingStaff,
       generatingPdf, savingKwitansiKas, kwUraianTouched, kwOpts, kwForm, kwNetTotal, bendaharaDisplayName,
