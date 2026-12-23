@@ -1640,6 +1640,14 @@
 
   const DEFAULT_MENU_CONFIG = {
     _groups: { portal: 'MENU UTAMA', finance: 'SIWARGA FINANCE' },
+    _features: {
+      tab_profile: true,
+      tab_push: true,
+      tab_whatsapp: true,
+      tab_users: true,
+      program_kerja: true,
+      presensi: true
+    },
     _permissions: {
       finance_manage_roles: ['superadmin', 'admin', 'bendahara', 'ketua_rt'],
       verif_revisi_roles: ['superadmin', 'admin', 'bendahara'],
@@ -1664,11 +1672,20 @@
     } catch (e) {
       parsed = {};
     }
+    const defFeatures = DEFAULT_MENU_CONFIG._features || {
+      tab_profile: true, tab_push: true, tab_whatsapp: true, tab_users: true, program_kerja: true, presensi: true
+    };
+    const inFeatures = parsed._features || {};
+    const mergedFeatures = {};
+    Object.keys(defFeatures).forEach(function (fk) {
+      mergedFeatures[fk] = inFeatures[fk] !== undefined ? Boolean(inFeatures[fk]) : Boolean(defFeatures[fk]);
+    });
     const merged = {
       _groups: {
         portal: (parsed._groups && String(parsed._groups.portal || '').trim()) || DEFAULT_MENU_CONFIG._groups.portal,
         finance: (parsed._groups && String(parsed._groups.finance || '').trim()) || DEFAULT_MENU_CONFIG._groups.finance
       },
+      _features: mergedFeatures,
       _permissions: {
         finance_manage_roles: (parsed._permissions && Array.isArray(parsed._permissions.finance_manage_roles))
           ? parsed._permissions.finance_manage_roles.slice()
@@ -1685,7 +1702,7 @@
       }
     };
     Object.keys(DEFAULT_MENU_CONFIG).forEach(function (key) {
-      if (key === '_groups' || key === '_permissions') return;
+      if (key === '_groups' || key === '_permissions' || key === '_features') return;
       const def = DEFAULT_MENU_CONFIG[key];
       const cur = parsed[key] || {};
       merged[key] = {
@@ -1696,6 +1713,12 @@
       };
     });
     return merged;
+  }
+
+  function isFeatureEnabled(featureKey, settingsObj) {
+    const cfg = parseMenuConfig(settingsObj);
+    if (!cfg || !cfg._features) return true;
+    return cfg._features[featureKey] !== false;
   }
 
   const CORE_ROLES = [
@@ -2278,11 +2301,20 @@
         const prokerDenied = Array.isArray(inPerms.proker_denied_edit_roles)
           ? inPerms.proker_denied_edit_roles.map(function (c) { return String(c || '').trim().toLowerCase(); }).filter(function (c) { return c && c !== 'superadmin' && c !== 'ketua_rt'; })
           : [];
+        const defFeatures = DEFAULT_MENU_CONFIG._features || {
+          tab_profile: true, tab_push: true, tab_whatsapp: true, tab_users: true, program_kerja: true, presensi: true
+        };
+        const inFeatures = incoming._features || {};
+        const sanitizedFeatures = {};
+        Object.keys(defFeatures).forEach(function (fk) {
+          sanitizedFeatures[fk] = inFeatures[fk] !== undefined ? Boolean(inFeatures[fk]) : Boolean(defFeatures[fk]);
+        });
         const sanitized = {
           _groups: {
             portal: String(inGroups.portal || '').trim() || DEFAULT_MENU_CONFIG._groups.portal,
             finance: String(inGroups.finance || '').trim() || DEFAULT_MENU_CONFIG._groups.finance
           },
+          _features: sanitizedFeatures,
           _permissions: {
             finance_manage_roles: finRoles,
             verif_revisi_roles: revRoles,
@@ -2291,7 +2323,7 @@
           }
         };
         Object.keys(DEFAULT_MENU_CONFIG).forEach(function (key) {
-          if (key === '_groups' || key === '_permissions') return;
+          if (key === '_groups' || key === '_permissions' || key === '_features') return;
           const def = DEFAULT_MENU_CONFIG[key];
           const item = incoming[key] || {};
           const roles = Array.isArray(item.roles) ? item.roles.slice() : def.roles.slice();
@@ -4656,6 +4688,7 @@
     canManageFinance: canManageFinance,
     isWargaRole: isWargaRole,
     canAccessMenu: canAccessMenu,
+    isFeatureEnabled: isFeatureEnabled,
     canManageReportSignatures: function (user, settingsObj) {
       if (!user) return false;
       if (user.role === 'superadmin') return true;
@@ -12098,8 +12131,9 @@ window.CompKegiatan = {
     const isAdmin = computed(() => SiwargaAPI.isAdminRole(props.user, props.settings));
     const canRespond = computed(() => SiwargaAPI.isFinanceStaff(props.user, props.settings));
     const canAccessProker = computed(() => {
+      if (!SiwargaAPI.isFeatureEnabled('program_kerja', props.settings)) return false;
       const r = String((props.user && props.user.role) || '').trim().toLowerCase();
-      return Boolean(r && r !== 'warga');
+      return Boolean(r && r !== 'warga' && r !== 'security' && r !== 'kebersihan');
     });
     const tab = ref(props.initialTab === 'proker' && canAccessProker.value ? 'proker' : 'kegiatan');
     watch(() => props.initialTab, (val) => {
@@ -12137,7 +12171,7 @@ window.CompKegiatan = {
       const rowDiv = String(row.divisi_code || '').trim().toLowerCase();
       return Boolean(myCode && rowDiv && myCode === rowDiv);
     }
-    watch(() => props.user && ((props.user.id || '') + ':' + (props.user.role || '')), () => {
+    watch([() => props.user && ((props.user.id || '') + ':' + (props.user.role || '')), canAccessProker], () => {
       if (canAccessProker.value) {
         loadProker();
       } else {
@@ -14558,7 +14592,7 @@ window.CompFinanceIpl = {
               @click="openRapelDialog"
             />
             <q-btn
-              v-if="canManage"
+              v-if="canManage && waFeatureEnabled"
               unelevated
               dense
               no-caps
@@ -14571,7 +14605,7 @@ window.CompFinanceIpl = {
               @click="openWaBulkDialog"
             />
             <q-btn
-              v-if="canManage"
+              v-if="canManage && waFeatureEnabled"
               outline
               dense
               no-caps
@@ -14871,7 +14905,7 @@ window.CompFinanceIpl = {
                   @click="confirmDeleteProof(row)"
                 />
                 <q-btn
-                  v-if="canManage && (row.status === 'Belum Bayar' || row.status === 'Ditolak')"
+                  v-if="canManage && waFeatureEnabled && (row.status === 'Belum Bayar' || row.status === 'Ditolak')"
                   outline dense size="sm" color="green-7" icon="chat"
                   :loading="sendingSingleId === row.id"
                   @click="sendSingleWa(row)"
@@ -14951,7 +14985,7 @@ window.CompFinanceIpl = {
                 @click="openUploadDialog(props.row)"
               />
               <q-btn
-                v-if="canManage && (props.row.status === 'Belum Bayar' || props.row.status === 'Ditolak')"
+                v-if="canManage && waFeatureEnabled && (props.row.status === 'Belum Bayar' || props.row.status === 'Ditolak')"
                 outline dense size="sm" color="green-7" icon="chat"
                 :loading="sendingSingleId === props.row.id"
                 @click="sendSingleWa(props.row)"
@@ -15780,6 +15814,7 @@ window.CompFinanceIpl = {
     const { ref, reactive, computed, watch, onMounted } = Vue;
     const $q = Quasar.useQuasar();
     const canManage = computed(() => SiwargaAPI.canManageFinance(props.user, props.settings));
+    const waFeatureEnabled = computed(() => SiwargaAPI.isFeatureEnabled('tab_whatsapp', props.settings));
     const isSuperadmin = computed(() => Boolean(props.user && props.user.role === 'superadmin'));
     const loading = ref(false);
     const saving = ref(false);
@@ -17059,7 +17094,7 @@ window.CompFinanceIpl = {
     onMounted(loadData);
 
     return {
-      canManage, isSuperadmin, loading, saving, rows, filterPeriode, filterStatus, search, mobileLimit,
+      canManage, waFeatureEnabled, isSuperadmin, loading, saving, rows, filterPeriode, filterStatus, search, mobileLimit,
       columns, tableColumns, periodeFilterOptions, periodeGenerateOptions, periodeRapelOptions, filteredRapelPeriodeOptions, filteredRows, unpaidRows,
       selectedDeleteIds, deletableFilteredRows, selectedDeleteRows, selectedDeleteTotal, allDeletableSelected,
       deleteDialog, deleteTargets, deleteTargetsTotal, deletingBills, toggleSelectAllDelete, openDeleteDialog, confirmDeleteBills,
@@ -21919,15 +21954,41 @@ window.CompSettings = {
       <q-card flat class="surface-card">
         <q-tabs v-model="tab" dense align="left" active-color="teal-8" indicator-color="teal-8" class="text-grey-7 q-px-md q-pt-sm">
           <q-tab v-if="isSuperadmin" name="menus" icon="widgets" label="Kontrol Menu (Superadmin)" />
-          <q-tab name="profile" icon="home_work" label="Identitas RT & Keuangan" />
-          <q-tab name="push" icon="notifications_active" label="Push Notif HP" />
-          <q-tab name="whatsapp" icon="chat" label="WhatsApp API" />
-          <q-tab name="users" icon="manage_accounts" :label="'Akun Pengguna (' + activeHouseTotal + ')'" />
+          <q-tab v-if="isSettingsTabVisible('tab_profile')" name="profile" icon="home_work">
+            <div class="row items-center no-wrap q-gutter-xs">
+              <span>Identitas RT &amp; Keuangan</span>
+              <q-badge v-if="isSuperadmin && !isFeatureActive('tab_profile')" color="grey-6" style="font-size: 10px;">OFF</q-badge>
+            </div>
+          </q-tab>
+          <q-tab v-if="isSettingsTabVisible('tab_push')" name="push" icon="notifications_active">
+            <div class="row items-center no-wrap q-gutter-xs">
+              <span>Push Notif HP</span>
+              <q-badge v-if="isSuperadmin && !isFeatureActive('tab_push')" color="grey-6" style="font-size: 10px;">OFF</q-badge>
+            </div>
+          </q-tab>
+          <q-tab v-if="isSettingsTabVisible('tab_whatsapp')" name="whatsapp" icon="chat">
+            <div class="row items-center no-wrap q-gutter-xs">
+              <span>WhatsApp API</span>
+              <q-badge v-if="isSuperadmin && !isFeatureActive('tab_whatsapp')" color="grey-6" style="font-size: 10px;">OFF</q-badge>
+            </div>
+          </q-tab>
+          <q-tab v-if="isSettingsTabVisible('tab_users')" name="users" icon="manage_accounts">
+            <div class="row items-center no-wrap q-gutter-xs">
+              <span>Akun Pengguna ({{ activeHouseTotal }})</span>
+              <q-badge v-if="isSuperadmin && !isFeatureActive('tab_users')" color="grey-6" style="font-size: 10px;">OFF</q-badge>
+            </div>
+          </q-tab>
           <q-tab v-if="isSuperadmin" name="archive" icon="inventory_2" label="Arsip &amp; Kapasitas DB" />
         </q-tabs>
         <q-separator />
 
-        <q-tab-panels v-model="tab" animated>
+        <div v-if="!isSuperadmin && !hasAnyVisibleSettingsTab" class="q-pa-lg text-center">
+          <q-icon name="lock_outline" size="48px" color="grey-5" class="q-mb-sm" />
+          <div class="text-subtitle1 text-weight-bold text-grey-8">Menu Pengaturan Tidak Aktif</div>
+          <div class="text-caption text-grey-6">Seluruh tab pengaturan saat ini dinonaktifkan oleh Superadmin sesuai paket layanan yang berlaku.</div>
+        </div>
+
+        <q-tab-panels v-else v-model="tab" animated>
           <!-- TAB KONTROL MENU KHUSUS SUPERADMIN -->
           <q-tab-panel v-if="isSuperadmin" name="menus" class="q-pa-md">
             <q-banner rounded class="bg-deep-purple-1 text-deep-purple-10 q-mb-md">
@@ -21937,6 +21998,47 @@ window.CompSettings = {
                 Anda dapat <strong>mengubah nama menu &amp; judul grup sidebar</strong>, mematikan toggle <strong>Aktif</strong> untuk menonaktifkan modul secara global, atau mengatur centang peran (<strong>Admin</strong>, <strong>Bendahara</strong>, <strong>Warga</strong>).
               </div>
             </q-banner>
+
+            <!-- Aktivasi Tab Pengaturan & Modul Tambahan (Paket Penjualan — Khusus Superadmin) -->
+            <div class="q-pa-md rounded-borders q-mb-md" style="background: #f0fdfa; border: 1px solid #99f6e4;">
+              <div class="row items-center justify-between q-mb-xs">
+                <div class="text-subtitle2 text-weight-bold text-teal-10 row items-center q-gutter-xs">
+                  <q-icon name="tune" color="teal-8" size="20px" />
+                  <span>Aktivasi Tab Pengaturan &amp; Modul Tambahan (Paket Penjualan)</span>
+                </div>
+                <q-badge color="deep-purple-8">Khusus Superadmin</q-badge>
+              </div>
+              <div class="text-caption text-grey-8 q-mb-sm">
+                Aktifkan atau nonaktifkan tab di halaman Pengaturan (<strong>Identitas RT &amp; Keuangan</strong>, <strong>Push Notif HP</strong>, <strong>WhatsApp API</strong>, <strong>Akun Pengguna</strong>) serta modul tambahan (<strong>Program Kerja Divisi</strong>, <strong>Presensi Petugas</strong>) sesuai paket kesepakatan harga. Jika dimatikan (<strong>OFF</strong>), tab/fitur disembunyikan dari Ketua RT, Pengurus &amp; Warga dan diblokir di server.
+              </div>
+              <q-list bordered separator class="rounded-borders bg-white">
+                <q-item v-for="ft in featureToggleItems" :key="ft.key" class="q-py-sm">
+                  <q-item-section avatar>
+                    <q-avatar :color="isFeatureActive(ft.key) ? 'teal-1' : 'grey-3'" :text-color="isFeatureActive(ft.key) ? 'teal-9' : 'grey-6'" :icon="ft.icon" size="38px" />
+                  </q-item-section>
+                  <q-item-section>
+                    <q-item-label class="text-weight-bold text-grey-9 row items-center q-gutter-xs">
+                      <span>{{ ft.label }}</span>
+                      <q-badge :color="isFeatureActive(ft.key) ? 'positive' : 'grey-6'">
+                        {{ isFeatureActive(ft.key) ? 'Aktif' : 'Nonaktif' }}
+                      </q-badge>
+                      <q-badge outline :color="ft.category === 'Tab Pengaturan' ? 'teal-8' : 'indigo-8'" style="font-size: 10px;">
+                        {{ ft.category }}
+                      </q-badge>
+                    </q-item-label>
+                    <q-item-label caption class="text-grey-7">{{ ft.desc }}</q-item-label>
+                  </q-item-section>
+                  <q-item-section side>
+                    <q-toggle
+                      v-model="menuState._features[ft.key]"
+                      color="deep-purple-8"
+                      :label="isFeatureActive(ft.key) ? 'ON' : 'OFF'"
+                      left-label
+                    />
+                  </q-item-section>
+                </q-item>
+              </q-list>
+            </div>
 
             <!-- Edit Nama Grup & Dashboard -->
             <div class="q-pa-md rounded-borders bg-grey-1 q-mb-md" style="border: 1px solid #e2e8f0;">
@@ -22119,7 +22221,7 @@ window.CompSettings = {
             </div>
           </q-tab-panel>
 
-          <q-tab-panel name="profile" class="q-pa-md">
+          <q-tab-panel v-if="isSettingsTabVisible('tab_profile')" name="profile" class="q-pa-md">
             <q-form @submit.prevent="saveProfile" class="row q-col-gutter-md">
               <!-- Pengaturan Logo Perumahan -->
               <div class="col-12">
@@ -22258,7 +22360,7 @@ window.CompSettings = {
           </q-tab-panel>
 
           <!-- TAB PUSH NOTIFICATION HP (ONESIGNAL) -->
-          <q-tab-panel name="push" class="q-pa-md">
+          <q-tab-panel v-if="isSettingsTabVisible('tab_push')" name="push" class="q-pa-md">
             <q-banner rounded class="bg-teal-1 text-teal-10 q-mb-md" style="border: 1px solid #99f6e4;">
               <template #avatar><q-icon name="notifications_active" color="teal-8" /></template>
               <div class="text-weight-bold">Notifikasi Push HP (OneSignal Web Push — Gratis)</div>
@@ -22330,7 +22432,7 @@ window.CompSettings = {
             </div>
           </q-tab-panel>
 
-          <q-tab-panel name="whatsapp" class="q-pa-md">
+          <q-tab-panel v-if="isSettingsTabVisible('tab_whatsapp')" name="whatsapp" class="q-pa-md">
             <q-banner rounded class="bg-green-1 text-green-10 q-mb-md">
               <template #avatar><q-icon name="chat" color="green-8" /></template>
               <div class="text-weight-bold">Integrasi WhatsApp API untuk Pengingat Tagihan IPL</div>
@@ -22417,7 +22519,7 @@ window.CompSettings = {
             </div>
           </q-tab-panel>
 
-          <q-tab-panel name="users" class="q-pa-md">
+          <q-tab-panel v-if="isSettingsTabVisible('tab_users')" name="users" class="q-pa-md">
             <div class="row items-center justify-between q-mb-sm q-gutter-sm">
               <div class="text-caption text-grey-7">
                 Gunakan password kuat &amp; unik acak per akun. Reset/ganti password otomatis mencabut sesi perangkat lain.
@@ -23394,7 +23496,55 @@ window.CompSettings = {
         savingRoles.value = false;
       }
     }
-    const tab = ref(isSuperadmin.value ? 'menus' : 'profile');
+    const menuState = reactive(SiwargaAPI.parseMenuConfig(props.settings));
+    if (!menuState._features) {
+      menuState._features = { tab_profile: true, tab_push: true, tab_whatsapp: true, tab_users: true, program_kerja: true, presensi: true };
+    }
+
+    const featureToggleItems = [
+      { key: 'tab_profile', category: 'Tab Pengaturan', icon: 'home_work', label: 'Identitas RT & Keuangan', desc: 'Tab pengaturan logo perumahan, kop surat, nama pengurus, rekening kas RT, dan nominal IPL default.' },
+      { key: 'tab_push', category: 'Tab Pengaturan', icon: 'notifications_active', label: 'Push Notif HP', desc: 'Tab konfigurasi OneSignal, ikon lonceng & banner aktivasi notifikasi HP, serta pengiriman push notification.' },
+      { key: 'tab_whatsapp', category: 'Tab Pengaturan', icon: 'chat', label: 'WhatsApp API', desc: 'Tab pengaturan WhatsApp API (Fonnte/Wablas/Meta) serta tombol kirim pengingat & log WA di menu Tagihan IPL.' },
+      { key: 'tab_users', category: 'Tab Pengaturan', icon: 'manage_accounts', label: 'Akun Pengguna', desc: 'Tab manajemen tambah, edit, reset password/PIN, dan hapus akun pengguna warga, pengurus, & petugas.' },
+      { key: 'program_kerja', category: 'Modul Tambahan', icon: 'assignment_turned_in', label: 'Program Kerja Divisi', desc: 'Modul penyusunan program kerja & ajuan anggaran per divisi, monitoring Ketua RT/Bendahara, & export Excel/PDF.' },
+      { key: 'presensi', category: 'Modul Tambahan', icon: 'badge', label: 'Presensi Security & Kebersihan', desc: 'Modul absen masuk/pulang selfie kamera (< 1 MB), validasi lokasi GPS radius perumahan, & rekap kehadiran petugas.' }
+    ];
+
+    function isFeatureActive(featureKey) {
+      return !menuState._features || menuState._features[featureKey] !== false;
+    }
+
+    function isSettingsTabVisible(featureKey) {
+      if (isSuperadmin.value) return true;
+      return isFeatureActive(featureKey);
+    }
+
+    const hasAnyVisibleSettingsTab = computed(() =>
+      isSuperadmin.value || ['tab_profile', 'tab_push', 'tab_whatsapp', 'tab_users'].some(k => isFeatureActive(k))
+    );
+
+    function resolveInitialSettingsTab() {
+      if (isSuperadmin.value) return 'menus';
+      const order = [
+        { key: 'tab_profile', name: 'profile' },
+        { key: 'tab_push', name: 'push' },
+        { key: 'tab_whatsapp', name: 'whatsapp' },
+        { key: 'tab_users', name: 'users' }
+      ];
+      const first = order.find(o => isFeatureActive(o.key));
+      return first ? first.name : 'profile';
+    }
+    const tab = ref(resolveInitialSettingsTab());
+
+    watch(() => JSON.stringify(menuState._features || {}), () => {
+      if (isSuperadmin.value) return;
+      const tabToKey = { profile: 'tab_profile', push: 'tab_push', whatsapp: 'tab_whatsapp', users: 'tab_users' };
+      const curKey = tabToKey[tab.value];
+      if (curKey && !isFeatureActive(curKey)) {
+        tab.value = resolveInitialSettingsTab();
+      }
+    });
+
     const saving = ref(false);
     const savingMenus = ref(false);
     const form = reactive(Object.assign({}, props.settings));
@@ -23402,7 +23552,6 @@ window.CompSettings = {
     if (!bankAccounts.value.length) {
       bankAccounts.value = [{ bank: '', norek: '', atas_nama: '', aktif: true }];
     }
-    const menuState = reactive(SiwargaAPI.parseMenuConfig(props.settings));
 
     const menuGroups = [
       {
@@ -23763,6 +23912,14 @@ window.CompSettings = {
             portal: String((menuState._groups && menuState._groups.portal) || '').trim(),
             finance: String((menuState._groups && menuState._groups.finance) || '').trim()
           },
+          _features: {
+            tab_profile: isFeatureActive('tab_profile'),
+            tab_push: isFeatureActive('tab_push'),
+            tab_whatsapp: isFeatureActive('tab_whatsapp'),
+            tab_users: isFeatureActive('tab_users'),
+            program_kerja: isFeatureActive('program_kerja'),
+            presensi: isFeatureActive('presensi')
+          },
           _permissions: {
             finance_manage_roles: (menuState._permissions && Array.isArray(menuState._permissions.finance_manage_roles))
               ? menuState._permissions.finance_manage_roles.slice()
@@ -23779,7 +23936,7 @@ window.CompSettings = {
           }
         };
         Object.keys(menuState).forEach(k => {
-          if (k === '_groups' || k === '_permissions') return;
+          if (k === '_groups' || k === '_permissions' || k === '_features') return;
           payload[k] = {
             enabled: Boolean(menuState[k].enabled),
             label: String(menuState[k].label || '').trim(),
@@ -24337,7 +24494,7 @@ window.CompSettings = {
       getRoleBadgeColor, getRoleBadgeLabel, isWargaBaseRole, baseRoleShortLabel,
       isCustomRoleAllowed, toggleCustomRoleMenu, isFinanceManageRoleAllowed, toggleFinanceManageRole, isReportTtdRoleAllowed, toggleReportTtdRole, prokerDivisionRoleOptions, isProkerDivEditAllowed, toggleProkerDivEdit, openRoleManager, resetRoleDraft,
       startEditRole, addOrUpdateRoleDraft, removeCustomRole, restoreDefaultCustomRoles, saveCustomRoles,
-      tab, saving, savingMenus, form, bankAccounts, menuState, menuGroups,
+      tab, saving, savingMenus, form, bankAccounts, menuState, menuGroups, featureToggleItems, isFeatureActive, isSettingsTabVisible, hasAnyVisibleSettingsTab,
       logoFile, logoPreview, showWaToken, showUserPwd, testWaPhone, testingWa, showPushKey, testPushTitle, testPushMessage, testingPush, upgradingPwds, impersonatingId,
       searchUser, filterUserRole, filterUserLogin, loadingUsers, activeHouseTotal, isActiveHouseUser, userLoginStats, filteredUsers,
       waProviderOptions, waVars, waAutoReminderBool, pushNotifEnabledBool,
@@ -26591,7 +26748,7 @@ window.CompProfile = {
                 </q-item-section>
               </q-item>
 
-              <q-item clickable v-ripple :active="activePage === 'presensi'" active-class="nav-active" class="nav-item" @click="navigate('presensi')">
+              <q-item v-if="isFeatureEnabled('presensi')" clickable v-ripple :active="activePage === 'presensi'" active-class="nav-active" class="nav-item" @click="navigate('presensi')">
                 <q-item-section avatar><q-icon name="badge" /></q-item-section>
                 <q-item-section>Presensi Petugas</q-item-section>
               </q-item>
@@ -27642,7 +27799,12 @@ window.CompProfile = {
           return r === 'security' || r === 'kebersihan';
         });
 
+        function isFeatureEnabled(featureKey) {
+          return SiwargaAPI.isFeatureEnabled(featureKey, settings);
+        }
+
         const canAccessProgramKerja = computed(() => {
+          if (!isFeatureEnabled('program_kerja')) return false;
           const u = currentUser.value;
           if (!u) return false;
           const r = String(u.role || '').trim().toLowerCase();
@@ -27810,7 +27972,9 @@ window.CompProfile = {
         }
 
         const hasAnyPortalMenu = computed(() =>
-          ['warga', 'surat', 'info', 'kegiatan'].some(k => isMenuVisible(k))
+          ['warga', 'surat', 'info', 'kegiatan'].some(k => isMenuVisible(k)) ||
+          canAccessProgramKerja.value ||
+          isFeatureEnabled('presensi')
         );
 
         const hasAnyFinanceMenu = computed(() =>
@@ -27888,6 +28052,11 @@ window.CompProfile = {
           if (isPetugas.value && page !== 'presensi' && page !== 'profile') {
             activePage.value = 'presensi';
             if ($q.screen.lt.md) leftDrawerOpen.value = false;
+            return;
+          }
+          if (page === 'presensi' && !isFeatureEnabled('presensi') && !isSuperadmin.value) {
+            $q.notify({ type: 'warning', message: 'Modul Presensi Petugas sedang dinonaktifkan oleh Superadmin.' });
+            if (!isPetugas.value) activePage.value = 'dashboard';
             return;
           }
           if (page !== 'dashboard' && page !== 'presensi' && page !== 'settings' && page !== 'profile' && !isMenuVisible(page)) {
@@ -28074,6 +28243,7 @@ window.CompProfile = {
 
         const pushConfigured = computed(() =>
           !SiwargaAPI.isMockMode &&
+          isFeatureEnabled('tab_push') &&
           typeof window !== 'undefined' &&
           typeof Notification !== 'undefined' &&
           'serviceWorker' in navigator &&
@@ -28652,6 +28822,7 @@ window.CompProfile = {
           mobileNavItems,
           onMobileNavClick,
           isMenuVisible,
+          isFeatureEnabled,
           menuLabel,
           groupLabel,
           userInitials,
