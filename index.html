@@ -23111,7 +23111,8 @@ window.CompSettings = {
                 <div class="col-12 col-sm-7">
                   <q-select
                     v-model="userForm.role"
-                    :options="roleOptions"
+                    :options="(userForm.id && userForm.role === 'superadmin') ? [{ value: 'superadmin', label: 'Superadmin' }] : roleOptions"
+                    :disable="Boolean(userForm.id && userForm.role === 'superadmin')"
                     option-value="value"
                     option-label="label"
                     emit-value map-options
@@ -23325,7 +23326,7 @@ window.CompSettings = {
     ];
 
     const allRoleItems = computed(() => {
-      const cores = SiwargaAPI.CORE_ROLES.filter(r => isSuperadmin.value || r.code !== 'superadmin');
+      const cores = SiwargaAPI.CORE_ROLES.filter(r => r.code !== 'superadmin');
       return cores.concat(customRoles.value);
     });
 
