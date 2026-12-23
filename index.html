@@ -1725,7 +1725,6 @@
   const CORE_ROLES = [
     { code: 'warga', label: 'Warga RT', base_role: 'warga', color: 'blue-grey-7', core: true },
     { code: 'bendahara', label: 'Bendahara', base_role: 'bendahara', color: 'indigo-8', core: true },
-    { code: 'admin', label: 'Admin RT', base_role: 'admin', color: 'teal-9', core: true },
     { code: 'security', label: 'Security', base_role: 'petugas', color: 'indigo-9', core: true },
     { code: 'kebersihan', label: 'Petugas Kebersihan', base_role: 'petugas', color: 'teal-7', core: true },
     { code: 'superadmin', label: 'Superadmin', base_role: 'superadmin', color: 'deep-purple-8', core: true }
@@ -1918,7 +1917,7 @@
       ],
       users: [
         { id: 'USR-000', username: 'superadmin', nama: 'Superadmin Sistem GKA', role: 'superadmin', kk_id: 'KK-001', no_rumah: 'A-01', password: 'superadmin123', status: 'Aktif', created_at: now },
-        { id: 'USR-001', username: 'admin', nama: 'H. Budi Santoso (Ketua RT)', role: 'admin', kk_id: 'KK-001', no_rumah: 'A-01', password: 'admin123', status: 'Aktif', created_at: now },
+        { id: 'USR-001', username: 'admin', nama: 'H. Budi Santoso (Ketua RT)', role: 'ketua_rt', kk_id: 'KK-001', no_rumah: 'A-01', password: 'admin123', status: 'Aktif', created_at: now },
         { id: 'USR-002', username: 'bendahara', nama: 'Sri Wahyuni (Bendahara)', role: 'bendahara', kk_id: 'KK-002', no_rumah: 'A-02', password: 'bendahara123', status: 'Aktif', created_at: now },
         { id: 'USR-003', username: 'A-05', nama: 'Ahmad Fauzi', role: 'warga', kk_id: 'KK-003', no_rumah: 'A-05', password: 'warga123', status: 'Aktif', created_at: now },
         { id: 'USR-004', username: 'B-03', nama: 'Rendra Pratama', role: 'warga', kk_id: 'KK-004', no_rumah: 'B-03', password: 'warga123', status: 'Aktif', created_at: now }
@@ -21996,7 +21995,7 @@ window.CompSettings = {
               <template #avatar><q-icon name="security" color="deep-purple-8" /></template>
               <div class="text-weight-bold">Akses Eksklusif Superadmin — Kontrol Visibilitas &amp; Ubah Nama Menu</div>
               <div class="text-caption">
-                Anda dapat <strong>mengubah nama menu &amp; judul grup sidebar</strong>, mematikan toggle <strong>Aktif</strong> untuk menonaktifkan modul secara global, atau mengatur centang peran (<strong>Admin</strong>, <strong>Bendahara</strong>, <strong>Warga</strong>).
+                Anda dapat <strong>mengubah nama menu &amp; judul grup sidebar</strong>, mematikan toggle <strong>Aktif</strong> untuk menonaktifkan modul secara global, atau mengatur centang peran (<strong>Bendahara</strong>, <strong>Warga</strong>, serta peran pengurus RT lainnya).
               </div>
             </q-banner>
 
@@ -22084,7 +22083,6 @@ window.CompSettings = {
                         <div class="text-caption text-grey-6">{{ m.desc }}</div>
                         <div class="row items-center q-gutter-sm q-mt-xs" v-if="menuState[m.key].enabled">
                           <span class="text-caption text-grey-7">Tampil:</span>
-                          <q-checkbox dense size="sm" v-model="menuState[m.key].roles" val="admin" label="Admin" color="teal-8" />
                           <q-checkbox dense size="sm" v-model="menuState[m.key].roles" val="bendahara" label="Bendahara" color="indigo-8" />
                           <q-checkbox v-if="m.key !== 'finance_verif'" dense size="sm" v-model="menuState[m.key].roles" val="warga" label="Warga" color="blue-grey-8" />
                         </div>
@@ -22121,7 +22119,6 @@ window.CompSettings = {
               </div>
               <div class="row wrap items-center q-gutter-md">
                 <q-checkbox dense size="sm" :model-value="true" disable label="Superadmin (Selalu Aktif)" color="deep-purple-8" />
-                <q-checkbox dense size="sm" v-model="menuState._permissions.finance_manage_roles" val="admin" label="Admin RT" color="teal-8" />
                 <q-checkbox dense size="sm" v-model="menuState._permissions.finance_manage_roles" val="bendahara" label="Bendahara RT" color="indigo-8" />
               </div>
               <div v-if="customRoles.length" class="row wrap items-center q-gutter-xs q-mt-sm">
@@ -22151,7 +22148,7 @@ window.CompSettings = {
               </div>
               <div class="row items-center q-gutter-md">
                 <q-checkbox dense size="sm" :model-value="true" disable label="Superadmin (Selalu Aktif)" color="deep-purple-8" />
-                <q-checkbox dense size="sm" v-model="menuState._permissions.verif_revisi_roles" val="admin" label="Admin / Ketua RT" color="teal-8" />
+                <q-checkbox dense size="sm" v-model="menuState._permissions.verif_revisi_roles" val="admin" label="Ketua RT / Pengurus Inti" color="teal-8" />
                 <q-checkbox dense size="sm" v-model="menuState._permissions.verif_revisi_roles" val="bendahara" label="Bendahara RT" color="indigo-8" />
               </div>
             </div>
@@ -22164,7 +22161,6 @@ window.CompSettings = {
               </div>
               <div class="row wrap items-center q-gutter-md">
                 <q-checkbox dense size="sm" :model-value="true" disable label="Superadmin (Selalu Aktif)" color="deep-purple-8" />
-                <q-checkbox dense size="sm" v-model="menuState._permissions.report_ttd_roles" val="admin" label="Admin RT" color="teal-8" />
                 <q-checkbox dense size="sm" v-model="menuState._permissions.report_ttd_roles" val="bendahara" label="Bendahara RT" color="indigo-8" />
               </div>
               <div v-if="customRoles.length" class="row wrap items-center q-gutter-xs q-mt-sm">
@@ -23280,12 +23276,13 @@ window.CompSettings = {
               </q-item>
             </q-list>
 
-            <!-- Daftar 4 Peran Inti -->
+            <!-- Daftar Peran Inti -->
             <div class="text-caption text-weight-bold text-grey-7 q-mb-xs">Peran Inti Sistem (Tidak dapat dihapus)</div>
             <div class="row q-gutter-xs">
               <q-badge color="blue-grey-7" class="q-pa-xs">Warga RT (warga)</q-badge>
               <q-badge color="indigo-8" class="q-pa-xs">Bendahara (bendahara)</q-badge>
-              <q-badge color="teal-9" class="q-pa-xs">Admin RT (admin)</q-badge>
+              <q-badge color="indigo-9" class="q-pa-xs">Security (security)</q-badge>
+              <q-badge color="teal-7" class="q-pa-xs">Petugas Kebersihan (kebersihan)</q-badge>
               <q-badge color="deep-purple-8" class="q-pa-xs">Superadmin (superadmin)</q-badge>
             </div>
           </q-card-section>
@@ -23312,7 +23309,7 @@ window.CompSettings = {
     const baseRoleOptions = [
       { value: 'warga', label: 'Warga (Lihat & Bayar IPL Sendiri)' },
       { value: 'bendahara', label: 'Bendahara (Kelola IPL, Verifikasi & Kas)' },
-      { value: 'admin', label: 'Admin RT (Pengurus Inti / Kelola Data)' }
+      { value: 'admin', label: 'Pengurus Inti (Kelola Data Warga, Surat & Pengaturan)' }
     ];
     const roleColorOptions = [
       { value: 'teal-8', label: 'Hijau Teal' },
@@ -23362,7 +23359,7 @@ window.CompSettings = {
     }
 
     function baseRoleShortLabel(base) {
-      if (base === 'admin') return 'Akses: Admin RT';
+      if (base === 'admin') return 'Akses: Pengurus Inti';
       if (base === 'bendahara') return 'Akses: Bendahara';
       return 'Akses: Warga';
     }
@@ -24107,7 +24104,11 @@ window.CompSettings = {
 
     function openUserDialog(row) {
       showUserPwd.value = false;
-      Object.assign(userForm, row ? Object.assign({}, row, { password: '' }) : {
+      const mappedRow = row ? Object.assign({}, row, {
+        role: String(row.role || '').trim().toLowerCase() === 'admin' ? 'ketua_rt' : row.role,
+        password: ''
+      }) : null;
+      Object.assign(userForm, mappedRow || {
         id: '', username: '', nama: '', role: 'warga', kk_id: '', no_rumah: '', password: '', status: 'Aktif'
       });
       userDialog.value = true;
@@ -28048,7 +28049,7 @@ window.CompProfile = {
         });
 
         function roleLabel(role) {
-          if (role === 'admin') return 'Ketua / Admin RT';
+          if (role === 'admin') return 'Ketua RT';
           return SiwargaAPI.getRoleMeta(role, settings).label;
         }
 
