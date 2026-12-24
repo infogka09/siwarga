@@ -2826,6 +2826,45 @@
             : ('Tidak ada akun warga yang masih memakai password default lama.')
         };
       }
+      case 'getDefaultPasswordUsers': {
+        needAuth(['superadmin']);
+        const weakList = ['gka123', 'warga123', 'admin123', 'bendahara123', 'superadmin123'];
+        const items = [];
+        let totalActiveHouses = 0, activeHousesDefault = 0, allActiveTotal = 0, allActiveDefault = 0;
+        (db.users || []).forEach(function (u) {
+          const kk = (db.keluarga || []).find(function (k) { return k.id === u.kk_id || (u.no_rumah && k.no_rumah === u.no_rumah); }) || null;
+          const rm = String(u.no_rumah || '').trim().toUpperCase();
+          const roleLow = String(u.role || 'warga').trim().toLowerCase();
+          const isAct = (u.status || 'Aktif') === 'Aktif' && roleLow !== 'superadmin' && roleLow !== 'security' && roleLow !== 'kebersihan' && rm && rm !== 'SEKRETARIAT' && rm !== 'PETUGAS' && (!kk || ((kk.status_aktif || 'Aktif') !== 'Nonaktif' && String(kk.status_hunian || '').toLowerCase() !== 'kosong'));
+          const p = String(u.password || '');
+          const isDef = !p || weakList.indexOf(p.toLowerCase()) !== -1 || /^((Gka|Warga)#[A-Z0-9]+@26)$/i.test(p);
+          if ((u.status || 'Aktif') === 'Aktif') { allActiveTotal++; if (isDef) allActiveDefault++; }
+          if (isAct) { totalActiveHouses++; if (isDef) activeHousesDefault++; }
+          if (isDef) {
+            items.push({
+              id: u.id, username: u.username, no_rumah: u.no_rumah || '', blok: (kk && kk.blok) || (rm.match(/^[A-Z]+/) || [''])[0],
+              nama: u.nama, role: u.role, role_label: getRoleMeta(u.role, db.settings).label,
+              no_hp: (kk && kk.no_hp) || '', email: (kk && kk.email) || '',
+              status: u.status || 'Aktif', kk_id: u.kk_id || '', kk_status_aktif: (kk && kk.status_aktif) || '', kk_status_hunian: (kk && kk.status_hunian) || '',
+              is_active_house: isAct, jenis_default: weakList.indexOf(p.toLowerCase()) !== -1 ? 'Password Default Lama' : 'Password Bawaan (Pola Rumah)',
+              last_login_at: u.last_login_at || '', login_count: Number(u.login_count || 0)
+            });
+          }
+        });
+        return {
+          items: items,
+          summary: {
+            total_users: (db.users || []).length,
+            total_active_houses: totalActiveHouses,
+            active_houses_default: activeHousesDefault,
+            active_houses_changed: Math.max(0, totalActiveHouses - activeHousesDefault),
+            all_active_total: allActiveTotal,
+            all_active_default: allActiveDefault,
+            all_active_changed: Math.max(0, allActiveTotal - allActiveDefault),
+            scanned_at: now
+          }
+        };
+      }
       case 'impersonateUser': {
         const actor = needAuth(['admin']);
         if (actor.impersonated_by) throw new Error('Anda sedang dalam mode Login As. Kembali ke akun asli terlebih dahulu.');
@@ -23324,6 +23363,9 @@ window.CompSettings = {
                 <q-btn v-if="isSuperadmin" outline color="deep-orange-8" icon="sync_problem" label="Sinkron &amp; Bersihkan Data Yatim" :loading="syncingOrphans" @click="confirmSyncOrphans">
                   <q-tooltip>Deteksi &amp; bersihkan data Keluarga/Warga yang akun Users-nya sudah dihapus manual di Google Sheets</q-tooltip>
                 </q-btn>
+                <q-btn v-if="isSuperadmin" outline color="red-8" icon="gpp_maybe" label="Belum Ganti Password" @click="openDefaultPwdDialog">
+                  <q-tooltip>Lihat daftar akun yang masih memakai password bawaan &amp; export ke Excel (Khusus Superadmin)</q-tooltip>
+                </q-btn>
                 <q-btn v-if="isSuperadmin" outline color="amber-9" icon="enhanced_encryption" label="Upgrade Password Default Warga" :loading="upgradingPwds" @click="confirmUpgradeWargaPasswords" />
                 <q-btn unelevated color="teal-8" icon="person_add" label="Tambah Akun" @click="openUserDialog()" />
               </div>
@@ -23987,6 +24029,206 @@ window.CompSettings = {
         </q-card>
       </q-dialog>
 
+      <!-- Dialog Daftar Akun Belum Ganti Password (Khusus Superadmin) -->
+      <q-dialog v-if="isSuperadmin" v-model="defaultPwdDialog">
+        <q-card style="width: 960px; max-width: 97vw; max-height: 92vh; border-radius: 16px;" class="column no-wrap">
+          <q-card-section class="bg-red-9 text-white row items-center justify-between q-py-sm col-auto">
+            <div class="row items-center q-gutter-sm">
+              <q-icon name="gpp_maybe" size="24px" />
+              <div>
+                <div class="text-subtitle1 text-weight-bold">Daftar Akun Belum Ganti Password</div>
+                <div class="text-caption text-red-2">Khusus Superadmin · Audit akun yang masih menggunakan password bawaan/default</div>
+              </div>
+            </div>
+            <q-btn flat round dense icon="close" color="white" v-close-popup />
+          </q-card-section>
+
+          <q-card-section class="col scroll q-pa-md">
+            <!-- Ringkasan Statistik -->
+            <div class="row q-col-gutter-sm q-mb-md">
+              <div class="col-12 col-sm-4">
+                <div class="q-pa-sm rounded-borders bg-blue-grey-1" style="border: 1px solid #cbd5e1;">
+                  <div class="text-caption text-blue-grey-8">Total Rumah Aktif</div>
+                  <div class="text-h6 text-weight-bolder text-blue-grey-10">{{ defaultPwdSummary.total_active_houses || 0 }}</div>
+                  <div class="text-caption text-grey-7" style="font-size: 11px;">Total semua akun aktif: {{ defaultPwdSummary.all_active_total || 0 }}</div>
+                </div>
+              </div>
+              <div class="col-6 col-sm-4">
+                <div class="q-pa-sm rounded-borders bg-red-1" style="border: 1px solid #fecaca;">
+                  <div class="text-caption text-red-9">Belum Ganti Password</div>
+                  <div class="text-h6 text-weight-bolder text-red-10">{{ defaultPwdSummary.active_houses_default || 0 }}</div>
+                  <div class="text-caption text-red-8" style="font-size: 11px;">Dari semua akun aktif: {{ defaultPwdSummary.all_active_default || 0 }}</div>
+                </div>
+              </div>
+              <div class="col-6 col-sm-4">
+                <div class="q-pa-sm rounded-borders bg-green-1" style="border: 1px solid #bbf7d0;">
+                  <div class="text-caption text-green-9">Sudah Ganti Password</div>
+                  <div class="text-h6 text-weight-bolder text-green-10">
+                    {{ defaultPwdSummary.active_houses_changed || 0 }}
+                    <span class="text-caption text-weight-bold text-green-8">({{ defaultPwdChangedPct }}%)</span>
+                  </div>
+                  <div class="text-caption text-green-8" style="font-size: 11px;">Dari semua akun aktif: {{ defaultPwdSummary.all_active_changed || 0 }}</div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Bar Filter & Export Excel -->
+            <div class="row q-col-gutter-sm items-center q-mb-md">
+              <div class="col-12 col-sm-4">
+                <q-input v-model="defaultPwdSearch" outlined dense clearable placeholder="Cari rumah, username, nama, HP...">
+                  <template #prepend><q-icon name="search" /></template>
+                </q-input>
+              </div>
+              <div class="col-6 col-sm-3">
+                <q-select
+                  v-model="defaultPwdScope"
+                  :options="[
+                    { label: 'Rumah Aktif Saja', value: 'active_house' },
+                    { label: 'Semua Akun Aktif', value: 'all_active' },
+                    { label: 'Semua (Termasuk Nonaktif)', value: 'all' }
+                  ]"
+                  emit-value map-options outlined dense
+                  label="Cakupan"
+                />
+              </div>
+              <div class="col-6 col-sm-2">
+                <q-select
+                  v-model="defaultPwdRoleFilter"
+                  :options="[
+                    { label: 'Semua Peran', value: 'all' },
+                    { label: 'Warga RT', value: 'warga' },
+                    { label: 'Pengurus', value: 'pengurus' },
+                    { label: 'Petugas', value: 'petugas' }
+                  ]"
+                  emit-value map-options outlined dense
+                  label="Peran"
+                />
+              </div>
+              <div class="col-12 col-sm-3 row justify-end q-gutter-xs">
+                <q-btn outline dense color="teal-8" icon="refresh" :loading="loadingDefaultPwd" @click="loadDefaultPwdUsers">
+                  <q-tooltip>Scan ulang status password</q-tooltip>
+                </q-btn>
+                <q-btn
+                  unelevated
+                  no-caps
+                  color="green-8"
+                  icon="table_view"
+                  label="Export Excel"
+                  :loading="exportingDefaultPwd"
+                  :disable="loadingDefaultPwd || !filteredDefaultPwdUsers.length"
+                  @click="exportDefaultPwdExcel"
+                />
+              </div>
+            </div>
+
+            <!-- Loading State -->
+            <div v-if="loadingDefaultPwd" class="text-center q-pa-xl">
+              <q-spinner color="red-8" size="38px" />
+              <div class="text-body2 text-grey-8 q-mt-sm">Memeriksa seluruh akun pengguna di database...</div>
+              <div class="text-caption text-grey-6">Scan pertama memerlukan beberapa detik; scan berikutnya instan dari cache.</div>
+            </div>
+
+            <!-- Empty State -->
+            <div v-else-if="!filteredDefaultPwdUsers.length" class="text-center q-pa-xl bg-green-1 rounded-borders" style="border: 1px solid #bbf7d0;">
+              <q-icon name="verified_user" color="positive" size="50px" />
+              <div class="text-subtitle1 text-weight-bold text-green-10 q-mt-xs">
+                {{ defaultPwdUsers.length ? 'Tidak ada akun sesuai filter pencarian' : 'Semua akun sudah mengganti password bawaan!' }}
+              </div>
+              <div class="text-caption text-green-9">Tidak ditemukan akun yang masih memakai password default pada filter ini.</div>
+            </div>
+
+            <!-- Tampilan Mobile Cards -->
+            <div v-else-if="$q.screen.lt.md" class="q-gutter-sm">
+              <div class="text-caption text-grey-7 q-mb-xs">Menampilkan <strong>{{ filteredDefaultPwdUsers.length }}</strong> akun belum ganti password</div>
+              <q-card v-for="(u, idx) in filteredDefaultPwdUsers" :key="u.id || u.username" flat bordered class="rounded-borders">
+                <q-card-section class="q-pa-sm">
+                  <div class="row items-center justify-between no-wrap q-gutter-xs">
+                    <div class="row items-center q-gutter-xs">
+                      <span class="text-caption text-grey-6">{{ idx + 1 }}.</span>
+                      <q-badge color="teal-8" class="text-weight-bold">{{ u.no_rumah || u.username }}</q-badge>
+                      <span class="text-weight-bold text-grey-9">{{ u.nama }}</span>
+                    </div>
+                    <q-badge :color="getRoleBadgeColor(u.role)">{{ u.role_label || getRoleBadgeLabel(u.role) }}</q-badge>
+                  </div>
+                  <div class="text-caption text-grey-7 q-mt-xs">
+                    Username: <code>{{ u.username }}</code> · HP: <strong>{{ u.no_hp || '-' }}</strong>
+                  </div>
+                  <div class="row items-center justify-between q-mt-xs">
+                    <div class="row items-center q-gutter-xs">
+                      <q-badge color="red-8" outline style="font-size: 10px;">{{ u.jenis_default }}</q-badge>
+                      <q-badge :color="u.last_login_at ? 'teal-7' : 'grey-6'" style="font-size: 10px;">
+                        {{ u.last_login_at ? ('Login ' + (u.login_count || 1) + 'x') : 'Belum Pernah Login' }}
+                      </q-badge>
+                    </div>
+                    <q-btn flat dense no-caps size="sm" color="teal-8" icon="edit" label="Reset" @click="openUserDialog(u)" />
+                  </div>
+                </q-card-section>
+              </q-card>
+            </div>
+
+            <!-- Tampilan Desktop Table -->
+            <q-table
+              v-else
+              flat
+              bordered
+              dense
+              :rows="filteredDefaultPwdUsers"
+              :columns="defaultPwdColumns"
+              row-key="id"
+              :rows-per-page-options="[15, 30, 50, 100, 0]"
+              :pagination="{ rowsPerPage: 25 }"
+            >
+              <template #body-cell-no_rumah="p">
+                <q-td :props="p">
+                  <q-badge color="teal-8" class="text-weight-bold q-mr-xs">{{ p.row.no_rumah || '-' }}</q-badge>
+                  <code class="text-caption text-grey-7">{{ p.row.username }}</code>
+                </q-td>
+              </template>
+              <template #body-cell-nama="p">
+                <q-td :props="p">
+                  <div class="text-weight-bold text-grey-9">{{ p.row.nama }}</div>
+                  <div class="text-caption text-grey-6">{{ p.row.no_hp || '-' }}<span v-if="p.row.email"> · {{ p.row.email }}</span></div>
+                </q-td>
+              </template>
+              <template #body-cell-role="p">
+                <q-td :props="p">
+                  <q-badge :color="getRoleBadgeColor(p.row.role)">{{ p.row.role_label || getRoleBadgeLabel(p.row.role) }}</q-badge>
+                </q-td>
+              </template>
+              <template #body-cell-jenis_default="p">
+                <q-td :props="p">
+                  <q-badge color="red-8" outline>{{ p.row.jenis_default }}</q-badge>
+                  <div v-if="!p.row.is_active_house" class="text-caption text-amber-9" style="font-size: 10px;">
+                    {{ p.row.status !== 'Aktif' ? 'Akun Nonaktif' : (p.row.kk_status_hunian || 'Non-Rumah Aktif') }}
+                  </div>
+                </q-td>
+              </template>
+              <template #body-cell-last_login_at="p">
+                <q-td :props="p">
+                  <template v-if="p.row.last_login_at">
+                    <q-badge color="teal-7">{{ p.row.login_count || 1 }}x Login</q-badge>
+                    <div class="text-caption text-grey-6" style="font-size: 11px;">{{ formatLoginTime(p.row.last_login_at) }}</div>
+                  </template>
+                  <q-badge v-else color="grey-6" outline>Belum Pernah Login</q-badge>
+                </q-td>
+              </template>
+              <template #body-cell-actions="p">
+                <q-td :props="p" class="text-right">
+                  <q-btn flat dense no-caps size="sm" color="teal-8" icon="edit" label="Reset" @click="openUserDialog(p.row)" />
+                </q-td>
+              </template>
+            </q-table>
+          </q-card-section>
+
+          <q-card-actions align="between" class="q-px-md q-py-sm bg-grey-1 col-auto" style="border-top: 1px solid #e2e8f0;">
+            <div class="text-caption text-grey-7">
+              Total ditampilkan: <strong>{{ filteredDefaultPwdUsers.length }}</strong> akun · File Excel tidak memuat password asli (aman untuk pengingat warga).
+            </div>
+            <q-btn flat no-caps color="grey-8" label="Tutup" v-close-popup />
+          </q-card-actions>
+        </q-card>
+      </q-dialog>
+
       <!-- Dialog Kelola Peran (Custom Roles) khusus Superadmin -->
       <q-dialog v-model="roleManagerDialog" persistent>
         <q-card style="width: 640px; max-width: 96vw;">
@@ -24562,6 +24804,189 @@ window.CompSettings = {
     const kkList = ref([]);
     const userDialog = ref(false);
     const syncingOrphans = ref(false);
+    const defaultPwdDialog = ref(false);
+    const loadingDefaultPwd = ref(false);
+    const exportingDefaultPwd = ref(false);
+    const defaultPwdUsers = ref([]);
+    const defaultPwdSummary = reactive({
+      total_users: 0,
+      total_active_houses: 0,
+      active_houses_default: 0,
+      active_houses_changed: 0,
+      all_active_total: 0,
+      all_active_default: 0,
+      all_active_changed: 0,
+      scanned_at: ''
+    });
+    const defaultPwdSearch = ref('');
+    const defaultPwdScope = ref('active_house');
+    const defaultPwdRoleFilter = ref('all');
+    const defaultPwdColumns = [
+      { name: 'no_rumah', label: 'No. Rumah / Username', field: 'no_rumah', align: 'left', sortable: true },
+      { name: 'nama', label: 'Nama & Kontak', field: 'nama', align: 'left', sortable: true },
+      { name: 'role', label: 'Peran', field: 'role_label', align: 'center', sortable: true },
+      { name: 'jenis_default', label: 'Status Password', field: 'jenis_default', align: 'left', sortable: true },
+      { name: 'last_login_at', label: 'Status Login', field: 'last_login_at', align: 'left', sortable: true },
+      { name: 'actions', label: 'Aksi', field: 'id', align: 'right' }
+    ];
+
+    const defaultPwdChangedPct = computed(() => {
+      const tot = Number(defaultPwdSummary.total_active_houses || 0);
+      if (!tot) return 0;
+      return Math.round((Number(defaultPwdSummary.active_houses_changed || 0) / tot) * 100);
+    });
+
+    const filteredDefaultPwdUsers = computed(() => {
+      const q = String(defaultPwdSearch.value || '').trim().toLowerCase();
+      return (defaultPwdUsers.value || []).filter(u => {
+        if (defaultPwdScope.value === 'active_house' && !u.is_active_house) return false;
+        if (defaultPwdScope.value === 'all_active' && String(u.status || 'Aktif') !== 'Aktif') return false;
+        const r = String(u.role || 'warga').trim().toLowerCase();
+        if (defaultPwdRoleFilter.value === 'warga' && r !== 'warga') return false;
+        if (defaultPwdRoleFilter.value === 'petugas' && r !== 'security' && r !== 'kebersihan') return false;
+        if (defaultPwdRoleFilter.value === 'pengurus' && (r === 'warga' || r === 'security' || r === 'kebersihan')) return false;
+        if (!q) return true;
+        const hay = [u.no_rumah, u.username, u.nama, u.no_hp, u.email, u.role_label, u.jenis_default].join(' ').toLowerCase();
+        return hay.indexOf(q) !== -1;
+      });
+    });
+
+    async function loadDefaultPwdUsers() {
+      if (!isSuperadmin.value) return;
+      loadingDefaultPwd.value = true;
+      try {
+        const res = await SiwargaAPI.call('getDefaultPasswordUsers');
+        defaultPwdUsers.value = (res && Array.isArray(res.items)) ? res.items : [];
+        if (res && res.summary) Object.assign(defaultPwdSummary, res.summary);
+      } catch (err) {
+        $q.notify({ type: 'negative', message: (err && err.message) || 'Gagal memuat daftar akun belum ganti password.' });
+      } finally {
+        loadingDefaultPwd.value = false;
+      }
+    }
+
+    function openDefaultPwdDialog() {
+      if (!isSuperadmin.value) return;
+      defaultPwdDialog.value = true;
+      loadDefaultPwdUsers();
+    }
+
+    function loadXlsxScriptVerified(src) {
+      return new Promise((resolve, reject) => {
+        const ex = document.querySelector('script[src="' + src + '"]');
+        if (ex) {
+          if (ex.getAttribute('data-loaded') === 'true') return resolve();
+          ex.addEventListener('load', () => resolve(), { once: true });
+          ex.addEventListener('error', () => reject(new Error('Gagal memuat library Excel.')), { once: true });
+          return;
+        }
+        const s = document.createElement('script');
+        s.src = src;
+        if (window.SIWARGA_SRI && window.SIWARGA_SRI[src]) {
+          s.integrity = window.SIWARGA_SRI[src];
+          s.crossOrigin = 'anonymous';
+        }
+        s.onload = () => { s.setAttribute('data-loaded', 'true'); resolve(); };
+        s.onerror = () => reject(new Error('Gagal memuat library Excel.'));
+        document.head.appendChild(s);
+      });
+    }
+
+    async function exportDefaultPwdExcel() {
+      if (!isSuperadmin.value) return;
+      const rows = filteredDefaultPwdUsers.value;
+      if (!rows.length) {
+        $q.notify({ type: 'warning', message: 'Tidak ada data untuk diekspor.' });
+        return;
+      }
+      exportingDefaultPwd.value = true;
+      try {
+        const todayStr = new Date().toISOString().substring(0, 10);
+        const rtSlug = String((props.settings && props.settings.nama_rt) || 'RT').replace(/[^A-Za-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
+        const scopeLabel = defaultPwdScope.value === 'active_house'
+          ? 'Rumah Aktif Saja'
+          : (defaultPwdScope.value === 'all_active' ? 'Semua Akun Aktif' : 'Semua Akun');
+
+        const headers = [
+          'No', 'Blok', 'No. Rumah', 'Username', 'Nama Lengkap', 'Peran',
+          'No. HP / WA', 'Email', 'Status Hunian', 'Status Akun',
+          'Status Password', 'Status Login', 'Terakhir Login', 'Total Login'
+        ];
+        const aoa = [
+          ['DAFTAR AKUN BELUM GANTI PASSWORD BAWAAN — ' + ((props.settings && props.settings.nama_rt) || 'RT') + ' ' + ((props.settings && props.settings.nama_lingkungan) || '')],
+          ['Tanggal Export: ' + todayStr + ' | Cakupan: ' + scopeLabel + ' | Total Belum Ganti: ' + rows.length + ' akun | Sudah Ganti (Rumah Aktif): ' + (defaultPwdSummary.active_houses_changed || 0) + '/' + (defaultPwdSummary.total_active_houses || 0) + ' (' + defaultPwdChangedPct.value + '%)'],
+          [],
+          headers
+        ];
+        rows.forEach((u, idx) => {
+          aoa.push([
+            idx + 1,
+            u.blok || '-',
+            u.no_rumah || '-',
+            u.username || '-',
+            u.nama || '-',
+            u.role_label || getRoleBadgeLabel(u.role),
+            u.no_hp || '-',
+            u.email || '-',
+            u.kk_status_hunian || '-',
+            u.status || 'Aktif',
+            u.jenis_default || 'Masih Password Bawaan',
+            u.last_login_at ? 'Sudah Pernah Login' : 'Belum Pernah Login',
+            u.last_login_at ? formatLoginTime(u.last_login_at) : '-',
+            Number(u.login_count || 0)
+          ]);
+        });
+
+        let xlsxLib = (window.XLSX && window.XLSX.utils && window.XLSX.writeFile) ? window.XLSX : null;
+        if (!xlsxLib) {
+          const urls = [
+            'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js',
+            'https://unpkg.com/xlsx@0.18.5/dist/xlsx.full.min.js'
+          ];
+          for (let i = 0; i < urls.length; i++) {
+            try {
+              await loadXlsxScriptVerified(urls[i]);
+              if (window.XLSX && window.XLSX.utils && window.XLSX.writeFile) {
+                xlsxLib = window.XLSX;
+                break;
+              }
+            } catch (e) {}
+          }
+        }
+
+        if (xlsxLib) {
+          const ws = xlsxLib.utils.aoa_to_sheet(aoa);
+          ws['!cols'] = [
+            { wch: 5 }, { wch: 7 }, { wch: 12 }, { wch: 14 }, { wch: 28 }, { wch: 20 },
+            { wch: 16 }, { wch: 26 }, { wch: 13 }, { wch: 12 },
+            { wch: 28 }, { wch: 20 }, { wch: 22 }, { wch: 11 }
+          ];
+          ws['!merges'] = [
+            { s: { r: 0, c: 0 }, e: { r: 0, c: headers.length - 1 } },
+            { s: { r: 1, c: 0 }, e: { r: 1, c: headers.length - 1 } }
+          ];
+          const wb = xlsxLib.utils.book_new();
+          xlsxLib.utils.book_append_sheet(wb, ws, 'Belum Ganti Password');
+          xlsxLib.writeFile(wb, 'Daftar_Belum_Ganti_Password_' + rtSlug + '_' + todayStr + '.xlsx');
+          $q.notify({ type: 'positive', icon: 'download_done', message: 'File Excel (' + rows.length + ' akun) berhasil diunduh.' });
+        } else {
+          const csvLines = aoa.map(row => row.map(cell => '"' + String(cell === undefined || cell === null ? '' : cell).replace(/"/g, '""') + '"').join(','));
+          const blob = new Blob(['\uFEFF' + csvLines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
+          const a = document.createElement('a');
+          a.href = URL.createObjectURL(blob);
+          a.download = 'Daftar_Belum_Ganti_Password_' + rtSlug + '_' + todayStr + '.csv';
+          document.body.appendChild(a);
+          a.click();
+          document.body.removeChild(a);
+          setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+          $q.notify({ type: 'info', message: 'Library Excel offline; data diunduh dalam format CSV.' });
+        }
+      } catch (err) {
+        $q.notify({ type: 'negative', message: (err && err.message) || 'Gagal mengekspor Excel.' });
+      } finally {
+        exportingDefaultPwd.value = false;
+      }
+    }
     const userForm = reactive({ id: '', username: '', nama: '', role: 'warga', kk_id: '', no_rumah: '', password: '', status: 'Aktif' });
 
     const userPagination = ref({
@@ -25122,6 +25547,7 @@ window.CompSettings = {
         $q.notify({ type: 'positive', message: (res && res.message) || 'Akun pengguna berhasil disimpan.' });
         userDialog.value = false;
         loadUsers();
+        if (defaultPwdDialog.value && isSuperadmin.value) loadDefaultPwdUsers();
       } catch (err) {
         $q.notify({ type: 'negative', message: err.message });
       } finally {
@@ -25511,6 +25937,7 @@ window.CompSettings = {
       searchUser, filterUserRole, filterUserLogin, loadingUsers, activeHouseTotal, isActiveHouseUser, userLoginStats, filteredUsers,
       waProviderOptions, waVars, waAutoReminderBool, pushNotifEnabledBool, emailIplEnabledBool,
       users, userColumns, userPagination, kkOptions, userDialog, userForm, syncingOrphans,
+      defaultPwdDialog, loadingDefaultPwd, exportingDefaultPwd, defaultPwdUsers, defaultPwdSummary, defaultPwdChangedPct, defaultPwdSearch, defaultPwdScope, defaultPwdRoleFilter, defaultPwdColumns, filteredDefaultPwdUsers, openDefaultPwdDialog, loadDefaultPwdUsers, exportDefaultPwdExcel,
       loadingDbStats, trimmingRows, backingUpDb, archivingYear, dbStats, dbSheetColumns, selectedArchiveYear, archiveYearOptions, selectedYearSummary, archiveConfirmDialog, archiveConfirmInput,
       loadDbStats, runTrimEmptyRows, runBackupOnly, openArchiveConfirmDialog, confirmArchiveCloseBook,
       lockingDrive, loadingAuditLogs, auditLogs, auditLogColumns, formatAuditTime, loadAuditLogs, runLockDriveFiles,
