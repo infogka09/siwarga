@@ -1788,7 +1788,8 @@
       presensi: true,
       email_notif_ipl: true,
       faq_pengurus: true,
-      faq_warga: true
+      faq_warga: true,
+      force_change_default_password: true
     },
     _permissions: {
       finance_manage_roles: ['superadmin', 'admin', 'bendahara', 'ketua_rt'],
@@ -1817,7 +1818,7 @@
       parsed = {};
     }
     const defFeatures = DEFAULT_MENU_CONFIG._features || {
-      tab_profile: true, tab_push: true, tab_whatsapp: true, tab_users: true, tab_archive: false, login_as: false, program_kerja: true, presensi: true, email_notif_ipl: true, faq_pengurus: true, faq_warga: true
+      tab_profile: true, tab_push: true, tab_whatsapp: true, tab_users: true, tab_archive: false, login_as: false, program_kerja: true, presensi: true, email_notif_ipl: true, faq_pengurus: true, faq_warga: true, force_change_default_password: true
     };
     const inFeatures = parsed._features || {};
     const mergedFeatures = {};
@@ -2586,7 +2587,7 @@
           ? inPerms.proker_denied_edit_roles.map(function (c) { return String(c || '').trim().toLowerCase(); }).filter(function (c) { return c && c !== 'superadmin' && c !== 'ketua_rt'; })
           : [];
         const defFeatures = DEFAULT_MENU_CONFIG._features || {
-          tab_profile: true, tab_push: true, tab_whatsapp: true, tab_users: true, tab_archive: false, login_as: false, program_kerja: true, presensi: true, email_notif_ipl: true, faq_pengurus: true, faq_warga: true
+          tab_profile: true, tab_push: true, tab_whatsapp: true, tab_users: true, tab_archive: false, login_as: false, program_kerja: true, presensi: true, email_notif_ipl: true, faq_pengurus: true, faq_warga: true, force_change_default_password: true
         };
         const inFeatures = incoming._features || {};
         const sanitizedFeatures = {};
@@ -24608,7 +24609,7 @@ window.CompSettings = {
     }
     const menuState = reactive(SiwargaAPI.parseMenuConfig(props.settings));
     if (!menuState._features) {
-      menuState._features = { tab_profile: true, tab_push: true, tab_whatsapp: true, tab_users: true, tab_archive: false, login_as: false, program_kerja: true, presensi: true, email_notif_ipl: true, faq_pengurus: true, faq_warga: true };
+      menuState._features = { tab_profile: true, tab_push: true, tab_whatsapp: true, tab_users: true, tab_archive: false, login_as: false, program_kerja: true, presensi: true, email_notif_ipl: true, faq_pengurus: true, faq_warga: true, force_change_default_password: true };
     }
     if (!menuState._permissions) menuState._permissions = {};
     if (!Array.isArray(menuState._permissions.archive_access_roles)) {
@@ -24625,6 +24626,7 @@ window.CompSettings = {
       { key: 'tab_users', category: 'Tab Pengaturan', icon: 'manage_accounts', label: 'Akun Pengguna', desc: 'Tab manajemen tambah, edit, reset password/PIN, dan hapus akun pengguna warga, pengurus, & petugas.' },
       { key: 'tab_archive', category: 'Tab Pengaturan', icon: 'inventory_2', label: 'Arsip & Kapasitas DB', desc: 'Tab monitoring kapasitas Google Sheets, backup Drive, tutup buku tahunan, audit log, & pemantau keamanan (khusus peran terpilih saat ON).' },
       { key: 'login_as', category: 'Keamanan & Support', icon: 'switch_account', label: 'Login As (Masuk Sebagai Pengguna)', desc: 'Izinkan peran pengurus terpilih masuk sementara ke akun pengguna lain tanpa password. Saat OFF, hanya Superadmin yang dapat memakainya untuk support.' },
+      { key: 'force_change_default_password', category: 'Keamanan & Support', icon: 'lock_reset', label: 'Wajib Ganti Password Bawaan', desc: 'Jika ON, akun warga/pengurus yang masih memakai password bawaan wajib mengganti password terlebih dahulu sebelum dapat mengakses menu lain. Matikan (OFF) jika tidak ingin mewajibkan.' },
       { key: 'program_kerja', category: 'Modul Tambahan', icon: 'assignment_turned_in', label: 'Program Kerja Divisi', desc: 'Modul penyusunan program kerja & ajuan anggaran per divisi, monitoring Ketua RT/Bendahara, & export Excel/PDF.' },
       { key: 'presensi', category: 'Modul Tambahan', icon: 'badge', label: 'Presensi Security & Kebersihan', desc: 'Modul absen masuk/pulang selfie kamera (< 1 MB), validasi lokasi GPS radius perumahan, & rekap kehadiran petugas.' },
       { key: 'email_notif_ipl', category: 'Tab & Modul', icon: 'mark_email_read', label: 'Notifikasi Email Pembayaran IPL', desc: 'Menampilkan tab Notif Email IPL di Pengaturan RT serta mengirim email otomatis ke warga saat bukti IPL diverifikasi Lunas/Ditolak atau rapel.' },
@@ -25325,7 +25327,8 @@ window.CompSettings = {
             presensi: isFeatureActive('presensi'),
             email_notif_ipl: isFeatureActive('email_notif_ipl'),
             faq_pengurus: isFeatureActive('faq_pengurus'),
-            faq_warga: isFeatureActive('faq_warga')
+            faq_warga: isFeatureActive('faq_warga'),
+            force_change_default_password: isFeatureActive('force_change_default_password')
           },
           _permissions: {
             finance_manage_roles: (menuState._permissions && Array.isArray(menuState._permissions.finance_manage_roles))
@@ -30372,10 +30375,10 @@ window.CompFaqWarga = {
         });
 
         const mustForceChangePassword = computed(() => {
+          if (!isFeatureEnabled('force_change_default_password')) return false;
           const u = currentUser.value;
-          if (!u || !u.must_change_password || u.impersonated_by || isPetugas.value) return false;
-          const enforceCfg = String((settings && settings.enforce_change_default_password) || '').trim().toLowerCase();
-          return enforceCfg !== 'false';
+          if (!u || !u.must_change_password || u.impersonated_by || isSuperadmin.value || isPetugas.value) return false;
+          return true;
         });
 
         function isFeatureEnabled(featureKey) {
