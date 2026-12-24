@@ -36,6 +36,12 @@
   :root {
     --siwarga-primary: #0f766e;
     --siwarga-primary-dark: #115e59;
+    --siwarga-primary-darker: #134e4a;
+    --siwarga-primary-light: #0d9488;
+    --siwarga-primary-soft: #f0fdfa;
+    --siwarga-primary-soft2: #ccfbf1;
+    --siwarga-primary-border: #99f6e4;
+    --siwarga-primary-rgb: 15, 118, 110;
     --siwarga-bg: #f4f7f8;
     --siwarga-border: #e2e8f0;
   }
@@ -866,6 +872,28 @@
   }
 
   /* ===================== DYNAMIC SUPERADMIN THEME ENGINE ===================== */
+  body[data-theme]:not([data-theme="teal"]) .q-header.header-border {
+    background: linear-gradient(90deg, var(--siwarga-primary) 0%, var(--siwarga-primary-dark) 100%) !important;
+    color: #ffffff !important;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.14) !important;
+  }
+  body[data-theme]:not([data-theme="teal"]) .q-header.header-border .text-grey-9,
+  body[data-theme]:not([data-theme="teal"]) .q-header.header-border .text-teal-9,
+  body[data-theme]:not([data-theme="teal"]) .q-header.header-border .text-teal-8,
+  body[data-theme]:not([data-theme="teal"]) .q-header.header-border .text-indigo-8,
+  body[data-theme]:not([data-theme="teal"]) .q-header.header-border .text-deep-purple-8,
+  body[data-theme]:not([data-theme="teal"]) .q-header.header-border .q-btn {
+    color: #ffffff !important;
+  }
+  body[data-theme]:not([data-theme="teal"]) .q-header.header-border .text-grey-6 {
+    color: rgba(255, 255, 255, 0.82) !important;
+  }
+  body[data-theme]:not([data-theme="teal"]) .q-header.header-border .q-avatar {
+    border: 2px solid rgba(255, 255, 255, 0.45);
+  }
+
+  body[data-theme]:not([data-theme="teal"]) .bg-teal,
+  body[data-theme]:not([data-theme="teal"]) .bg-teal-6,
   body[data-theme]:not([data-theme="teal"]) .bg-teal-7 { background-color: var(--siwarga-primary-light) !important; }
   body[data-theme]:not([data-theme="teal"]) .bg-teal-8 { background-color: var(--siwarga-primary) !important; }
   body[data-theme]:not([data-theme="teal"]) .bg-teal-9 { background-color: var(--siwarga-primary-dark) !important; }
@@ -873,12 +901,22 @@
   body[data-theme]:not([data-theme="teal"]) .bg-teal-1 { background-color: var(--siwarga-primary-soft) !important; }
   body[data-theme]:not([data-theme="teal"]) .bg-teal-2 { background-color: var(--siwarga-primary-soft2) !important; }
 
+  body[data-theme]:not([data-theme="teal"]) .text-teal,
+  body[data-theme]:not([data-theme="teal"]) .text-teal-6,
   body[data-theme]:not([data-theme="teal"]) .text-teal-7 { color: var(--siwarga-primary-light) !important; }
   body[data-theme]:not([data-theme="teal"]) .text-teal-8 { color: var(--siwarga-primary) !important; }
   body[data-theme]:not([data-theme="teal"]) .text-teal-9 { color: var(--siwarga-primary-dark) !important; }
   body[data-theme]:not([data-theme="teal"]) .text-teal-10 { color: var(--siwarga-primary-darker) !important; }
   body[data-theme]:not([data-theme="teal"]) .text-teal-2 { color: rgba(255, 255, 255, 0.85) !important; }
   body[data-theme]:not([data-theme="teal"]) .text-teal-1 { color: rgba(255, 255, 255, 0.92) !important; }
+
+  body[data-theme]:not([data-theme="teal"]) .q-tab__indicator.text-teal-8 {
+    background: var(--siwarga-primary) !important;
+  }
+  body[data-theme]:not([data-theme="teal"]) .q-linear-progress.text-teal-8 .q-linear-progress__model,
+  body[data-theme]:not([data-theme="teal"]) .q-linear-progress.text-teal-9 .q-linear-progress__model {
+    background: var(--siwarga-primary) !important;
+  }
 
   body[data-theme]:not([data-theme="teal"]) .nav-active {
     background-color: var(--siwarga-primary-soft2) !important;
@@ -5057,7 +5095,7 @@ window.CompDashboard = {
     <div>
       <!-- Banner Sambutan -->
       <q-card flat class="surface-card q-mb-md overflow-hidden">
-        <div class="row items-center justify-between q-pa-lg" style="background: linear-gradient(135deg, #0f766e 0%, #134e4a 100%); color: #fff;">
+        <div class="row items-center justify-between q-pa-lg" style="background: linear-gradient(135deg, var(--siwarga-primary, #0f766e) 0%, var(--siwarga-primary-darker, #134e4a) 100%); color: #fff;">
           <div>
             <div class="text-caption text-teal-2 text-uppercase text-weight-bold row items-center no-wrap q-gutter-xs">
               <q-icon :name="dashGreetingIcon" size="15px" />
@@ -5126,14 +5164,14 @@ window.CompDashboard = {
 
           <q-card-section class="q-gutter-md">
             <!-- Info Rekening Transfer RT (Multi Rekening) -->
-            <div class="q-pa-sm rounded-borders" style="background: #f0fdfa; border: 1px solid #99f6e4;">
+            <div class="q-pa-sm rounded-borders" style="background: var(--siwarga-primary-soft, #f0fdfa); border: 1px solid var(--siwarga-primary-border, #99f6e4);">
               <div class="text-caption text-teal-9 text-weight-bold q-mb-xs">Rekening Resmi Kas {{ settings.nama_rt }}</div>
               <div class="q-gutter-xs">
                 <div
                   v-for="(acc, idx) in activeBankAccounts"
                   :key="idx"
                   class="row items-center justify-between q-pa-xs rounded-borders bg-white"
-                  style="border: 1px solid #ccfbf1;"
+                  style="border: 1px solid var(--siwarga-primary-soft2, #ccfbf1);"
                 >
                   <div>
                     <div class="text-body2 text-weight-bolder text-grey-9 mono-num">
@@ -5366,12 +5404,13 @@ window.CompDashboard = {
       const masuk = (series && series.length) ? series.map(s => s.masuk) : [0];
       const keluar = (series && series.length) ? series.map(s => s.keluar) : [0];
 
+      const activeThemePrimary = (typeof SiwargaAPI.parseAppTheme === 'function' ? SiwargaAPI.parseAppTheme(props.settings).primary : '#0f766e') || '#0f766e';
       chartInstance = new Chart(kasChartCanvas.value.getContext('2d'), {
         type: 'bar',
         data: {
           labels: labels,
           datasets: [
-            { label: 'Kas Masuk', data: masuk, backgroundColor: '#0f766e', borderRadius: 6 },
+            { label: 'Kas Masuk', data: masuk, backgroundColor: activeThemePrimary, borderRadius: 6 },
             { label: 'Kas Keluar', data: keluar, backgroundColor: '#f97316', borderRadius: 6 }
           ]
         },
@@ -5576,7 +5615,7 @@ window.CompWarga = {
                   v-for="row in filteredKk.slice(0, mobileKkLimit)"
                   :key="row.id"
                   class="ipl-mobile-card"
-                  style="border-left: 4px solid #0f766e;"
+                  style="border-left: 4px solid var(--siwarga-primary, #0f766e);"
                 >
                   <div class="row items-center justify-between no-wrap q-gutter-xs q-mb-xs">
                     <div class="row items-center q-gutter-xs ellipsis">
@@ -5734,7 +5773,7 @@ window.CompWarga = {
               dense
               class="q-mb-md"
               :class="canApproveReg ? 'bg-teal-1 text-teal-10' : 'bg-amber-1 text-amber-10'"
-              :style="canApproveReg ? 'border: 1px solid #99f6e4;' : 'border: 1px solid #fcd34d;'"
+              :style="canApproveReg ? 'border: 1px solid var(--siwarga-primary-border, #99f6e4);' : 'border: 1px solid #fcd34d;'"
             >
               <template #avatar>
                 <q-icon :name="canApproveReg ? 'verified_user' : 'lock'" :color="canApproveReg ? 'teal-8' : 'amber-9'" />
@@ -5783,7 +5822,7 @@ window.CompWarga = {
                 flat
                 bordered
                 style="border-radius: 14px;"
-                :style="reg.status === 'Menunggu Persetujuan' ? 'border-left: 5px solid #ea580c;' : (reg.status === 'Disetujui' ? 'border-left: 5px solid #0f766e;' : 'border-left: 5px solid #dc2626;')"
+                :style="reg.status === 'Menunggu Persetujuan' ? 'border-left: 5px solid #ea580c;' : (reg.status === 'Disetujui' ? 'border-left: 5px solid var(--siwarga-primary, #0f766e);' : 'border-left: 5px solid #dc2626;')"
               >
                 <q-card-section class="q-pa-md">
                   <div class="row items-start justify-between q-col-gutter-sm">
@@ -5914,7 +5953,7 @@ window.CompWarga = {
 
           <!-- TAB MONITORING UPDATE PROFIL, KELUARGA & DOKUMEN KK/KTP (KHUSUS SUPERADMIN & KETUA RT) -->
           <q-tab-panel v-if="canApproveReg" name="monitoring" class="q-pa-sm q-pa-sm-md">
-            <q-banner rounded dense class="bg-teal-1 text-teal-10 q-mb-md" style="border: 1px solid #99f6e4;">
+            <q-banner rounded dense class="bg-teal-1 text-teal-10 q-mb-md" style="border: 1px solid var(--siwarga-primary-border, #99f6e4);">
               <template #avatar><q-icon name="verified_user" color="teal-8" /></template>
               <div class="text-caption">
                 <strong>Khusus Superadmin &amp; Ketua RT:</strong> Pantau warga aktif yang sudah memperbarui profil (No. HP &amp; Email), data keluarga (No. KK, NIK, anggota), serta mengunggah dokumen <strong>Kartu Keluarga (KK)</strong> dan <strong>KTP</strong>. Rumah berstatus <em>Kosong</em> tidak dihitung.
@@ -5926,7 +5965,7 @@ window.CompWarga = {
               <div class="col-6 col-sm-3">
                 <q-card
                   flat bordered class="q-pa-sm cursor-pointer"
-                  :style="filterMonitoringStatus === 'Semua' ? 'border: 2px solid #0f766e; background: #f0fdfa;' : 'border-radius: 10px;'"
+                  :style="filterMonitoringStatus === 'Semua' ? 'border: 2px solid var(--siwarga-primary, #0f766e); background: var(--siwarga-primary-soft, #f0fdfa);' : 'border-radius: 10px;'"
                   @click="filterMonitoringStatus = 'Semua'"
                 >
                   <div class="text-caption text-grey-7">Total Rumah Aktif</div>
@@ -6186,7 +6225,7 @@ window.CompWarga = {
             <q-btn flat round dense icon="close" :disable="regActionBusy" v-close-popup />
           </q-card-section>
           <q-card-section>
-            <div class="q-pa-sm rounded-borders bg-teal-1 text-teal-10 q-mb-md" style="border: 1px solid #99f6e4;">
+            <div class="q-pa-sm rounded-borders bg-teal-1 text-teal-10 q-mb-md" style="border: 1px solid var(--siwarga-primary-border, #99f6e4);">
               <div class="text-subtitle2 text-weight-bold">Rumah {{ activeReg.no_rumah }} — {{ activeReg.nama_lengkap }}</div>
               <div class="text-caption">Status Hunian: {{ activeReg.status_hunian }} · HP: {{ activeReg.no_hp }} · Email: {{ activeReg.email }}</div>
             </div>
@@ -7225,7 +7264,7 @@ window.CompSurat = {
               <div
                 v-if="selectedCreateTemplate && selectedCreateTemplate.custom_fields && selectedCreateTemplate.custom_fields.length"
                 class="q-pa-sm rounded-borders q-my-xs"
-                style="background: #f0fdfa; border: 1px solid #99f6e4;"
+                style="background: var(--siwarga-primary-soft, #f0fdfa); border: 1px solid var(--siwarga-primary-border, #99f6e4);"
               >
                 <div class="text-caption text-weight-bold text-teal-10 q-mb-xs row items-center q-gutter-xs">
                   <q-icon name="assignment" size="16px" />
@@ -9191,7 +9230,7 @@ window.CompInfo = {
                     class="row items-center no-wrap cursor-pointer"
                     :disabled="reactingId === item.id"
                     :style="getMyReaction(item) === opt.key
-                      ? 'background: #ccfbf1; border: 1.5px solid #0f766e; color: #115e59; border-radius: 999px; padding: 2px 8px; font-size: 13px; line-height: 1.3; font-weight: 700; transition: all .15s;'
+                      ? 'background: var(--siwarga-primary-soft2, #ccfbf1); border: 1.5px solid var(--siwarga-primary, #0f766e); color: var(--siwarga-primary-dark, #115e59); border-radius: 999px; padding: 2px 8px; font-size: 13px; line-height: 1.3; font-weight: 700; transition: all .15s;'
                       : (getReactionCount(item, opt.key) > 0
                         ? 'background: #f1f5f9; border: 1px solid #cbd5e1; color: #334155; border-radius: 999px; padding: 2px 8px; font-size: 13px; line-height: 1.3; font-weight: 600; transition: all .15s;'
                         : 'background: #ffffff; border: 1px solid #e2e8f0; color: #64748b; border-radius: 999px; padding: 2px 6px; font-size: 13px; line-height: 1.3; opacity: 0.85; transition: all .15s;')"
@@ -9522,7 +9561,7 @@ window.CompInfo = {
             <q-btn flat round dense icon="close" v-close-popup />
           </q-card-section>
           <q-card-section class="text-center q-pt-lg">
-            <q-avatar size="92px" color="teal-8" text-color="white" class="text-h4 text-weight-bold shadow-2 overflow-hidden q-mb-sm" style="border: 3px solid #f0fdfa;">
+            <q-avatar size="92px" color="teal-8" text-color="white" class="text-h4 text-weight-bold shadow-2 overflow-hidden q-mb-sm" style="border: 3px solid var(--siwarga-primary-soft, #f0fdfa);">
               <img v-if="orgDetailItem.foto_url" :src="getPhotoPreviewUrl({ url: orgDetailItem.foto_url, id: orgDetailItem.foto_id })" alt="Foto pengurus" style="width:100%;height:100%;object-fit:cover;" />
               <span v-else>{{ getInitials(orgDetailItem.nama) }}</span>
             </q-avatar>
@@ -9564,7 +9603,7 @@ window.CompInfo = {
             <input ref="orgQuickCamRef" type="file" accept="image/*" capture="user" style="display:none;" @change="onPickOrgQuickPhoto" />
             <input ref="orgQuickFileRef" type="file" accept="image/*" style="display:none;" @change="onPickOrgQuickPhoto" />
 
-            <q-avatar size="104px" color="teal-8" text-color="white" class="text-h4 text-weight-bold shadow-2 overflow-hidden q-mb-sm" style="border: 3px solid #ccfbf1;">
+            <q-avatar size="104px" color="teal-8" text-color="white" class="text-h4 text-weight-bold shadow-2 overflow-hidden q-mb-sm" style="border: 3px solid var(--siwarga-primary-soft2, #ccfbf1);">
               <img v-if="orgQuickPhotoTarget.foto_url" :src="getPhotoPreviewUrl({ url: orgQuickPhotoTarget.foto_url, id: orgQuickPhotoTarget.foto_id })" alt="Foto pengurus" style="width:100%;height:100%;object-fit:cover;" />
               <span v-else>{{ getInitials(orgQuickPhotoTarget.nama) }}</span>
             </q-avatar>
@@ -9837,7 +9876,7 @@ window.CompInfo = {
                   class="row items-center no-wrap cursor-pointer"
                   :disabled="reactingId === readItem.id"
                   :style="getMyReaction(readItem) === opt.key
-                    ? 'background: #ccfbf1; border: 1.5px solid #0f766e; color: #115e59; border-radius: 999px; padding: 4px 11px; font-size: 13px; font-weight: 700;'
+                    ? 'background: var(--siwarga-primary-soft2, #ccfbf1); border: 1.5px solid var(--siwarga-primary, #0f766e); color: var(--siwarga-primary-dark, #115e59); border-radius: 999px; padding: 4px 11px; font-size: 13px; font-weight: 700;'
                     : 'background: #ffffff; border: 1px solid #cbd5e1; color: #334155; border-radius: 999px; padding: 4px 10px; font-size: 13px; font-weight: 500;'"
                   @click="toggleReaction(readItem, opt.key)"
                 >
@@ -9845,7 +9884,7 @@ window.CompInfo = {
                   <span style="margin-left: 5px; font-size: 12px;">{{ opt.label }}</span>
                   <span
                     v-if="getReactionCount(readItem, opt.key) > 0"
-                    style="margin-left: 5px; background: #0f766e; color: #ffffff; border-radius: 999px; padding: 0 6px; font-size: 11px; font-weight: 700;"
+                    style="margin-left: 5px; background: var(--siwarga-primary, #0f766e); color: #ffffff; border-radius: 999px; padding: 0 6px; font-size: 11px; font-weight: 700;"
                   >
                     {{ getReactionCount(readItem, opt.key) }}
                   </span>
@@ -10729,7 +10768,7 @@ window.CompInfo = {
       if (isArchivedItem(item)) return 'border-left: 4px solid #94a3b8; opacity: 0.94;';
       if (isNewBadgeVisible(item)) return 'border-left: 4px solid #ea580c; background: linear-gradient(180deg, #fff7ed 0%, #ffffff 42%);';
       if (item && item.sumber_kegiatan_id) return 'border-left: 4px solid #4338ca;';
-      if (isPinned(item)) return 'border-left: 4px solid #0f766e;';
+      if (isPinned(item)) return 'border-left: 4px solid var(--siwarga-primary, #0f766e);';
       return 'border-left: 4px solid #cbd5e1;';
     }
 
@@ -11557,7 +11596,7 @@ window.CompKegiatan = {
                       <img :src="p.foto_url" class="proof-thumb" style="max-height: 220px; width: auto;" alt="Foto bukti pengaduan" />
                     </div>
 
-                    <div v-if="p.tanggapan_rt" class="q-mt-md q-pa-sm rounded-borders" style="background: #f0fdfa; border-left: 3px solid #0f766e;">
+                    <div v-if="p.tanggapan_rt" class="q-mt-md q-pa-sm rounded-borders" style="background: var(--siwarga-primary-soft, #f0fdfa); border-left: 3px solid var(--siwarga-primary, #0f766e);">
                       <div class="text-caption text-weight-bold text-teal-9">Tanggapan Pengurus RT ({{ p.ditanggapi_oleh || 'Pengurus' }}):</div>
                       <div class="text-body2 text-grey-9">{{ p.tanggapan_rt }}</div>
                     </div>
@@ -11573,7 +11612,7 @@ window.CompKegiatan = {
             <!-- Header Info Scope Akses -->
             <div
               class="q-pa-sm q-px-md rounded-borders q-mb-md"
-              :style="prokerCanViewAll ? 'background:#eef2ff; border:1px solid #c7d2fe;' : 'background:#f0fdfa; border:1px solid #99f6e4;'"
+              :style="prokerCanViewAll ? 'background:#eef2ff; border:1px solid #c7d2fe;' : 'background:var(--siwarga-primary-soft, #f0fdfa); border:1px solid var(--siwarga-primary-border, #99f6e4);'"
             >
               <div class="row items-center justify-between q-col-gutter-sm">
                 <div class="col-12 col-md">
@@ -11641,7 +11680,7 @@ window.CompKegiatan = {
                 </div>
               </div>
               <div class="col-6 col-sm-4">
-                <div class="full-height q-pa-sm rounded-borders column justify-between" style="background: #f0fdfa; border: 1px solid #99f6e4;">
+                <div class="full-height q-pa-sm rounded-borders column justify-between" style="background: var(--siwarga-primary-soft, #f0fdfa); border: 1px solid var(--siwarga-primary-border, #99f6e4);">
                   <div class="text-caption text-teal-9">Total Anggaran</div>
                   <div :class="$q.screen.lt.sm ? 'text-subtitle1' : 'text-h6'" class="text-weight-bolder text-teal-9 mono-num q-my-xs">{{ formatRupiah(prokerSummary.totalAnggaran) }}</div>
                   <div class="text-caption text-teal-8" style="font-size: 11px;">Sesuai filter saat ini</div>
@@ -11837,7 +11876,7 @@ window.CompKegiatan = {
           </q-card-section>
 
           <q-card-section class="scroll" style="max-height: 75vh;">
-            <div v-if="canRespond" class="q-pa-sm rounded-borders bg-teal-1 q-mb-md" style="border: 1px dashed #0f766e;">
+            <div v-if="canRespond" class="q-pa-sm rounded-borders bg-teal-1 q-mb-md" style="border: 1px dashed var(--siwarga-primary, #0f766e);">
               <input
                 ref="galeriCameraRef"
                 type="file"
@@ -12124,7 +12163,7 @@ window.CompKegiatan = {
                     label="Divisi / Seksi Pengurus *"
                     :rules="[v => !!v || 'Pilih divisi']"
                   />
-                  <div v-else class="q-pa-sm q-px-md rounded-borders bg-teal-1 text-teal-10 row no-wrap items-center q-gutter-xs" :class="$q.screen.lt.sm ? 'text-caption' : 'text-body2'" style="border: 1px solid #99f6e4;">
+                  <div v-else class="q-pa-sm q-px-md rounded-borders bg-teal-1 text-teal-10 row no-wrap items-center q-gutter-xs" :class="$q.screen.lt.sm ? 'text-caption' : 'text-body2'" style="border: 1px solid var(--siwarga-primary-border, #99f6e4);">
                     <q-icon name="badge" size="20px" />
                     <span>Divisi Anda: <strong>{{ prokerMyDivisiLabel }}</strong> (terkunci otomatis)</span>
                   </div>
@@ -12327,7 +12366,7 @@ window.CompKegiatan = {
           <q-card-section class="col scroll" :class="$q.screen.lt.sm ? 'q-pa-md' : 'q-pa-lg'">
             <div class="row q-col-gutter-md q-mb-md">
               <div class="col-12 col-sm-6">
-                <div class="q-pa-md rounded-borders bg-teal-1" style="border: 1px solid #99f6e4;">
+                <div class="q-pa-md rounded-borders bg-teal-1" style="border: 1px solid var(--siwarga-primary-border, #99f6e4);">
                   <div class="text-caption text-teal-9">Tanggal Pelaksanaan</div>
                   <div class="text-subtitle1 text-weight-bold text-teal-10 q-mt-xs row items-center q-gutter-xs">
                     <q-icon name="event" size="20px" />
@@ -13513,7 +13552,7 @@ window.CompPresensi = {
 
       <!-- PANEL ABSEN SELFIE (Otomatis Tampil Utama untuk Security & Kebersihan, atau Simulasi Superadmin) -->
       <q-card v-if="isPetugas || showTestPunch" flat class="surface-card q-mb-md overflow-hidden">
-        <div class="q-pa-md text-white" style="background: linear-gradient(135deg, #0f766e 0%, #115e59 100%);">
+        <div class="q-pa-md text-white" style="background: linear-gradient(135deg, var(--siwarga-primary, #0f766e) 0%, var(--siwarga-primary-dark, #115e59) 100%);">
           <div class="row items-center justify-between q-col-gutter-sm">
             <div class="col-12 col-sm">
               <div class="row items-center q-gutter-xs">
@@ -13991,7 +14030,7 @@ window.CompPresensi = {
 
             <!-- Pratinjau Selfie Terkompres + Watermark -->
             <div v-else>
-              <div class="rounded-borders overflow-hidden bg-grey-10 text-center relative-position" style="border: 2px solid #0f766e;">
+              <div class="rounded-borders overflow-hidden bg-grey-10 text-center relative-position" style="border: 2px solid var(--siwarga-primary, #0f766e);">
                 <img :src="capturedPreview" alt="Pratinjau Selfie" style="max-width: 100%; max-height: 360px; object-fit: contain; display: block; margin: 0 auto;" />
               </div>
               <div class="row items-center justify-between q-mt-xs q-mb-md">
@@ -14097,7 +14136,7 @@ window.CompPresensi = {
             </div>
           </q-card-section>
           <q-card-section class="col scroll q-pa-md">
-            <div class="q-pa-sm rounded-borders bg-teal-1 text-teal-10 text-caption q-mb-md" style="border: 1px solid #99f6e4;">
+            <div class="q-pa-sm rounded-borders bg-teal-1 text-teal-10 text-caption q-mb-md" style="border: 1px solid var(--siwarga-primary-border, #99f6e4);">
               <div class="text-weight-bold q-mb-xs">Cara Paling Mudah:</div>
               Berdiri di area Pos Gerbang / Balai Warga Perumahan GKA, lalu klik tombol <strong>Ambil Titik Lokasi Saya Sekarang</strong> di bawah ini.
               <div class="q-mt-sm">
@@ -14979,14 +15018,14 @@ window.CompFinanceIpl = {
       </div>
 
       <!-- Info Rekening Pembayaran RT (Multi Rekening) -->
-      <q-card flat class="surface-card q-pa-sm q-pa-sm-md q-mb-md" style="background: linear-gradient(90deg, #f0fdfa 0%, #ffffff 100%);">
+      <q-card flat class="surface-card q-pa-sm q-pa-sm-md q-mb-md" style="background: linear-gradient(90deg, var(--siwarga-primary-soft, #f0fdfa) 0%, #ffffff 100%);">
         <div class="row items-center justify-between q-mb-xs q-mb-sm-sm">
           <div class="text-caption text-teal-9 text-weight-bold text-uppercase">Rekening Resmi Kas {{ settings.nama_rt }}</div>
           <div class="text-caption text-grey-7" v-if="settings.qris_info">{{ settings.qris_info }}</div>
         </div>
         <div class="row q-col-gutter-sm">
           <div v-for="(acc, idx) in activeBankAccounts" :key="idx" class="col-12 col-sm-6 col-md-4">
-            <div class="q-pa-sm rounded-borders bg-white row items-center justify-between no-wrap q-gutter-xs" style="border: 1px solid #99f6e4;">
+            <div class="q-pa-sm rounded-borders bg-white row items-center justify-between no-wrap q-gutter-xs" style="border: 1px solid var(--siwarga-primary-border, #99f6e4);">
               <div class="ellipsis">
                 <div class="text-caption text-teal-9 text-weight-bold">{{ acc.bank }}</div>
                 <div class="text-body2 text-weight-bolder text-grey-9 mono-num">{{ acc.norek }}</div>
@@ -15466,7 +15505,7 @@ window.CompFinanceIpl = {
               />
 
               <!-- Ringkasan Kalkulasi Rapel Live -->
-              <div class="q-pa-md rounded-borders" style="background:#f0fdfa; border: 1px solid #99f6e4;">
+              <div class="q-pa-md rounded-borders" style="background:var(--siwarga-primary-soft, #f0fdfa); border: 1px solid var(--siwarga-primary-border, #99f6e4);">
                 <div v-if="rapelPreview.invalid" class="text-negative text-caption text-weight-bold">
                   <q-icon name="error_outline" class="q-mr-xs" />
                   {{ rapelForm.mode === 'custom' ? 'Silakan pilih minimal 1 bulan yang akan dibayar.' : 'Periode "Dari Bulan" tidak boleh melebihi "Sampai Bulan".' }}
@@ -15528,7 +15567,7 @@ window.CompFinanceIpl = {
                 <div
                   v-if="selectedRapelBank"
                   class="q-pa-sm rounded-borders row items-center justify-between"
-                  style="background: #f0fdfa; border: 1px solid #99f6e4;"
+                  style="background: var(--siwarga-primary-soft, #f0fdfa); border: 1px solid var(--siwarga-primary-border, #99f6e4);"
                 >
                   <div class="text-caption">
                     <div class="text-teal-9 text-weight-bold">{{ selectedRapelBank.bank }} · <span class="mono-num">{{ selectedRapelBank.norek }}</span></div>
@@ -15693,7 +15732,7 @@ window.CompFinanceIpl = {
                 <div
                   v-if="selectedUploadBank"
                   class="q-pa-xs q-px-sm rounded-borders row items-center justify-between"
-                  style="background: #f0fdfa; border: 1px solid #99f6e4;"
+                  style="background: var(--siwarga-primary-soft, #f0fdfa); border: 1px solid var(--siwarga-primary-border, #99f6e4);"
                 >
                   <div>
                     <div class="text-caption text-teal-10 text-weight-bold mono-num">
@@ -15747,7 +15786,7 @@ window.CompFinanceIpl = {
               <div
                 v-if="uploadPreviewDataUrl || uploadPreviewPdfUrl"
                 class="q-pa-sm rounded-borders q-my-sm"
-                style="background: #f0fdfa; border: 1.5px solid #0f766e;"
+                style="background: var(--siwarga-primary-soft, #f0fdfa); border: 1.5px solid var(--siwarga-primary, #0f766e);"
               >
                 <div class="row items-center justify-between q-mb-sm q-col-gutter-xs">
                   <div class="col-12 col-sm row items-center no-wrap q-gutter-xs ellipsis">
@@ -15764,14 +15803,14 @@ window.CompFinanceIpl = {
                   <img
                     :src="uploadPreviewDataUrl"
                     class="proof-thumb"
-                    style="max-height: 240px; cursor: zoom-in; border-radius: 8px; border: 1px solid #99f6e4;"
+                    style="max-height: 240px; cursor: zoom-in; border-radius: 8px; border: 1px solid var(--siwarga-primary-border, #99f6e4);"
                     alt="Preview bukti bayar"
                     @click="openLocalZoom(uploadPreviewDataUrl, uploadFileName)"
                   />
                   <div class="text-caption text-grey-7 q-mt-xs" style="font-size: 11px;">Pastikan bukti bayar terlihat jelas &amp; benar. Klik gambar untuk memperbesar.</div>
                 </div>
                 <div v-else-if="uploadPreviewPdfUrl">
-                  <iframe :src="uploadPreviewPdfUrl" style="width: 100%; height: 230px; border: 1px solid #99f6e4; border-radius: 8px; background: #fff;"></iframe>
+                  <iframe :src="uploadPreviewPdfUrl" style="width: 100%; height: 230px; border: 1px solid var(--siwarga-primary-border, #99f6e4); border-radius: 8px; background: #fff;"></iframe>
                   <div class="text-caption text-grey-7 text-center q-mt-xs" style="font-size: 11px;">File PDF terpilih. Jika pratinjau tidak tampil di HP, klik tombol <strong>Buka PDF</strong> di kanan atas.</div>
                 </div>
               </div>
@@ -15817,7 +15856,7 @@ window.CompFinanceIpl = {
             <div v-if="confirmSummary.previewImg" class="text-center q-mt-sm">
               <img
                 :src="confirmSummary.previewImg"
-                style="max-height: 170px; max-width: 100%; border-radius: 8px; border: 1.5px solid #0f766e; object-fit: contain; cursor: zoom-in;"
+                style="max-height: 170px; max-width: 100%; border-radius: 8px; border: 1.5px solid var(--siwarga-primary, #0f766e); object-fit: contain; cursor: zoom-in;"
                 alt="Konfirmasi bukti bayar"
                 @click="openLocalZoom(confirmSummary.previewImg, confirmSummary.fileName)"
               />
@@ -17505,7 +17544,7 @@ window.CompFinanceVerif = {
                     <div
                       v-if="item.rekening_tujuan"
                       class="q-mt-sm q-pa-sm rounded-borders row items-center no-wrap q-gutter-xs"
-                      style="background: #f0fdfa; border: 1px solid #99f6e4;"
+                      style="background: var(--siwarga-primary-soft, #f0fdfa); border: 1px solid var(--siwarga-primary-border, #99f6e4);"
                     >
                       <q-icon name="account_balance" color="teal-8" size="18px" />
                       <div class="text-caption text-teal-10">
@@ -18488,7 +18527,7 @@ window.CompFinanceKas = {
               </div>
 
               <!-- Rekening Kas RT (Otomatis muncul saat Metode = Transfer Bank) -->
-              <div v-if="form.metode === 'Transfer Bank'" class="q-pa-sm rounded-borders" style="background: #f0fdfa; border: 1px solid #99f6e4;">
+              <div v-if="form.metode === 'Transfer Bank'" class="q-pa-sm rounded-borders" style="background: var(--siwarga-primary-soft, #f0fdfa); border: 1px solid var(--siwarga-primary-border, #99f6e4);">
                 <template v-if="bankSelectOptions.length">
                   <q-select
                     v-model="form.rekening_tujuan"
@@ -18967,9 +19006,9 @@ window.CompFinanceKas = {
                       </q-badge>
                     </div>
 
-                    <div class="q-pa-md rounded-borders bg-white" style="border: 2px solid #0f766e; box-shadow: 0 2px 10px rgba(15,118,110,0.08);">
+                    <div class="q-pa-md rounded-borders bg-white" style="border: 2px solid var(--siwarga-primary, #0f766e); box-shadow: 0 2px 10px rgba(15,118,110,0.08);">
                       <!-- Kop Kwitansi -->
-                      <div class="row items-center justify-between no-wrap q-pb-sm q-mb-sm" style="border-bottom: 2px solid #0f766e;">
+                      <div class="row items-center justify-between no-wrap q-pb-sm q-mb-sm" style="border-bottom: 2px solid var(--siwarga-primary, #0f766e);">
                         <div class="row items-center no-wrap q-gutter-sm">
                           <siwarga-logo :src="settings && settings.logo_url" :size="40" variant="color" />
                           <div>
@@ -18999,7 +19038,7 @@ window.CompFinanceKas = {
                         </div>
                         <div class="row no-wrap items-start">
                           <div style="width: 118px; flex-shrink: 0;" class="text-grey-7 q-pt-xs">Uang sejumlah</div>
-                          <div class="col q-pa-xs q-px-sm rounded-borders text-weight-bold text-teal-10" style="background: #f0fdfa; border-left: 3px solid #0f766e; font-style: italic;">
+                          <div class="col q-pa-xs q-px-sm rounded-borders text-weight-bold text-teal-10" style="background: var(--siwarga-primary-soft, #f0fdfa); border-left: 3px solid var(--siwarga-primary, #0f766e); font-style: italic;">
                             # {{ terbilangRupiah(kwNetTotal) }} #
                           </div>
                         </div>
@@ -19022,7 +19061,7 @@ window.CompFinanceKas = {
                       <div class="row items-end justify-between q-mt-md q-pt-sm" style="border-top: 1px dashed #cbd5e1;">
                         <div class="col-12 col-sm-5 q-mb-sm">
                           <div class="text-caption text-grey-6" style="font-size: 10px;">Jumlah Dibayarkan:</div>
-                          <div class="q-px-sm q-py-xs rounded-borders text-subtitle1 text-weight-bolder text-teal-10 mono-num" style="background: #f0fdfa; border: 1.5px solid #0f766e; display: inline-block;">
+                          <div class="q-px-sm q-py-xs rounded-borders text-subtitle1 text-weight-bolder text-teal-10 mono-num" style="background: var(--siwarga-primary-soft, #f0fdfa); border: 1.5px solid var(--siwarga-primary, #0f766e); display: inline-block;">
                             {{ formatRupiah(kwNetTotal) }},-
                           </div>
                           <div class="text-caption text-grey-6 q-mt-xs" style="font-size: 10px;">
@@ -20731,7 +20770,7 @@ window.CompFinanceReport = {
 
       <!-- Header Resmi Laporan (Tampil saat Cetak & Di Layar) -->
       <q-card flat class="surface-card q-pa-sm q-pa-md-lg">
-        <div class="row items-center no-wrap q-pb-md q-mb-md" style="border-bottom: 2px solid #0f766e;">
+        <div class="row items-center no-wrap q-pb-md q-mb-md" style="border-bottom: 2px solid var(--siwarga-primary, #0f766e);">
           <div style="width: 56px;" class="row justify-center gt-xs">
             <siwarga-logo :src="settings.logo_url" :size="48" variant="color" />
           </div>
@@ -20784,7 +20823,7 @@ window.CompFinanceReport = {
               {{ report.totalKeluar > 0 ? ('- ' + formatRupiah(report.totalKeluar)) : 'Rp 0' }}
             </div>
           </div>
-          <div class="q-pa-sm q-pa-sm-md rounded-borders report-summary-final" style="background:#f0fdfa; border: 1px solid #99f6e4;">
+          <div class="q-pa-sm q-pa-sm-md rounded-borders report-summary-final" style="background:var(--siwarga-primary-soft, #f0fdfa); border: 1px solid var(--siwarga-primary-border, #99f6e4);">
             <div class="text-caption text-teal-9 text-weight-bold">Saldo Akhir</div>
             <div class="text-subtitle1 text-sm-h6 text-weight-bolder text-teal-9 mono-num q-mt-xs">{{ formatRupiah(report.saldoAkhir) }}</div>
             <div v-if="report.deferredFutureTotal > 0" class="text-teal-8 q-mt-xs" style="font-size: 11px; line-height: 1.3;">
@@ -20884,7 +20923,7 @@ window.CompFinanceReport = {
             </div>
           </div>
 
-          <div class="q-pa-md rounded-borders bg-teal-1 text-teal-10" style="border: 1px solid #99f6e4;">
+          <div class="q-pa-md rounded-borders bg-teal-1 text-teal-10" style="border: 1px solid var(--siwarga-primary-border, #99f6e4);">
             <div class="text-caption text-weight-bolder text-uppercase q-mb-xs">Total Mutasi &amp; Saldo Akhir</div>
             <div class="row justify-between text-caption">
               <span>Total Masuk (Debit)</span>
@@ -21349,7 +21388,7 @@ window.CompFinanceReport = {
     function extraCardStyle(theme) {
       if (theme === 'slate') return 'background:#f8fafc; border: 1px solid #cbd5e1;';
       if (theme === 'blue') return 'background:#eff6ff; border: 1px solid #bfdbfe;';
-      if (theme === 'teal') return 'background:#f0fdfa; border: 1px solid #99f6e4;';
+      if (theme === 'teal') return 'background:var(--siwarga-primary-soft, #f0fdfa); border: 1px solid var(--siwarga-primary-border, #99f6e4);';
       if (theme === 'purple') return 'background:#f5f3ff; border: 1px solid #ddd6fe;';
       return 'background:#fffbeb; border: 1px solid #fde68a;';
     }
@@ -22518,7 +22557,7 @@ window.CompSettings = {
             </div>
 
             <!-- Aktivasi Tab Pengaturan & Modul Tambahan (Paket Penjualan — Khusus Superadmin) -->
-            <div class="q-pa-md rounded-borders q-mb-md" style="background: #f0fdfa; border: 1px solid #99f6e4;">
+            <div class="q-pa-md rounded-borders q-mb-md" style="background: var(--siwarga-primary-soft, #f0fdfa); border: 1px solid var(--siwarga-primary-border, #99f6e4);">
               <div class="row items-center justify-between q-mb-xs">
                 <div class="text-subtitle2 text-weight-bold text-teal-10 row items-center q-gutter-xs">
                   <q-icon name="tune" color="teal-8" size="20px" />
@@ -22674,7 +22713,7 @@ window.CompSettings = {
             </div>
 
             <!-- Hak Akses Khusus Pengelolaan Keuangan & IPL (Pemisahan Tugas Sekretaris vs Bendahara) -->
-            <div class="q-pa-md rounded-borders bg-teal-1 q-mb-md" style="border: 1px solid #99f6e4;">
+            <div class="q-pa-md rounded-borders bg-teal-1 q-mb-md" style="border: 1px solid var(--siwarga-primary-border, #99f6e4);">
               <div class="text-subtitle2 text-weight-bold text-teal-10 q-mb-xs">Hak Akses Pengelolaan Keuangan &amp; IPL</div>
               <div class="text-caption text-grey-8 q-mb-sm">
                 Tentukan peran yang boleh <strong>melihat seluruh tagihan IPL warga, Generate Tagihan, kirim pengingat WA, Verifikasi Bayar IPL, serta mencatat/edit/hapus Kas &amp; Pos Anggaran</strong>. Peran yang tidak dipilih (misal <em>Sekretaris</em>) tetap dapat mengelola Data Warga, Surat, Informasi &amp; Kegiatan, namun di menu IPL hanya melihat tagihan rumahnya sendiri dan Arus Kas bersifat lihat saja (Superadmin selalu diizinkan):
@@ -22920,7 +22959,7 @@ window.CompSettings = {
 
           <!-- TAB PUSH NOTIFICATION HP (ONESIGNAL) -->
           <q-tab-panel v-if="isSettingsTabVisible('tab_push')" name="push" class="q-pa-md">
-            <q-banner rounded class="bg-teal-1 text-teal-10 q-mb-md" style="border: 1px solid #99f6e4;">
+            <q-banner rounded class="bg-teal-1 text-teal-10 q-mb-md" style="border: 1px solid var(--siwarga-primary-border, #99f6e4);">
               <template #avatar><q-icon name="notifications_active" color="teal-8" /></template>
               <div class="text-weight-bold">Notifikasi Push HP (OneSignal Web Push — Gratis)</div>
               <div class="text-caption">
@@ -23437,7 +23476,7 @@ window.CompSettings = {
             <!-- Panel Aksi: Backup Saja vs Arsip & Tutup Buku Tahunan -->
             <div class="row q-col-gutter-md q-mb-md">
               <div class="col-12 col-md-5">
-                <div class="q-pa-md rounded-borders bg-teal-1 full-height column justify-between" style="border: 1px solid #99f6e4;">
+                <div class="q-pa-md rounded-borders bg-teal-1 full-height column justify-between" style="border: 1px solid var(--siwarga-primary-border, #99f6e4);">
                   <div>
                     <div class="text-subtitle2 text-weight-bold text-teal-10 q-mb-xs">
                       <q-icon name="cloud_done" class="q-mr-xs" />1. Backup Penuh ke Google Drive (Aman)
@@ -23773,7 +23812,7 @@ window.CompSettings = {
               <div
                 v-if="userForm.role === 'security' || userForm.role === 'kebersihan'"
                 class="q-pa-sm rounded-borders bg-teal-1 text-teal-10 text-caption"
-                style="border: 1px solid #99f6e4;"
+                style="border: 1px solid var(--siwarga-primary-border, #99f6e4);"
               >
                 <q-icon name="verified_user" size="16px" class="q-mr-xs" />
                 <strong>Akun Petugas Terisolasi:</strong> Gunakan username singkat (misal <code>SEC01</code> atau <code>KBR01</code>) dan <strong>PIN 6 digit acak</strong>. Petugas hanya dapat mengakses halaman Presensi Selfie &amp; tidak bisa melihat data warga/keuangan.
@@ -25379,7 +25418,7 @@ window.CompProfile = {
       </div>
 
       <!-- Ringkasan Identitas Akun & Foto Profil -->
-      <q-card flat class="surface-card q-pa-md q-mb-md" style="background: linear-gradient(90deg, #f0fdfa 0%, #ffffff 100%);">
+      <q-card flat class="surface-card q-pa-md q-mb-md" style="background: linear-gradient(90deg, var(--siwarga-primary-soft, #f0fdfa) 0%, #ffffff 100%);">
         <input ref="fotoInputRef" type="file" accept="image/*" style="display: none;" @change="onPickFotoNative" />
         <div class="row items-center q-col-gutter-md">
           <div class="col-auto">
@@ -25631,7 +25670,7 @@ window.CompProfile = {
                         <div class="col-12 col-md-6">
                           <div
                             class="q-pa-sm rounded-borders full-height column justify-between"
-                            :style="hasKkDoc ? 'border: 1.5px solid #0f766e; background: #f0fdfa;' : 'border: 1.5px dashed #dc2626; background: #fef2f2;'"
+                            :style="hasKkDoc ? 'border: 1.5px solid var(--siwarga-primary, #0f766e); background: var(--siwarga-primary-soft, #f0fdfa);' : 'border: 1.5px dashed #dc2626; background: #fef2f2;'"
                           >
                             <div>
                               <div class="row items-center justify-between q-mb-xs q-gutter-xs">
@@ -25677,7 +25716,7 @@ window.CompProfile = {
                         <div class="col-12 col-md-6">
                           <div
                             class="q-pa-sm rounded-borders full-height column justify-between"
-                            :style="hasKtpDoc ? 'border: 1.5px solid #0f766e; background: #f0fdfa;' : 'border: 1.5px dashed #dc2626; background: #fef2f2;'"
+                            :style="hasKtpDoc ? 'border: 1.5px solid var(--siwarga-primary, #0f766e); background: var(--siwarga-primary-soft, #f0fdfa);' : 'border: 1.5px dashed #dc2626; background: #fef2f2;'"
                           >
                             <div>
                               <div class="row items-center justify-between q-mb-xs q-gutter-xs">
@@ -25764,7 +25803,7 @@ window.CompProfile = {
                   <div
                     v-if="isKartuWargaReady"
                     class="q-pa-md rounded-borders row items-center justify-between q-col-gutter-sm"
-                    style="background: linear-gradient(135deg, #eef4fa 0%, #f0fdfa 100%); border: 1.5px solid #1b365d;"
+                    style="background: linear-gradient(135deg, #eef4fa 0%, var(--siwarga-primary-soft, #f0fdfa) 100%); border: 1.5px solid #1b365d;"
                   >
                     <div class="col-12 col-sm row items-center no-wrap q-gutter-sm">
                       <q-avatar color="indigo-10" text-color="white" icon="badge" size="42px" />
@@ -26848,7 +26887,7 @@ window.CompProfile = {
             <div class="text-h5 text-weight-bolder text-grey-9 leading-tight">Masuk ke Akun Anda</div>
             <div class="text-body2 text-grey-6 q-mt-xs q-mb-md">
               Format Username: <strong>&lt;Blok&gt;&lt;Nomor Rumah&gt;</strong> tanpa spasi (contoh: <strong>C20</strong>).
-              <div class="text-caption text-teal-9 q-mt-xs" style="background: #f0fdfa; border: 1px solid #ccfbf1; border-radius: 8px; padding: 6px 10px; line-height: 1.4;">
+              <div class="text-caption text-teal-9 q-mt-xs" style="background: var(--siwarga-primary-soft, #f0fdfa); border: 1px solid var(--siwarga-primary-soft2, #ccfbf1); border-radius: 8px; padding: 6px 10px; line-height: 1.4;">
                 <q-icon name="info" size="14px" class="q-mr-xs" style="vertical-align: -2px;" />
                 Gabungkan <strong>Blok + Nomor Rumah</strong> (contoh: <strong>Z20</strong>). Jika nomor rumah <strong>1 sampai 9</strong>, tambahkan angka <strong>0</strong> di awal (contoh: Blok H No. 1 → <strong>H01</strong>).
               </div>
@@ -26959,7 +26998,7 @@ window.CompProfile = {
             </q-form>
 
             <!-- Akses Pendaftaran Warga Baru & Cek Status -->
-            <div class="q-mt-md q-pa-sm rounded-borders" style="background: #f0fdfa; border: 1px solid #99f6e4;">
+            <div class="q-mt-md q-pa-sm rounded-borders" style="background: var(--siwarga-primary-soft, #f0fdfa); border: 1px solid var(--siwarga-primary-border, #99f6e4);">
               <div class="text-caption text-teal-10 text-weight-bold text-center q-mb-xs">
                 Nama Anda belum ada di database warga?
               </div>
@@ -27023,7 +27062,7 @@ window.CompProfile = {
               </div>
             </div>
 
-            <div class="q-pa-md rounded-borders q-mt-md" style="background: #f0fdfa; border: 1px solid #99f6e4;">
+            <div class="q-pa-md rounded-borders q-mt-md" style="background: var(--siwarga-primary-soft, #f0fdfa); border: 1px solid var(--siwarga-primary-border, #99f6e4);">
               <div class="row q-col-gutter-sm text-body2">
                 <div class="col-5 text-grey-7">No. Pendaftaran</div>
                 <div class="col-7 text-weight-bold mono-num text-teal-10">{{ regResult.id }}</div>
@@ -27052,7 +27091,7 @@ window.CompProfile = {
           <!-- Form Pendaftaran Warga Baru -->
           <template v-else>
             <q-card-section class="col scroll q-pa-md">
-              <q-banner rounded dense class="bg-teal-1 text-teal-10 q-mb-md" style="border: 1px solid #99f6e4;">
+              <q-banner rounded dense class="bg-teal-1 text-teal-10 q-mb-md" style="border: 1px solid var(--siwarga-primary-border, #99f6e4);">
                 <template #avatar><q-icon name="admin_panel_settings" color="teal-8" /></template>
                 <div class="text-caption">
                   Formulir ini untuk warga yang belum terdaftar di database RT. Pengajuan <strong>wajib disetujui oleh Ketua RT</strong> terlebih dahulu. Kolom bertanda <strong>*</strong> (termasuk <strong>No. HP, Email, Upload KK, dan Upload KTP</strong>) wajib dilengkapi.
@@ -27090,7 +27129,7 @@ window.CompProfile = {
                     <q-select v-model="regForm.status_hunian" :options="['Tetap', 'Kontrak']" outlined dense label="Status Hunian *" />
                   </div>
                   <div class="col-12">
-                    <div class="q-pa-xs q-px-sm rounded-borders row items-center justify-between" style="background: #f0fdfa; border: 1px solid #99f6e4;">
+                    <div class="q-pa-xs q-px-sm rounded-borders row items-center justify-between" style="background: var(--siwarga-primary-soft, #f0fdfa); border: 1px solid var(--siwarga-primary-border, #99f6e4);">
                       <div class="text-caption text-teal-10">
                         <q-icon name="person_outline" size="16px" class="q-mr-xs" />
                         Username &amp; Kolom <code>no_rumah</code> (sheet Users &amp; Keluarga):
@@ -27174,7 +27213,7 @@ window.CompProfile = {
                 <div class="row q-col-gutter-sm">
                   <!-- Upload KK -->
                   <div class="col-12 col-sm-6">
-                    <div class="q-pa-sm rounded-borders full-height" :style="regKkPayload ? 'background:#f0fdfa; border:1px solid #5eead4;' : 'background:#fff7ed; border:1px dashed #fb923c;'">
+                    <div class="q-pa-sm rounded-borders full-height" :style="regKkPayload ? 'background:var(--siwarga-primary-soft, #f0fdfa); border:1px solid #5eead4;' : 'background:#fff7ed; border:1px dashed #fb923c;'">
                       <div class="row items-center justify-between q-mb-xs">
                         <div class="text-caption text-weight-bold text-grey-9">Kartu Keluarga (KK) *</div>
                         <q-badge :color="regKkPayload ? 'teal-8' : 'deep-orange-7'">{{ regKkPayload ? 'Siap Diunggah' : 'Wajib' }}</q-badge>
@@ -27194,7 +27233,7 @@ window.CompProfile = {
                   </div>
                   <!-- Upload KTP -->
                   <div class="col-12 col-sm-6">
-                    <div class="q-pa-sm rounded-borders full-height" :style="regKtpPayload ? 'background:#f0fdfa; border:1px solid #5eead4;' : 'background:#fff7ed; border:1px dashed #fb923c;'">
+                    <div class="q-pa-sm rounded-borders full-height" :style="regKtpPayload ? 'background:var(--siwarga-primary-soft, #f0fdfa); border:1px solid #5eead4;' : 'background:#fff7ed; border:1px dashed #fb923c;'">
                       <div class="row items-center justify-between q-mb-xs">
                         <div class="text-caption text-weight-bold text-grey-9">KTP Kepala Keluarga *</div>
                         <q-badge :color="regKtpPayload ? 'teal-8' : 'deep-orange-7'">{{ regKtpPayload ? 'Siap Diunggah' : 'Wajib' }}</q-badge>
@@ -27703,7 +27742,7 @@ window.CompProfile = {
               rounded
               dense
               class="bg-teal-1 text-teal-10 q-mb-md no-print"
-              style="border: 1px solid #99f6e4;"
+              style="border: 1px solid var(--siwarga-primary-border, #99f6e4);"
             >
               <template #avatar><q-icon name="notifications_active" color="teal-8" size="24px" /></template>
               <div class="text-body2 text-weight-bold">Aktifkan Notifikasi HP SIWARGA GKA</div>
@@ -29763,7 +29802,7 @@ window.CompProfile = {
             maxHeight: size + 'px',
             flex: '0 0 ' + size + 'px',
             borderRadius: src ? '0px' : (Math.round(size * 0.24) + 'px'),
-            background: src ? 'transparent' : (variant === 'light' ? '#ffffff' : 'linear-gradient(135deg, #0f766e 0%, #115e59 100%)'),
+            background: src ? 'transparent' : (variant === 'light' ? '#ffffff' : 'linear-gradient(135deg, var(--siwarga-primary, #0f766e) 0%, var(--siwarga-primary-dark, #115e59) 100%)'),
             boxShadow: src ? 'none' : '0 2px 8px rgba(15, 118, 110, 0.22)'
           }"
         >
