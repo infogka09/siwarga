@@ -4,7 +4,10 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>SIWARGA GKA (Sistem Informasi Warga GKA) — RT 009 / RW 004 Perumahan Griya Kedaung Asri</title>
-    <meta name="theme-color" content="#0f766e" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' https://cdn.jsdelivr.net https://unpkg.com https://cdn.onesignal.com https://onesignal.com; style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://fonts.googleapis.com https://onesignal.com; font-src 'self' https://fonts.gstatic.com https://cdn.jsdelivr.net data:; img-src 'self' data: blob: https:; connect-src 'self' https://script.google.com https://script.googleusercontent.com https://cdn.jsdelivr.net https://unpkg.com https://onesignal.com https://*.onesignal.com; frame-src 'self' blob: data: https://drive.google.com https://docs.google.com https://onesignal.com; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'" />
+  <meta name="referrer" content="strict-origin-when-cross-origin" />
+  <script>(function(){try{if(window.top!==window.self){window.top.location.replace(window.location.href);}}catch(e){document.documentElement.style.display='none';window.addEventListener('DOMContentLoaded',function(){document.documentElement.style.display='';document.body.innerHTML='<div style="min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px;font-family:sans-serif;background:#f8fafc;"><div style="max-width:440px;background:#fff;border:1px solid #cbd5e1;border-radius:14px;padding:24px;text-align:center;"><h3 style="margin:0 0 8px;color:#0f766e;">Akses Dalam Frame Diblokir</h3><p style="font-size:13px;color:#475569;margin:0 0 16px;">Demi keamanan akun Anda, aplikasi ini tidak boleh dibuka di dalam iframe situs lain.</p><a href="'+window.location.href+'" target="_top" style="display:inline-block;background:#0f766e;color:#fff;padding:10px 18px;border-radius:8px;text-decoration:none;font-weight:700;">Buka di Tab Utama</a></div></div>';});}})();</script>
+  <meta name="theme-color" content="#0f766e" />
   <meta name="description" content="Layanan Iuran IPL Digital &amp; Transparansi Kas Perumahan Griya Kedaung Asri." />
   <meta property="og:type" content="website" />
   <meta property="og:site_name" content="SIWARGA GKA (Sistem Informasi Warga GKA)" />
@@ -31,7 +34,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Material+Icons&family=Material+Icons+Outlined&display=swap" rel="stylesheet" />
-  <link href="https://cdn.jsdelivr.net/npm/quasar@2/dist/quasar.prod.css" rel="stylesheet" />
+  <link href="https://cdn.jsdelivr.net/npm/quasar@2.37.0/dist/quasar.prod.css" rel="stylesheet" integrity="sha384-R6tFC/rNrcqkULrW9auESq7aUVfMnhPvgYvxk8Vp5IRy6THu8rXTyO0S9UoNHZsA" crossorigin="anonymous" />
   <style>
   :root {
     --siwarga-primary: #0f766e;
@@ -1013,9 +1016,9 @@
   </div>
 
   <!-- Core CDN Libraries: Vue 3 + Quasar 2 UMD + Chart.js -->
-  <script src="https://cdn.jsdelivr.net/npm/vue@3/dist/vue.global.prod.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/quasar@2/dist/quasar.umd.prod.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/chart.js@4/dist/chart.umd.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/vue@3.5.48/dist/vue.global.prod.js" integrity="sha384-MEKlxmyEkre22xYo0/89HAPNUXQBZzPuW+vG+2gDdv9wGGt0pIVOINMTvMcZBCuy" crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/quasar@2.37.0/dist/quasar.umd.prod.js" integrity="sha384-iFjT+WwnuGHchT1HwR/x4cjCxuhhApbUYKWSB1w7vE6YOAy+zXVa6ZKTH/QvE2fk" crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.6.3/dist/chart.umd.min.js" integrity="sha384-15+MaZPOQzB6LgzespevqKOM2SRE6r5627BhWsFOtm0OQQS0adbw35Gsmt3mxPVE" crossorigin="anonymous"></script>
 
     <script src="./config.js"></script>
 <script>
@@ -1027,6 +1030,13 @@
 (function () {
   const TOKEN_KEY = 'siwarga_session_token';
   const MOCK_DB_KEY = 'siwarga_local_mock_db_v1';
+
+  window.SIWARGA_SRI = {
+    'https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js': 'sha384-JcnsjUPPylna1s1fvi1u12X5qjY5OL56iySh75FdtrwhO/SWXgMjoVqcKyIIWOLk',
+    'https://cdn.jsdelivr.net/npm/jspdf-autotable@3.8.4/dist/jspdf.plugin.autotable.min.js': 'sha384-Xl/CUCfJbzsngMp0CFxkmF0VW/8C160IsGujqeQlIhaGxKz2+JsIGORFqtCPeldF',
+    'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js': 'sha384-vtjasyidUo0kW94K5MXDXntzOJpQgBKXmE7e2Ga4LG0skTTLeBi97eFAXsqewJjw',
+    'https://unpkg.com/xlsx@0.18.5/dist/xlsx.full.min.js': 'sha384-vtjasyidUo0kW94K5MXDXntzOJpQgBKXmE7e2Ga4LG0skTTLeBi97eFAXsqewJjw'
+  };
 
   const isGasEnv = typeof google !== 'undefined' && google.script && google.script.run;
   function getRemoteApiUrl() {
@@ -8358,6 +8368,10 @@ window.CompSurat = {
         }
         const s = document.createElement('script');
         s.src = src;
+        if (window.SIWARGA_SRI && window.SIWARGA_SRI[src]) {
+          s.integrity = window.SIWARGA_SRI[src];
+          s.crossOrigin = 'anonymous';
+        }
         s.onload = () => { s.setAttribute('data-loaded', 'true'); resolve(); };
         s.onerror = () => reject(new Error('Gagal memuat library PDF.'));
         document.head.appendChild(s);
@@ -13206,6 +13220,10 @@ window.CompKegiatan = {
         }
         const s = document.createElement('script');
         s.src = src;
+        if (window.SIWARGA_SRI && window.SIWARGA_SRI[src]) {
+          s.integrity = window.SIWARGA_SRI[src];
+          s.crossOrigin = 'anonymous';
+        }
         s.async = true;
         s.onload = () => { s.dataset.loaded = '1'; resolve(); };
         s.onerror = () => reject(new Error('Gagal memuat library ' + src));
@@ -14799,6 +14817,10 @@ window.CompPresensi = {
         }
         const s = document.createElement('script');
         s.src = src;
+        if (window.SIWARGA_SRI && window.SIWARGA_SRI[src]) {
+          s.integrity = window.SIWARGA_SRI[src];
+          s.crossOrigin = 'anonymous';
+        }
         s.async = true;
         s.onload = () => { s.dataset.loaded = '1'; resolve(); };
         s.onerror = () => reject(new Error('Gagal memuat ' + src));
@@ -17102,6 +17124,10 @@ window.CompFinanceIpl = {
         }
         const s = document.createElement('script');
         s.src = src;
+        if (window.SIWARGA_SRI && window.SIWARGA_SRI[src]) {
+          s.integrity = window.SIWARGA_SRI[src];
+          s.crossOrigin = 'anonymous';
+        }
         s.onload = () => { s.setAttribute('data-loaded', 'true'); resolve(); };
         s.onerror = () => reject(new Error('Gagal memuat script ' + src));
         document.head.appendChild(s);
@@ -20184,6 +20210,10 @@ window.CompFinanceKas = {
         }
         const s = document.createElement('script');
         s.src = src;
+        if (window.SIWARGA_SRI && window.SIWARGA_SRI[src]) {
+          s.integrity = window.SIWARGA_SRI[src];
+          s.crossOrigin = 'anonymous';
+        }
         s.onload = () => { s.setAttribute('data-loaded', 'true'); resolve(); };
         s.onerror = () => reject(new Error('Gagal memuat library PDF. Pastikan koneksi internet aktif.'));
         document.head.appendChild(s);
@@ -22022,6 +22052,10 @@ window.CompFinanceReport = {
         }
         const s = document.createElement('script');
         s.src = src;
+        if (window.SIWARGA_SRI && window.SIWARGA_SRI[src]) {
+          s.integrity = window.SIWARGA_SRI[src];
+          s.crossOrigin = 'anonymous';
+        }
         s.onload = () => { s.setAttribute('data-loaded', 'true'); resolve(); };
         s.onerror = () => reject(new Error('Gagal memuat library PDF. Pastikan koneksi internet aktif.'));
         document.head.appendChild(s);
@@ -26197,8 +26231,8 @@ window.CompProfile = {
                   :type="showNew ? 'text' : 'password'"
                   outlined dense
                   autocomplete="new-password"
-                  label="Password Baru (minimal 6 karakter) *"
-                  :rules="[v=>!!v||'Wajib diisi', v=>(v && v.length >= 6)||'Minimal 6 karakter']"
+                  :label="isPetugas ? 'PIN Baru (minimal 6 digit acak) *' : 'Password Baru (minimal 8 karakter) *'"
+                  :rules="[v=>!!v||'Wajib diisi', v=>(v && v.length >= (isPetugas ? 6 : 8))||(isPetugas ? 'Minimal 6 karakter' : 'Minimal 8 karakter')]"
                 >
                   <template #prepend><q-icon name="vpn_key" color="teal-8" /></template>
                   <template #append>
@@ -26797,6 +26831,10 @@ window.CompProfile = {
     }
 
     const roleMeta = computed(() => SiwargaAPI.getRoleMeta(profileUser.value.role || (props.user && props.user.role) || 'warga', props.settings));
+    const isPetugas = computed(() => {
+      const r = String((profileUser.value && profileUser.value.role) || (props.user && props.user.role) || '').trim().toLowerCase();
+      return r === 'security' || r === 'kebersihan';
+    });
     const emailNotifIplEnabled = computed(() => SiwargaAPI.isFeatureEnabled('email_notif_ipl', props.settings));
 
     function isValidEmail(v) {
@@ -26813,7 +26851,7 @@ window.CompProfile = {
       docPreviewDialog, docPreviewTitle, docPreviewUrl, docPreviewOriginalUrl,
       kartuWargaDialog, kartuIncludeRtTtd, isKartuWargaReady, kartuWargaPreviewHtml, openMyKartuWarga, printMyKartuWarga,
       profileUser, keluarga, anggotaList, anggotaDialog, anggotaColumns,
-      accountForm, kkForm, wargaForm, pwdForm, initials, roleMeta, emailNotifIplEnabled,
+      accountForm, kkForm, wargaForm, pwdForm, initials, roleMeta, isPetugas, emailNotifIplEnabled,
       isDocImage, triggerDocPick, onPickDocFile, clearPendingDoc, openDocPreview, openSecureDoc,
       triggerPickFoto, onAvatarClick, onPickFotoNative, cancelPendingFoto, saveFotoOnly, confirmRemoveFoto,
       openNewAnggotaDialog, openEditAnggotaDialog, submitAnggota, confirmDeleteAnggota, submitProfile, submitPassword,
@@ -27588,20 +27626,24 @@ window.CompFaqWarga = {
                 v-model="form.pertanyaan"
                 type="textarea"
                 rows="3"
+                maxlength="500"
+                counter
                 outlined
                 label="Pertanyaan Warga *"
                 placeholder="Contoh: Izin bertanya Bapak/Ibu, kalau yang motornya 2 akan dapat 2 kartu akses dan stiker juga berarti ya?"
-                :rules="[v => !!(v && String(v).trim()) || 'Pertanyaan wajib diisi']"
+                :rules="[v => !!(v && String(v).trim()) || 'Pertanyaan wajib diisi', v => String(v || '').length <= 500 || 'Maksimal 500 karakter']"
               />
 
               <q-input
                 v-model="form.jawaban"
                 type="textarea"
                 rows="6"
+                maxlength="4000"
+                counter
                 outlined
                 label="Jawaban Resmi Pengurus *"
                 placeholder="Tulis jawaban lengkap dari pengurus RT. Tekan Enter untuk membuat paragraf baru."
-                :rules="[v => !!(v && String(v).trim()) || 'Jawaban pengurus wajib diisi']"
+                :rules="[v => !!(v && String(v).trim()) || 'Jawaban pengurus wajib diisi', v => String(v || '').length <= 4000 || 'Maksimal 4.000 karakter']"
               />
 
               <div
@@ -28450,8 +28492,8 @@ window.CompFaqWarga = {
                       :type="regShowPwd ? 'text' : 'password'"
                       outlined dense
                       label="Buat Password Login *"
-                      hint="Minimal 6 karakter"
-                      :rules="[v => String(v || '').length >= 6 || 'Password minimal 6 karakter']"
+                      hint="Minimal 8 karakter (hindari password umum seperti 12345678)"
+                      :rules="[v => String(v || '').length >= 8 || 'Password minimal 8 karakter']"
                     >
                       <template #append>
                         <q-icon :name="regShowPwd ? 'visibility_off' : 'visibility'" class="cursor-pointer" @click="regShowPwd = !regShowPwd" />
@@ -29337,7 +29379,7 @@ window.CompFaqWarga = {
           if (!emailVal || !isValidEmail(emailVal)) miss.push('Email valid');
           if (!regKkPayload.value) miss.push('Upload Kartu Keluarga (KK)');
           if (!regKtpPayload.value) miss.push('Upload KTP');
-          if (!regForm.password || String(regForm.password).length < 6) miss.push('Password (min 6 karakter)');
+          if (!regForm.password || String(regForm.password).length < 8) miss.push('Password (min 8 karakter)');
           else if (regForm.password !== regForm.confirm_password) miss.push('Konfirmasi Password cocok');
           return miss;
         });
@@ -29875,6 +29917,13 @@ window.CompFaqWarga = {
           return r === 'security' || r === 'kebersihan';
         });
 
+        const mustForceChangePassword = computed(() => {
+          const u = currentUser.value;
+          if (!u || !u.must_change_password || u.impersonated_by || isPetugas.value) return false;
+          const enforceCfg = String((settings && settings.enforce_change_default_password) || '').trim().toLowerCase();
+          return enforceCfg !== 'false';
+        });
+
         function isFeatureEnabled(featureKey) {
           return SiwargaAPI.isFeatureEnabled(featureKey, settings);
         }
@@ -30144,6 +30193,17 @@ window.CompFaqWarga = {
         }
 
         function navigate(page, opts) {
+          if (mustForceChangePassword.value && page !== 'profile') {
+            profileInitialTab.value = 'password';
+            activePage.value = 'profile';
+            $q.notify({
+              type: 'warning',
+              icon: 'lock_reset',
+              message: 'Demi keamanan akun, harap ganti password bawaan terlebih dahulu sebelum mengakses menu lain.'
+            });
+            if ($q.screen.lt.md) leftDrawerOpen.value = false;
+            return;
+          }
           if (isPetugas.value && page !== 'presensi' && page !== 'profile') {
             activePage.value = 'presensi';
             if ($q.screen.lt.md) leftDrawerOpen.value = false;
@@ -30722,11 +30782,20 @@ window.CompFaqWarga = {
                   recordUserActivity(true);
                   if (sessIsPet) {
                     activePage.value = 'presensi';
+                  } else if (mustForceChangePassword.value) {
+                    profileInitialTab.value = 'password';
+                    activePage.value = 'profile';
+                    $q.notify({
+                      type: 'warning',
+                      timeout: 6000,
+                      icon: 'gpp_maybe',
+                      message: 'Akun Anda masih memakai password bawaan. Wajib ganti password baru terlebih dahulu.'
+                    });
                   } else {
                     applyDeepLinkPage();
                     maybeShowPostLoginPopup(sess.user, false);
                   }
-                  refreshBadgeCounts();
+                  if (!mustForceChangePassword.value) refreshBadgeCounts();
                   initOneSignalIfReady();
                 } else {
                   SiwargaAPI.setToken('');
@@ -30796,12 +30865,27 @@ window.CompFaqWarga = {
               else localStorage.removeItem('siwarga_is_petugas');
             } catch (e) {}
             recordUserActivity(true);
-            activePage.value = loggedInIsPet ? 'presensi' : 'dashboard';
-            if (!loggedInIsPet) applyDeepLinkPage();
-            $q.notify({ type: 'positive', message: 'Selamat datang, ' + res.user.nama });
-            refreshBadgeCounts();
+            if (loggedInIsPet) {
+              activePage.value = 'presensi';
+              $q.notify({ type: 'positive', message: 'Selamat datang, ' + res.user.nama });
+              refreshBadgeCounts();
+            } else if (mustForceChangePassword.value) {
+              profileInitialTab.value = 'password';
+              activePage.value = 'profile';
+              $q.notify({
+                type: 'warning',
+                timeout: 7000,
+                icon: 'lock_reset',
+                message: 'Selamat datang, ' + res.user.nama + '. Demi keamanan, Anda wajib mengganti password bawaan terlebih dahulu.'
+              });
+            } else {
+              activePage.value = 'dashboard';
+              applyDeepLinkPage();
+              $q.notify({ type: 'positive', message: 'Selamat datang, ' + res.user.nama });
+              refreshBadgeCounts();
+              maybeShowPostLoginPopup(res.user, true);
+            }
             initOneSignalIfReady();
-            if (!loggedInIsPet) maybeShowPostLoginPopup(res.user, true);
           } catch (err) {
             resetHumanCaptcha(true);
             $q.notify({ type: 'negative', message: err.message });
