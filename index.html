@@ -23353,6 +23353,48 @@ window.CompSettings = {
           </q-tab-panel>
 
           <q-tab-panel v-if="isSettingsTabVisible('tab_users')" name="users" class="q-pa-md">
+            <!-- Panel Kontrol ON/OFF Wajib Ganti Password Bawaan (Muncul di Ketua RT & Superadmin jika Add-On diaktifkan Superadmin) -->
+            <div
+              v-if="canSeeForcePwdControl"
+              class="q-pa-sm q-px-md q-mb-md rounded-borders row items-center justify-between q-col-gutter-sm"
+              :style="forceChangePwdRuleBool
+                ? 'background: #fffbeb; border: 1.5px solid #f59e0b;'
+                : 'background: #f8fafc; border: 1px solid #cbd5e1;'"
+            >
+              <div class="col-12 col-sm row items-start no-wrap q-gutter-sm">
+                <q-avatar
+                  size="36px"
+                  :color="forceChangePwdRuleBool ? 'amber-9' : 'blue-grey-5'"
+                  text-color="white"
+                  icon="lock_reset"
+                  style="flex-shrink: 0;"
+                />
+                <div>
+                  <div class="row items-center q-gutter-xs">
+                    <span class="text-body2 text-weight-bold text-grey-9">Wajib Ganti Password Bawaan</span>
+                    <q-badge :color="forceChangePwdRuleBool ? 'positive' : 'grey-6'" class="text-weight-bold" style="font-size: 10px;">
+                      {{ forceChangePwdRuleBool ? 'AKTIF (ON)' : 'NONAKTIF (OFF)' }}
+                    </q-badge>
+                  </div>
+                  <div class="text-caption text-grey-7" style="line-height: 1.35;">
+                    Jika <strong>ON</strong>, warga &amp; pengurus yang masih memakai password bawaan wajib mengganti password terlebih dahulu sebelum dapat membuka menu lainnya.
+                  </div>
+                </div>
+              </div>
+              <div class="col-12 col-sm-auto row items-center justify-end q-gutter-xs">
+                <q-spinner v-if="savingForcePwdToggle" color="amber-9" size="18px" />
+                <q-toggle
+                  :model-value="forceChangePwdRuleBool"
+                  color="positive"
+                  keep-color
+                  :disable="savingForcePwdToggle"
+                  :label="forceChangePwdRuleBool ? 'ON' : 'OFF'"
+                  class="text-weight-bold"
+                  @update:model-value="onToggleForceChangePwd"
+                />
+              </div>
+            </div>
+
             <div class="row items-center justify-between q-mb-sm q-gutter-sm">
               <div class="text-caption text-grey-7">
                 Gunakan password kuat &amp; unik acak per akun. Reset/ganti password otomatis mencabut sesi perangkat lain.
@@ -24341,6 +24383,13 @@ window.CompSettings = {
     const $q = Quasar.useQuasar();
     const isSuperadmin = computed(() => props.user && props.user.role === 'superadmin');
     const isAdminUser = computed(() => SiwargaAPI.isAdminRole(props.user, props.settings));
+    const isKetuaRtOrSuperadmin = computed(() => {
+      const u = props.user;
+      if (!u) return false;
+      const r = String(u.role || '').trim().toLowerCase();
+      const lbl = String(u.role_label || '').trim().toLowerCase();
+      return r === 'superadmin' || r === 'ketua_rt' || lbl === 'ketua rt';
+    });
     const themePresets = SiwargaAPI.THEME_PRESETS || [];
     const savedThemeObj = ref(SiwargaAPI.parseAppTheme(props.settings));
     const themeDraft = reactive({
@@ -24626,7 +24675,7 @@ window.CompSettings = {
       { key: 'tab_users', category: 'Tab Pengaturan', icon: 'manage_accounts', label: 'Akun Pengguna', desc: 'Tab manajemen tambah, edit, reset password/PIN, dan hapus akun pengguna warga, pengurus, & petugas.' },
       { key: 'tab_archive', category: 'Tab Pengaturan', icon: 'inventory_2', label: 'Arsip & Kapasitas DB', desc: 'Tab monitoring kapasitas Google Sheets, backup Drive, tutup buku tahunan, audit log, & pemantau keamanan (khusus peran terpilih saat ON).' },
       { key: 'login_as', category: 'Keamanan & Support', icon: 'switch_account', label: 'Login As (Masuk Sebagai Pengguna)', desc: 'Izinkan peran pengurus terpilih masuk sementara ke akun pengguna lain tanpa password. Saat OFF, hanya Superadmin yang dapat memakainya untuk support.' },
-      { key: 'force_change_default_password', category: 'Keamanan & Support', icon: 'lock_reset', label: 'Wajib Ganti Password Bawaan', desc: 'Jika ON, akun warga/pengurus yang masih memakai password bawaan wajib mengganti password terlebih dahulu sebelum dapat mengakses menu lain. Matikan (OFF) jika tidak ingin mewajibkan.' },
+      { key: 'force_change_default_password', category: 'Keamanan & Support', icon: 'lock_reset', label: 'Wajib Ganti Password Bawaan (Fitur Tambahan)', desc: 'Modul tambahan untuk paket penjualan: jika ON, memunculkan tombol ON/OFF "Wajib Ganti Password Bawaan" di akun Ketua RT agar Ketua RT bisa mengaktifkan/mematikan aturan wajib ganti password warga.' },
       { key: 'program_kerja', category: 'Modul Tambahan', icon: 'assignment_turned_in', label: 'Program Kerja Divisi', desc: 'Modul penyusunan program kerja & ajuan anggaran per divisi, monitoring Ketua RT/Bendahara, & export Excel/PDF.' },
       { key: 'presensi', category: 'Modul Tambahan', icon: 'badge', label: 'Presensi Security & Kebersihan', desc: 'Modul absen masuk/pulang selfie kamera (< 1 MB), validasi lokasi GPS radius perumahan, & rekap kehadiran petugas.' },
       { key: 'email_notif_ipl', category: 'Tab & Modul', icon: 'mark_email_read', label: 'Notifikasi Email Pembayaran IPL', desc: 'Menampilkan tab Notif Email IPL di Pengaturan RT serta mengirim email otomatis ke warga saat bukti IPL diverifikasi Lunas/Ditolak atau rapel.' },
@@ -24685,6 +24734,44 @@ window.CompSettings = {
       const idx = list.indexOf(c);
       if (idx === -1) list.push(c);
       else list.splice(idx, 1);
+    }
+
+    const savingForcePwdToggle = ref(false);
+    const canSeeForcePwdControl = computed(() =>
+      isKetuaRtOrSuperadmin.value && isFeatureActive('force_change_default_password')
+    );
+    const forceChangePwdRuleBool = computed(() => {
+      const raw = form.enforce_change_default_password !== undefined && String(form.enforce_change_default_password).trim() !== ''
+        ? form.enforce_change_default_password
+        : ((props.settings && props.settings.enforce_change_default_password) || '');
+      return String(raw).trim().toLowerCase() !== 'false';
+    });
+
+    async function onToggleForceChangePwd(val) {
+      if (!canSeeForcePwdControl.value) return;
+      savingForcePwdToggle.value = true;
+      try {
+        const nextVal = val ? 'true' : 'false';
+        const updated = await SiwargaAPI.call('saveSettings', { enforce_change_default_password: nextVal });
+        form.enforce_change_default_password = nextVal;
+        if (updated && typeof updated === 'object') {
+          Object.assign(form, updated);
+          emit('settings-updated', updated);
+        } else {
+          emit('settings-updated', Object.assign({}, props.settings, { enforce_change_default_password: nextVal }));
+        }
+        $q.notify({
+          type: val ? 'positive' : 'info',
+          icon: val ? 'lock_reset' : 'lock_open',
+          message: val
+            ? 'Wajib Ganti Password Bawaan diaktifkan (ON). Akun dengan password bawaan wajib mengganti password saat login.'
+            : 'Wajib Ganti Password Bawaan dinonaktifkan (OFF).'
+        });
+      } catch (err) {
+        $q.notify({ type: 'negative', message: (err && err.message) || 'Gagal menyimpan pengaturan.' });
+      } finally {
+        savingForcePwdToggle.value = false;
+      }
     }
 
     const canAccessArchiveTab = computed(() => {
@@ -25927,7 +26014,7 @@ window.CompSettings = {
     });
 
     return {
-      isSuperadmin, roleOptions, filterRoleOptions, customRoles, roleManagerDialog, savingRoles,
+      isSuperadmin, isKetuaRtOrSuperadmin, canSeeForcePwdControl, forceChangePwdRuleBool, savingForcePwdToggle, onToggleForceChangePwd, roleOptions, filterRoleOptions, customRoles, roleManagerDialog, savingRoles,
       editingRoleCode, roleDraft, baseRoleOptions, roleColorOptions,
       getRoleBadgeColor, getRoleBadgeLabel, isWargaBaseRole, baseRoleShortLabel,
       isCustomRoleAllowed, toggleCustomRoleMenu, isFinanceManageRoleAllowed, toggleFinanceManageRole, isReportTtdRoleAllowed, toggleReportTtdRole, prokerDivisionRoleOptions, isProkerDivEditAllowed, toggleProkerDivEdit, openRoleManager, resetRoleDraft,
@@ -30378,7 +30465,8 @@ window.CompFaqWarga = {
           if (!isFeatureEnabled('force_change_default_password')) return false;
           const u = currentUser.value;
           if (!u || !u.must_change_password || u.impersonated_by || isSuperadmin.value || isPetugas.value) return false;
-          return true;
+          const op = String((settings && settings.enforce_change_default_password) || '').trim().toLowerCase();
+          return op !== 'false';
         });
 
         function isFeatureEnabled(featureKey) {
