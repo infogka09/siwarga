@@ -2943,8 +2943,6 @@
             const missing = [];
             if (!noHp || noHp.replace(/[^0-9]/g, '').length < 8) missing.push('Nomor WhatsApp / HP (minimal 8 digit)');
             if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) missing.push('Email yang valid');
-            if (!hasKk) missing.push('Upload Kartu Keluarga (KK)');
-            if (!hasKtp) missing.push('Upload KTP');
             if (missing.length) throw new Error('Data tidak dapat disimpan. Harap lengkapi kolom wajib berikut: ' + missing.join(', ') + '.');
             Object.assign(db.keluarga[kIdx], {
               no_kk: String(payload.keluarga.no_kk || '').trim(),
@@ -26198,13 +26196,13 @@ window.CompProfile = {
                       />
                     </div>
 
-                    <!-- Dokumen Wajib: Upload Kartu Keluarga (KK) & KTP -->
+                    <!-- Dokumen Kependudukan: Upload Kartu Keluarga (KK) & KTP -->
                     <div class="col-12 q-mt-sm">
                       <div class="text-subtitle2 text-weight-bold text-teal-9 q-mb-xs">
-                        Dokumen Kependudukan Wajib (Kartu Keluarga &amp; KTP) <span class="text-negative">*</span>
+                        Dokumen Kependudukan (Kartu Keluarga &amp; KTP)
                       </div>
                       <div class="text-caption text-grey-6 q-mb-sm">
-                        Foto otomatis dikompres &lt; 1 MB sebelum disimpan ke Google Drive RT. Format yang diterima: JPG, PNG, WEBP, atau PDF.
+                        Foto otomatis dikompres &lt; 1 MB sebelum disimpan ke Google Drive RT. Format yang diterima: JPG, PNG, WEBP, atau PDF. Email &amp; No. HP tetap dapat disimpan meskipun KK/KTP belum diunggah.
                       </div>
 
                       <!-- Hidden File Inputs untuk Kamera & Galeri/PDF -->
@@ -26218,17 +26216,17 @@ window.CompProfile = {
                         <div class="col-12 col-md-6">
                           <div
                             class="q-pa-sm rounded-borders full-height column justify-between"
-                            :style="hasKkDoc ? 'border: 1.5px solid var(--siwarga-primary, #0f766e); background: var(--siwarga-primary-soft, #f0fdfa);' : 'border: 1.5px dashed #dc2626; background: #fef2f2;'"
+                            :style="hasKkDoc ? 'border: 1.5px solid var(--siwarga-primary, #0f766e); background: var(--siwarga-primary-soft, #f0fdfa);' : 'border: 1.5px dashed #d97706; background: #fffbeb;'"
                           >
                             <div>
                               <div class="row items-center justify-between q-mb-xs q-gutter-xs">
                                 <div class="text-body2 text-weight-bold text-grey-9 row items-center q-gutter-xs">
                                   <q-icon name="family_restroom" color="teal-8" size="19px" />
-                                  <span>Kartu Keluarga (KK) <span class="text-negative">*</span></span>
+                                  <span>Kartu Keluarga (KK)</span>
                                 </div>
                                 <q-badge v-if="pendingKkPayload" color="teal-8">Siap Disimpan</q-badge>
                                 <q-badge v-else-if="kkForm.foto_kk_url" color="positive">Sudah Diunggah</q-badge>
-                                <q-badge v-else color="negative">Wajib Diunggah</q-badge>
+                                <q-badge v-else color="amber-9">Belum Diunggah</q-badge>
                               </div>
 
                               <div v-if="kkPreviewSrc" class="q-my-xs text-center">
@@ -26246,8 +26244,8 @@ window.CompProfile = {
                                   <q-btn v-if="kkForm.foto_kk_url && !pendingKkPayload" flat dense no-caps size="sm" color="indigo-8" icon="open_in_new" label="Buka" @click="openSecureDoc('kk')" />
                                 </div>
                               </div>
-                              <div v-else class="text-caption text-red-9 q-my-xs">
-                                Belum ada file Kartu Keluarga. Unggah foto/scan KK terlebih dahulu agar data bisa disimpan.
+                              <div v-else class="text-caption text-amber-10 q-my-xs">
+                                File Kartu Keluarga masih kosong. Anda tetap bisa menyimpan Email &amp; No. HP terlebih dahulu, lalu lengkapi foto/scan KK nanti.
                               </div>
                               <div v-if="kkSizeInfo" class="text-caption text-teal-9 q-mb-xs">{{ kkSizeInfo }}</div>
                             </div>
@@ -26264,17 +26262,17 @@ window.CompProfile = {
                         <div class="col-12 col-md-6">
                           <div
                             class="q-pa-sm rounded-borders full-height column justify-between"
-                            :style="hasKtpDoc ? 'border: 1.5px solid var(--siwarga-primary, #0f766e); background: var(--siwarga-primary-soft, #f0fdfa);' : 'border: 1.5px dashed #dc2626; background: #fef2f2;'"
+                            :style="hasKtpDoc ? 'border: 1.5px solid var(--siwarga-primary, #0f766e); background: var(--siwarga-primary-soft, #f0fdfa);' : 'border: 1.5px dashed #d97706; background: #fffbeb;'"
                           >
                             <div>
                               <div class="row items-center justify-between q-mb-xs q-gutter-xs">
                                 <div class="text-body2 text-weight-bold text-grey-9 row items-center q-gutter-xs">
                                   <q-icon name="badge" color="teal-8" size="19px" />
-                                  <span>KTP Kepala Keluarga <span class="text-negative">*</span></span>
+                                  <span>KTP Kepala Keluarga</span>
                                 </div>
                                 <q-badge v-if="pendingKtpPayload" color="teal-8">Siap Disimpan</q-badge>
                                 <q-badge v-else-if="kkForm.foto_ktp_url" color="positive">Sudah Diunggah</q-badge>
-                                <q-badge v-else color="negative">Wajib Diunggah</q-badge>
+                                <q-badge v-else color="amber-9">Belum Diunggah</q-badge>
                               </div>
 
                               <div v-if="ktpPreviewSrc" class="q-my-xs text-center">
@@ -26292,8 +26290,8 @@ window.CompProfile = {
                                   <q-btn v-if="kkForm.foto_ktp_url && !pendingKtpPayload" flat dense no-caps size="sm" color="indigo-8" icon="open_in_new" label="Buka" @click="openSecureDoc('ktp')" />
                                 </div>
                               </div>
-                              <div v-else class="text-caption text-red-9 q-my-xs">
-                                Belum ada file KTP. Unggah foto/scan KTP terlebih dahulu agar data bisa disimpan.
+                              <div v-else class="text-caption text-amber-10 q-my-xs">
+                                File KTP masih kosong. Anda tetap bisa menyimpan Email &amp; No. HP terlebih dahulu, lalu lengkapi foto/scan KTP nanti.
                               </div>
                               <div v-if="ktpSizeInfo" class="text-caption text-teal-9 q-mb-xs">{{ ktpSizeInfo }}</div>
                             </div>
@@ -26307,7 +26305,7 @@ window.CompProfile = {
                         </div>
                       </div>
 
-                      <!-- Status Validasi 4 Kolom Wajib -->
+                      <!-- Status Validasi Kontak Wajib & Pengingat Dokumen KK/KTP -->
                       <q-banner
                         v-if="missingRequiredFields.length > 0"
                         dense rounded
@@ -26321,6 +26319,18 @@ window.CompProfile = {
                         </div>
                       </q-banner>
                       <q-banner
+                        v-else-if="missingOptionalDocs.length > 0"
+                        dense rounded
+                        class="bg-amber-1 text-amber-10 q-mt-sm"
+                        style="border: 1px solid #fcd34d;"
+                      >
+                        <template #avatar><q-icon name="info" color="amber-9" /></template>
+                        <div class="text-caption">
+                          <strong>No. HP &amp; Email sudah siap disimpan.</strong> Catatan: dokumen
+                          <strong>{{ missingOptionalDocs.join(' dan ') }}</strong> masih kosong — silakan lengkapi kapan saja agar data kependudukan lengkap &amp; Kartu Warga bisa dicetak.
+                        </div>
+                      </q-banner>
+                      <q-banner
                         v-else
                         dense rounded
                         class="bg-green-1 text-green-10 q-mt-sm"
@@ -26328,7 +26338,7 @@ window.CompProfile = {
                       >
                         <template #avatar><q-icon name="check_circle" color="positive" /></template>
                         <div class="text-caption">
-                          Semua kolom wajib (<strong>No. HP</strong>, <strong>Email</strong>, <strong>Kartu Keluarga</strong>, dan <strong>KTP</strong>) sudah lengkap dan siap disimpan.
+                          Semua data kontak (<strong>No. HP</strong> &amp; <strong>Email</strong>) dan dokumen (<strong>Kartu Keluarga</strong> &amp; <strong>KTP</strong>) sudah lengkap.
                         </div>
                       </q-banner>
                     </div>
@@ -26851,8 +26861,14 @@ window.CompProfile = {
       const em = String(kkForm.email || '').trim();
       if (!hpDigits || hpDigits.length < 8) miss.push('Nomor HP / WhatsApp');
       if (!em || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(em)) miss.push('Email');
-      if (!hasKkDoc.value) miss.push('Upload Kartu Keluarga (KK)');
-      if (!hasKtpDoc.value) miss.push('Upload KTP');
+      return miss;
+    });
+
+    const missingOptionalDocs = computed(() => {
+      if (!keluarga.value) return [];
+      const miss = [];
+      if (!hasKkDoc.value) miss.push('Kartu Keluarga (KK)');
+      if (!hasKtpDoc.value) miss.push('KTP');
       return miss;
     });
 
@@ -27225,7 +27241,18 @@ window.CompProfile = {
         ktpSizeInfo.value = '';
         applyProfileResponse(res);
         emit('user-updated', res.user);
-        $q.notify({ type: 'positive', message: 'Informasi akun, Kartu Keluarga & dokumen KK/KTP berhasil disimpan!' });
+        const stillMissingDocs = missingOptionalDocs.value.slice();
+        if (stillMissingDocs.length > 0) {
+          $q.notify({ type: 'positive', message: 'Data profil (Email & No. HP) berhasil disimpan!' });
+          $q.notify({
+            type: 'warning',
+            timeout: 7000,
+            icon: 'assignment_late',
+            message: 'Pengingat: Dokumen ' + stillMissingDocs.join(' dan ') + ' Anda masih kosong. Silakan unggah kapan saja di menu Profil.'
+          });
+        } else {
+          $q.notify({ type: 'positive', message: 'Informasi akun, Kartu Keluarga & dokumen KK/KTP berhasil disimpan!' });
+        }
       } catch (err) {
         $q.notify({ type: 'negative', message: err.message });
       } finally {
@@ -27274,7 +27301,7 @@ window.CompProfile = {
       tab, loading, savingProfile, savingFoto, savingAnggota, deletingAnggotaKey, savingPwd, showCur, showNew, showConf,
       fotoInputRef, pendingFotoPayload, fotoPreviewDataUrl, avatarLoadError, fotoPreviewDialog, avatarSrc,
       kkCameraRef, kkFileRef, ktpCameraRef, ktpFileRef, pendingKkPayload, pendingKtpPayload, kkSizeInfo, ktpSizeInfo, compressingDoc,
-      kkPreviewSrc, ktpPreviewSrc, hasKkDoc, hasKtpDoc, missingRequiredFields, isValidEmail,
+      kkPreviewSrc, ktpPreviewSrc, hasKkDoc, hasKtpDoc, missingRequiredFields, missingOptionalDocs, isValidEmail,
       docPreviewDialog, docPreviewTitle, docPreviewUrl, docPreviewOriginalUrl,
       kartuWargaDialog, kartuIncludeRtTtd, isKartuWargaReady, kartuWargaPreviewHtml, openMyKartuWarga, printMyKartuWarga,
       profileUser, keluarga, anggotaList, anggotaDialog, anggotaColumns,
