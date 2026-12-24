@@ -29630,14 +29630,19 @@ window.CompFaqWarga = {
         </q-page>
       </q-page-container>
 
-      <!-- Dialog Pop-Up Informasi Ketua RT (Muncul Otomatis Setelah Login) -->
+      <!-- Dialog Pop-Up Informasi Ketua RT (Responsif Laptop & HP + Preview Gambar Layar Penuh) -->
       <q-dialog v-model="ketuaPopupDialog" @hide="onCloseKetuaPopup">
-        <q-card style="width: 520px; max-width: 95vw; border-radius: 16px; overflow: hidden;">
-          <q-card-section :class="ketuaPopupHeaderClass" class="q-py-md">
+        <q-card
+          class="column no-wrap"
+          :style="(ketuaPopupData.image_url
+            ? 'width: 980px; max-width: 94vw;'
+            : 'width: 720px; max-width: 94vw;') + ' max-height: 92vh; border-radius: 16px; overflow: hidden;'"
+        >
+          <q-card-section :class="ketuaPopupHeaderClass" class="q-py-md col-auto">
             <div class="row items-start justify-between no-wrap q-gutter-sm">
               <div class="row items-start no-wrap q-gutter-sm">
-                <q-avatar size="40px" color="white" :text-color="ketuaPopupAccentColor" class="shadow-1" style="flex-shrink: 0;">
-                  <q-icon :name="ketuaPopupIcon" size="22px" />
+                <q-avatar size="42px" color="white" :text-color="ketuaPopupAccentColor" class="shadow-1" style="flex-shrink: 0;">
+                  <q-icon :name="ketuaPopupIcon" size="23px" />
                 </q-avatar>
                 <div>
                   <div class="row items-center q-gutter-xs q-mb-xs">
@@ -29648,7 +29653,7 @@ window.CompFaqWarga = {
                       PRATINJAU
                     </q-badge>
                   </div>
-                  <div class="text-subtitle1 text-weight-bolder" style="line-height: 1.3;">
+                  <div class="text-h6 text-weight-bolder" style="line-height: 1.28; font-size: 18px;">
                     {{ ketuaPopupData.title || 'Informasi dari Ketua RT' }}
                   </div>
                 </div>
@@ -29657,20 +29662,50 @@ window.CompFaqWarga = {
             </div>
           </q-card-section>
 
-          <q-card-section class="scroll q-pt-md q-pb-sm" style="max-height: 68vh;">
-            <div v-if="ketuaPopupData.image_url" class="q-mb-md text-center">
-              <img
-                :src="ketuaPopupData.image_url"
-                alt="Lampiran Informasi Ketua RT"
-                style="max-width: 100%; max-height: 290px; object-fit: contain; border-radius: 10px; border: 1px solid #e2e8f0; background: #f8fafc;"
-              />
+          <q-card-section class="col scroll q-pa-md q-pa-md-lg">
+            <div class="row q-col-gutter-lg items-start">
+              <!-- Kolom Gambar Lampiran (Kiri di Laptop jika ada teks, Penuh jika tanpa teks, Atas di HP) -->
+              <div
+                v-if="ketuaPopupData.image_url"
+                :class="ketuaPopupData.content ? 'col-12 col-md-6' : 'col-12'"
+              >
+                <div
+                  class="q-pa-sm rounded-borders text-center cursor-pointer relative-position"
+                  style="background: #f8fafc; border: 1.5px solid #e2e8f0;"
+                  @click="openKetuaPopupImageLightbox"
+                >
+                  <img
+                    :src="ketuaPopupData.image_url"
+                    alt="Lampiran Informasi Ketua RT"
+                    :style="($q.screen.gt.sm
+                      ? 'max-width: 100%; max-height: 58vh;'
+                      : 'max-width: 100%; max-height: 320px;') + ' object-fit: contain; border-radius: 8px; display: block; margin: 0 auto;'"
+                  />
+                  <div class="row items-center justify-center q-gutter-xs q-mt-sm">
+                    <q-btn
+                      outline dense no-caps size="sm"
+                      :color="ketuaPopupAccentColor"
+                      icon="zoom_in"
+                      label="Lihat Gambar Lebih Besar"
+                      class="q-px-sm bg-white"
+                      @click.stop="openKetuaPopupImageLightbox"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              <!-- Kolom Teks Informasi (Kanan di Laptop jika ada gambar, Penuh jika tanpa gambar) -->
+              <div
+                v-if="ketuaPopupData.content"
+                :class="ketuaPopupData.image_url ? 'col-12 col-md-6' : 'col-12'"
+              >
+                <div class="text-body1 text-grey-9" style="white-space: pre-line; line-height: 1.72; font-size: 15px;">
+                  {{ ketuaPopupData.content }}
+                </div>
+              </div>
             </div>
 
-            <div class="text-body2 text-grey-9" style="white-space: pre-line; line-height: 1.68; font-size: 14.5px;">
-              {{ ketuaPopupData.content }}
-            </div>
-
-            <div class="q-mt-md q-pt-sm row items-center justify-between text-caption text-grey-6" style="border-top: 1px dashed #cbd5e1;">
+            <div class="q-mt-md q-pt-sm row items-center justify-between text-caption text-grey-6 q-gutter-y-xs" style="border-top: 1px dashed #cbd5e1;">
               <div>
                 <q-icon name="person" size="14px" class="q-mr-xs" />
                 <span>Disampaikan oleh <strong>{{ ketuaPopupData.updated_by || settings.ketua_rt || 'Ketua RT' }}</strong></span>
@@ -29692,8 +29727,8 @@ window.CompFaqWarga = {
             </div>
           </q-card-section>
 
-          <q-separator />
-          <q-card-actions class="q-pa-md row items-center justify-between q-gutter-xs">
+          <q-separator class="col-auto" />
+          <q-card-actions class="q-pa-md row items-center justify-between q-gutter-xs col-auto bg-grey-1">
             <div>
               <q-btn
                 v-if="canEditKetuaPopup && !ketuaPopupPreviewMode"
@@ -29721,6 +29756,56 @@ window.CompFaqWarga = {
               />
             </div>
           </q-card-actions>
+        </q-card>
+      </q-dialog>
+
+      <!-- Lightbox Preview Gambar Pop-Up Layar Penuh + Kontrol Zoom -->
+      <q-dialog v-model="ketuaPopupImageLightbox" maximized>
+        <q-card class="column no-wrap bg-grey-10 text-white" style="height: 100vh; width: 100vw;">
+          <q-card-section class="row items-center justify-between q-py-sm q-px-md col-auto" style="background: rgba(15, 23, 42, 0.96); border-bottom: 1px solid rgba(255,255,255,0.12);">
+            <div class="row items-center no-wrap q-gutter-sm" style="min-width: 0;">
+              <q-icon name="image" color="teal-3" size="22px" />
+              <div class="text-subtitle2 text-weight-bold ellipsis">{{ ketuaPopupData.title || 'Pratinjau Gambar Informasi' }}</div>
+            </div>
+            <div class="row items-center no-wrap q-gutter-xs">
+              <q-btn flat round dense icon="zoom_out" color="white" :disable="ketuaPopupImageZoom <= 0.75" @click="adjustKetuaPopupZoom(-0.25)">
+                <q-tooltip>Perkecil</q-tooltip>
+              </q-btn>
+              <q-badge color="teal-8" text-color="white" class="q-px-sm text-weight-bold" style="cursor: pointer;" @click="ketuaPopupImageZoom = 1">
+                {{ Math.round(ketuaPopupImageZoom * 100) }}%
+              </q-badge>
+              <q-btn flat round dense icon="zoom_in" color="white" :disable="ketuaPopupImageZoom >= 3" @click="adjustKetuaPopupZoom(0.25)">
+                <q-tooltip>Perbesar</q-tooltip>
+              </q-btn>
+              <q-btn flat round dense icon="restart_alt" color="white" @click="ketuaPopupImageZoom = 1">
+                <q-tooltip>Reset Zoom 100%</q-tooltip>
+              </q-btn>
+              <q-btn flat round dense icon="open_in_new" color="teal-3" @click="openKetuaPopupImageNewTab">
+                <q-tooltip>Buka di Tab Baru</q-tooltip>
+              </q-btn>
+              <q-btn flat round dense icon="close" color="white" v-close-popup>
+                <q-tooltip>Tutup Pratinjau</q-tooltip>
+              </q-btn>
+            </div>
+          </q-card-section>
+
+          <q-card-section class="col scroll flex flex-center q-pa-md" style="background: #0f172a;" @click.self="ketuaPopupImageLightbox = false">
+            <img
+              v-if="ketuaPopupData.image_url"
+              :src="ketuaPopupData.image_url"
+              alt="Pratinjau Besar Lampiran Informasi"
+              :style="{
+                width: (ketuaPopupImageZoom === 1 ? 'auto' : (Math.round(ketuaPopupImageZoom * 100) + '%')),
+                maxWidth: (ketuaPopupImageZoom === 1 ? '96vw' : 'none'),
+                maxHeight: (ketuaPopupImageZoom === 1 ? '86vh' : 'none'),
+                objectFit: 'contain',
+                borderRadius: '10px',
+                background: '#ffffff',
+                boxShadow: '0 12px 36px rgba(0,0,0,0.45)',
+                transition: 'width 0.15s ease'
+              }"
+            />
+          </q-card-section>
         </q-card>
       </q-dialog>
 
@@ -30512,9 +30597,40 @@ window.CompFaqWarga = {
 
         const openInfoPopupEditor = ref(false);
         const ketuaPopupDialog = ref(false);
+        const ketuaPopupImageLightbox = ref(false);
+        const ketuaPopupImageZoom = ref(1);
         const ketuaPopupPreviewMode = ref(false);
         const ketuaPopupDontShowAgain = ref(false);
         const ketuaPopupData = ref({});
+
+        function openKetuaPopupImageLightbox() {
+          if (!ketuaPopupData.value || !ketuaPopupData.value.image_url) return;
+          ketuaPopupImageZoom.value = 1;
+          ketuaPopupImageLightbox.value = true;
+        }
+
+        function adjustKetuaPopupZoom(delta) {
+          const next = Math.round((ketuaPopupImageZoom.value + delta) * 100) / 100;
+          ketuaPopupImageZoom.value = Math.max(0.75, Math.min(3, next));
+        }
+
+        function openKetuaPopupImageNewTab() {
+          const url = String((ketuaPopupData.value && ketuaPopupData.value.image_url) || '').trim();
+          if (!url) return;
+          if (url.startsWith('data:')) {
+            try {
+              const parts = url.split(',');
+              const mime = (parts[0].match(/:(.*?);/) || ['', 'image/png'])[1];
+              const bin = atob(parts[1]);
+              const arr = new Uint8Array(bin.length);
+              for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+              const blobUrl = URL.createObjectURL(new Blob([arr], { type: mime }));
+              window.open(blobUrl, '_blank', 'noopener');
+              return;
+            } catch (e) {}
+          }
+          window.open(url, '_blank', 'noopener,noreferrer');
+        }
 
         const ketuaPopupHeaderClass = computed(() => {
           const t = String((ketuaPopupData.value && ketuaPopupData.value.theme) || 'teal');
@@ -31549,6 +31665,11 @@ window.CompFaqWarga = {
           canEditKetuaPopup,
           openInfoPopupEditor,
           ketuaPopupDialog,
+          ketuaPopupImageLightbox,
+          ketuaPopupImageZoom,
+          openKetuaPopupImageLightbox,
+          adjustKetuaPopupZoom,
+          openKetuaPopupImageNewTab,
           ketuaPopupPreviewMode,
           ketuaPopupDontShowAgain,
           ketuaPopupData,
