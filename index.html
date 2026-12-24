@@ -864,6 +864,95 @@
     background: #f8fafc;
     color: #334155;
   }
+
+  /* ===================== DYNAMIC SUPERADMIN THEME ENGINE ===================== */
+  body[data-theme]:not([data-theme="teal"]) .bg-teal-7 { background-color: var(--siwarga-primary-light) !important; }
+  body[data-theme]:not([data-theme="teal"]) .bg-teal-8 { background-color: var(--siwarga-primary) !important; }
+  body[data-theme]:not([data-theme="teal"]) .bg-teal-9 { background-color: var(--siwarga-primary-dark) !important; }
+  body[data-theme]:not([data-theme="teal"]) .bg-teal-10 { background-color: var(--siwarga-primary-darker) !important; }
+  body[data-theme]:not([data-theme="teal"]) .bg-teal-1 { background-color: var(--siwarga-primary-soft) !important; }
+  body[data-theme]:not([data-theme="teal"]) .bg-teal-2 { background-color: var(--siwarga-primary-soft2) !important; }
+
+  body[data-theme]:not([data-theme="teal"]) .text-teal-7 { color: var(--siwarga-primary-light) !important; }
+  body[data-theme]:not([data-theme="teal"]) .text-teal-8 { color: var(--siwarga-primary) !important; }
+  body[data-theme]:not([data-theme="teal"]) .text-teal-9 { color: var(--siwarga-primary-dark) !important; }
+  body[data-theme]:not([data-theme="teal"]) .text-teal-10 { color: var(--siwarga-primary-darker) !important; }
+  body[data-theme]:not([data-theme="teal"]) .text-teal-2 { color: rgba(255, 255, 255, 0.85) !important; }
+  body[data-theme]:not([data-theme="teal"]) .text-teal-1 { color: rgba(255, 255, 255, 0.92) !important; }
+
+  body[data-theme]:not([data-theme="teal"]) .nav-active {
+    background-color: var(--siwarga-primary-soft2) !important;
+    color: var(--siwarga-primary) !important;
+  }
+  body[data-theme]:not([data-theme="teal"]) .sidebar-brand {
+    background: linear-gradient(180deg, var(--siwarga-primary-soft) 0%, #ffffff 100%) !important;
+  }
+  body[data-theme]:not([data-theme="teal"]) .mobile-nav-btn.is-active {
+    color: var(--siwarga-primary) !important;
+  }
+  body[data-theme]:not([data-theme="teal"]) .mobile-nav-btn.is-active::before {
+    background: var(--siwarga-primary) !important;
+  }
+  body[data-theme]:not([data-theme="teal"]) .mobile-nav-btn.is-active .mobile-nav-icon-wrap {
+    background-color: var(--siwarga-primary-soft2) !important;
+  }
+  body[data-theme]:not([data-theme="teal"]) .login-screen,
+  body[data-theme]:not([data-theme="teal"]) .siwarga-splash {
+    background:
+      radial-gradient(circle at 12% 18%, rgba(var(--siwarga-primary-rgb), 0.18) 0%, transparent 42%),
+      radial-gradient(circle at 88% 82%, rgba(var(--siwarga-primary-rgb), 0.15) 0%, transparent 46%),
+      linear-gradient(145deg, var(--siwarga-primary-soft) 0%, #eef2f6 55%, #e2e8f0 100%) !important;
+  }
+  body[data-theme]:not([data-theme="teal"]) .login-brand-panel {
+    background: linear-gradient(155deg, var(--siwarga-primary) 0%, var(--siwarga-primary-dark) 52%, var(--siwarga-primary-darker) 100%) !important;
+  }
+  body[data-theme]:not([data-theme="teal"]) .login-greeting-pill {
+    background: var(--siwarga-primary-soft) !important;
+    color: var(--siwarga-primary) !important;
+    border-color: var(--siwarga-primary-border) !important;
+  }
+  body[data-theme]:not([data-theme="teal"]) .login-submit-btn {
+    background: linear-gradient(135deg, var(--siwarga-primary) 0%, var(--siwarga-primary-light) 100%) !important;
+    box-shadow: 0 8px 18px -4px rgba(var(--siwarga-primary-rgb), 0.42) !important;
+  }
+  body[data-theme]:not([data-theme="teal"]) .siwarga-splash-ring {
+    border-top-color: var(--siwarga-primary) !important;
+    border-right-color: var(--siwarga-primary-light) !important;
+  }
+  body[data-theme]:not([data-theme="teal"]) .siwarga-splash-title {
+    background: linear-gradient(135deg, var(--siwarga-primary) 0%, var(--siwarga-primary-dark) 100%) !important;
+    -webkit-background-clip: text !important;
+    background-clip: text !important;
+  }
+  body[data-theme]:not([data-theme="teal"]) .siwarga-splash-sub-brand {
+    color: var(--siwarga-primary) !important;
+  }
+  body[data-theme]:not([data-theme="teal"]) .siwarga-splash-bar-fill {
+    background: linear-gradient(90deg, var(--siwarga-primary) 0%, var(--siwarga-primary-light) 65%, #f59e0b 100%) !important;
+  }
+  body[data-theme]:not([data-theme="teal"]) .org-connector-v,
+  body[data-theme]:not([data-theme="teal"]) .org-branch-wrap::before,
+  body[data-theme]:not([data-theme="teal"]) .org-branch-item::before {
+    background: var(--siwarga-primary) !important;
+  }
+
+  .theme-swatch-card {
+    border: 2px solid #e2e8f0;
+    border-radius: 12px;
+    padding: 10px 12px;
+    background: #ffffff;
+    cursor: pointer;
+    transition: all 0.16s ease;
+  }
+  .theme-swatch-card:hover {
+    border-color: #94a3b8;
+    transform: translateY(-1px);
+  }
+  .theme-swatch-card.is-selected {
+    border-color: var(--siwarga-primary, #0f766e);
+    background: var(--siwarga-primary-soft, #f0fdfa);
+    box-shadow: 0 4px 12px rgba(15, 23, 42, 0.08);
+  }
 </style>
 
 </head>
@@ -1744,6 +1833,109 @@
     return allowed.indexOf(r) !== -1;
   }
 
+  const APP_THEME_CACHE_KEY = 'siwarga_cached_theme_v1';
+
+  const THEME_PRESETS = [
+    { code: 'teal', name: 'Teal Asri (Bawaan)', desc: 'Hijau toska segar & bersih', primary: '#0f766e', dark: '#115e59', darker: '#134e4a', light: '#0d9488', soft: '#f0fdfa', soft2: '#ccfbf1', border: '#99f6e4', rgb: '15, 118, 110' },
+    { code: 'navy', name: 'Biru Navy Profesional', desc: 'Tegas, modern & korporat', primary: '#1d4ed8', dark: '#1e40af', darker: '#1e3a8a', light: '#2563eb', soft: '#eff6ff', soft2: '#dbeafe', border: '#93c5fd', rgb: '29, 78, 216' },
+    { code: 'emerald', name: 'Hijau Emerald Taman', desc: 'Nuansa perumahan asri & alami', primary: '#047857', dark: '#065f46', darker: '#064e3b', light: '#059669', soft: '#ecfdf5', soft2: '#d1fae5', border: '#6ee7b7', rgb: '4, 120, 87' },
+    { code: 'indigo', name: 'Indigo Modern', desc: 'Elegan & digital-first', primary: '#4338ca', dark: '#3730a3', darker: '#312e81', light: '#4f46e5', soft: '#eef2ff', soft2: '#e0e7ff', border: '#a5b4fc', rgb: '67, 56, 202' },
+    { code: 'purple', name: 'Ungu Royal', desc: 'Mewah & berkarakter', primary: '#7e22ce', dark: '#6b21a8', darker: '#581c87', light: '#9333ea', soft: '#faf5ff', soft2: '#f3e8ff', border: '#d8b4fe', rgb: '126, 34, 206' },
+    { code: 'maroon', name: 'Merah Maroon', desc: 'Eksklusif & berani', primary: '#b91c1c', dark: '#991b1b', darker: '#7f1d1d', light: '#dc2626', soft: '#fef2f2', soft2: '#fee2e2', border: '#fca5a5', rgb: '185, 28, 28' },
+    { code: 'amber', name: 'Emas Amber Hangat', desc: 'Ramah, klasik & premium', primary: '#b45309', dark: '#92400e', darker: '#78350f', light: '#d97706', soft: '#fffbeb', soft2: '#fef3c7', border: '#fcd34d', rgb: '180, 83, 9' },
+    { code: 'slate', name: 'Slate Graphite', desc: 'Minimalis & monokrom modern', primary: '#334155', dark: '#1e293b', darker: '#0f172a', light: '#475569', soft: '#f8fafc', soft2: '#e2e8f0', border: '#cbd5e1', rgb: '51, 65, 85' }
+  ];
+
+  function _hexToRgb(hex) {
+    const clean = String(hex || '').replace('#', '').trim();
+    if (!/^[0-9a-fA-F]{6}$/.test(clean)) return { r: 15, g: 118, b: 110 };
+    return {
+      r: parseInt(clean.substring(0, 2), 16),
+      g: parseInt(clean.substring(2, 4), 16),
+      b: parseInt(clean.substring(4, 6), 16)
+    };
+  }
+
+  function _mixHex(hex, targetR, targetG, targetB, ratio) {
+    const c = _hexToRgb(hex);
+    const mix = function (a, b) { return Math.max(0, Math.min(255, Math.round(a + (b - a) * ratio))); };
+    const toH = function (v) { return v.toString(16).padStart(2, '0'); };
+    return '#' + toH(mix(c.r, targetR)) + toH(mix(c.g, targetG)) + toH(mix(c.b, targetB));
+  }
+
+  function parseAppTheme(settingsOrObj) {
+    let parsed = {};
+    if (settingsOrObj && typeof settingsOrObj === 'object' && settingsOrObj.preset) {
+      parsed = settingsOrObj;
+    } else if (settingsOrObj && settingsOrObj.app_theme_json) {
+      try { parsed = JSON.parse(String(settingsOrObj.app_theme_json)); } catch (e) { parsed = {}; }
+    } else if (typeof settingsOrObj === 'string' && settingsOrObj.trim()) {
+      try { parsed = JSON.parse(settingsOrObj); } catch (e) { parsed = { preset: settingsOrObj.trim() }; }
+    }
+    const rawPreset = String((parsed && parsed.preset) || 'teal').trim().toLowerCase();
+    const customPrimary = /^#[0-9a-fA-F]{6}$/.test(String(parsed && parsed.custom_primary || '').trim())
+      ? String(parsed.custom_primary).trim().toLowerCase()
+      : '';
+    if (rawPreset === 'custom' && customPrimary) {
+      const rgbObj = _hexToRgb(customPrimary);
+      return {
+        preset: 'custom',
+        custom_primary: customPrimary,
+        name: 'Warna Kustom',
+        primary: customPrimary,
+        dark: _mixHex(customPrimary, 0, 0, 0, 0.22),
+        darker: _mixHex(customPrimary, 0, 0, 0, 0.38),
+        light: _mixHex(customPrimary, 255, 255, 255, 0.14),
+        soft: _mixHex(customPrimary, 255, 255, 255, 0.92),
+        soft2: _mixHex(customPrimary, 255, 255, 255, 0.82),
+        border: _mixHex(customPrimary, 255, 255, 255, 0.62),
+        rgb: rgbObj.r + ', ' + rgbObj.g + ', ' + rgbObj.b
+      };
+    }
+    const found = THEME_PRESETS.find(function (p) { return p.code === rawPreset; }) || THEME_PRESETS[0];
+    return Object.assign({ preset: found.code, custom_primary: '' }, found);
+  }
+
+  function applyAppTheme(settingsOrObj, skipCache) {
+    const theme = parseAppTheme(settingsOrObj);
+    if (typeof document !== 'undefined') {
+      const root = document.documentElement;
+      root.style.setProperty('--siwarga-primary', theme.primary);
+      root.style.setProperty('--siwarga-primary-dark', theme.dark);
+      root.style.setProperty('--siwarga-primary-darker', theme.darker);
+      root.style.setProperty('--siwarga-primary-light', theme.light);
+      root.style.setProperty('--siwarga-primary-soft', theme.soft);
+      root.style.setProperty('--siwarga-primary-soft2', theme.soft2);
+      root.style.setProperty('--siwarga-primary-border', theme.border);
+      root.style.setProperty('--siwarga-primary-rgb', theme.rgb);
+      root.style.setProperty('--q-primary', theme.primary);
+      root.style.setProperty('--q-secondary', theme.dark);
+      if (typeof Quasar !== 'undefined' && typeof Quasar.setCssVar === 'function') {
+        try {
+          Quasar.setCssVar('primary', theme.primary);
+          Quasar.setCssVar('secondary', theme.dark);
+        } catch (e) {}
+      }
+      if (document.body) {
+        document.body.setAttribute('data-theme', theme.preset);
+      }
+      const metaTheme = document.querySelector('meta[name="theme-color"]');
+      if (metaTheme) metaTheme.setAttribute('content', theme.primary);
+    }
+    if (!skipCache) {
+      try {
+        localStorage.setItem(APP_THEME_CACHE_KEY, JSON.stringify({ preset: theme.preset, custom_primary: theme.custom_primary || '' }));
+      } catch (e) {}
+    }
+    return theme;
+  }
+
+  // Terapkan tema tersimpan di cache seawal mungkin agar tidak berkedip saat reload
+  try {
+    const cachedThemeRaw = localStorage.getItem(APP_THEME_CACHE_KEY);
+    if (cachedThemeRaw) applyAppTheme(cachedThemeRaw, true);
+  } catch (e) {}
+
   function canUseLoginAs(user, settingsObj) {
     if (!user) return false;
     const r = String(user.role || '').trim().toLowerCase();
@@ -2225,7 +2417,7 @@
         const sessU = token && db.sessions && db.sessions[token] ? db.sessions[token] : null;
         if (!sessU) {
           const safePub = {};
-          ['nama_rt', 'nama_lingkungan', 'logo_url', 'kelurahan', 'kota', 'onesignal_app_id', 'push_notif_enabled'].forEach(function (k) {
+          ['nama_rt', 'nama_lingkungan', 'logo_url', 'kelurahan', 'kota', 'app_theme_json', 'onesignal_app_id', 'push_notif_enabled'].forEach(function (k) {
             if (db.settings[k] !== undefined) safePub[k] = db.settings[k];
           });
           return safePub;
@@ -2387,6 +2579,13 @@
         needAuth(['superadmin']);
         const list = Array.isArray(payload && payload.roles) ? payload.roles : [];
         db.settings.custom_roles_json = JSON.stringify(list);
+        saveMockDb(db);
+        return Object.assign({}, db.settings);
+      }
+      case 'saveAppTheme': {
+        needAuth(['superadmin']);
+        const t = parseAppTheme(payload || {});
+        db.settings.app_theme_json = JSON.stringify({ preset: t.preset, custom_primary: t.custom_primary || '' });
         saveMockDb(db);
         return Object.assign({}, db.settings);
       }
@@ -4743,6 +4942,9 @@
     isFeatureEnabled: isFeatureEnabled,
     canAccessArchiveDb: canAccessArchiveDb,
     canUseLoginAs: canUseLoginAs,
+    THEME_PRESETS: THEME_PRESETS,
+    parseAppTheme: parseAppTheme,
+    applyAppTheme: applyAppTheme,
     canManageReportSignatures: function (user, settingsObj) {
       if (!user) return false;
       if (user.role === 'superadmin') return true;
@@ -22243,6 +22445,78 @@ window.CompSettings = {
               </div>
             </q-banner>
 
+            <!-- Pemilihan Tema Warna Aplikasi (Eksklusif Superadmin) -->
+            <div class="q-pa-md rounded-borders q-mb-md bg-white" style="border: 1px solid #cbd5e1;">
+              <div class="row items-center justify-between q-mb-xs q-gutter-xs">
+                <div class="text-subtitle2 text-weight-bold text-grey-9 row items-center q-gutter-xs">
+                  <q-icon name="palette" color="teal-8" size="20px" />
+                  <span>Tema Warna Aplikasi</span>
+                </div>
+                <q-badge color="deep-purple-8">Khusus Superadmin</q-badge>
+              </div>
+              <div class="text-caption text-grey-7 q-mb-sm">
+                Pilih skema warna utama aplikasi untuk seluruh halaman (termasuk layar Login, sidebar, tombol, dan aplikasi HP). Klik warna untuk <strong>pratinjau langsung</strong>, lalu tekan <strong>Simpan Tema Warna</strong> agar aktif bagi seluruh warga &amp; pengurus.
+              </div>
+              <div class="row q-col-gutter-sm q-mb-sm">
+                <div v-for="tp in themePresets" :key="tp.code" class="col-6 col-sm-4 col-md-3">
+                  <div
+                    class="theme-swatch-card row items-center no-wrap q-gutter-sm"
+                    :class="{ 'is-selected': themeDraft.preset === tp.code }"
+                    @click="selectThemePreset(tp.code)"
+                  >
+                    <div
+                      class="flex flex-center text-white shadow-1"
+                      :style="{ width: '32px', height: '32px', borderRadius: '50%', background: 'linear-gradient(135deg, ' + tp.primary + ', ' + tp.dark + ')', flexShrink: 0 }"
+                    >
+                      <q-icon v-if="themeDraft.preset === tp.code" name="check" size="18px" />
+                    </div>
+                    <div style="min-width: 0;">
+                      <div class="text-caption text-weight-bold text-grey-9 ellipsis">{{ tp.name }}</div>
+                      <div class="text-grey-6 ellipsis" style="font-size: 11px;">{{ tp.desc }}</div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Opsi Warna Kustom (HEX) -->
+              <div class="q-pa-sm rounded-borders bg-grey-1 row items-center justify-between q-col-gutter-sm q-mb-sm" style="border: 1px dashed #cbd5e1;">
+                <div class="col-12 col-sm row items-center q-gutter-sm">
+                  <input
+                    type="color"
+                    :value="themeCustomHexPicker"
+                    @input="onPickCustomThemeColor($event.target.value)"
+                    style="width: 38px; height: 34px; border: 1px solid #cbd5e1; border-radius: 8px; padding: 2px; background: #fff; cursor: pointer;"
+                    title="Pilih warna kustom"
+                  />
+                  <div>
+                    <div class="text-caption text-weight-bold text-grey-9">
+                      Warna Kustom Perumahan (HEX)
+                      <q-badge v-if="themeDraft.preset === 'custom'" color="deep-purple-8" class="q-ml-xs">Dipilih</q-badge>
+                    </div>
+                    <div class="text-grey-6" style="font-size: 11px;">Cocok untuk menyesuaikan warna persis dengan logo perumahan klien</div>
+                  </div>
+                </div>
+                <div class="col-12 col-sm-auto row items-center q-gutter-xs">
+                  <q-input
+                    v-model="themeDraft.custom_primary"
+                    outlined dense bg-color="white"
+                    placeholder="#0f766e"
+                    style="width: 120px;"
+                    maxlength="7"
+                    @update:model-value="onInputCustomThemeHex"
+                  />
+                </div>
+              </div>
+
+              <div class="row items-center justify-between q-gutter-xs">
+                <div class="row items-center q-gutter-xs">
+                  <q-btn outline dense no-caps size="sm" color="grey-8" icon="restart_alt" label="Reset Teal Bawaan" class="q-px-sm" @click="resetThemeDefault" />
+                  <q-btn v-if="themeHasUnsavedChanges" flat dense no-caps size="sm" color="negative" icon="undo" label="Batal Pratinjau" @click="revertThemePreview" />
+                </div>
+                <q-btn unelevated dense no-caps color="deep-purple-8" icon="save" label="Simpan Tema Warna" class="q-px-md" :loading="savingTheme" @click="saveAppTheme" />
+              </div>
+            </div>
+
             <!-- Aktivasi Tab Pengaturan & Modul Tambahan (Paket Penjualan — Khusus Superadmin) -->
             <div class="q-pa-md rounded-borders q-mb-md" style="background: #f0fdfa; border: 1px solid #99f6e4;">
               <div class="row items-center justify-between q-mb-xs">
@@ -23670,6 +23944,78 @@ window.CompSettings = {
     const $q = Quasar.useQuasar();
     const isSuperadmin = computed(() => props.user && props.user.role === 'superadmin');
     const isAdminUser = computed(() => SiwargaAPI.isAdminRole(props.user, props.settings));
+    const themePresets = SiwargaAPI.THEME_PRESETS || [];
+    const savedThemeObj = ref(SiwargaAPI.parseAppTheme(props.settings));
+    const themeDraft = reactive({
+      preset: savedThemeObj.value.preset || 'teal',
+      custom_primary: savedThemeObj.value.custom_primary || savedThemeObj.value.primary || '#0f766e'
+    });
+    const savingTheme = ref(false);
+    const themeCustomHexPicker = computed(() =>
+      /^#[0-9a-fA-F]{6}$/.test(String(themeDraft.custom_primary || '').trim())
+        ? String(themeDraft.custom_primary).trim()
+        : '#0f766e'
+    );
+    const themeHasUnsavedChanges = computed(() =>
+      themeDraft.preset !== (savedThemeObj.value.preset || 'teal') ||
+      (themeDraft.preset === 'custom' && String(themeDraft.custom_primary || '').toLowerCase() !== String(savedThemeObj.value.custom_primary || '').toLowerCase())
+    );
+
+    function selectThemePreset(code) {
+      themeDraft.preset = code;
+      const found = themePresets.find(p => p.code === code);
+      if (found) themeDraft.custom_primary = found.primary;
+      SiwargaAPI.applyAppTheme({ preset: code, custom_primary: '' }, true);
+    }
+
+    function onPickCustomThemeColor(hex) {
+      if (!/^#[0-9a-fA-F]{6}$/.test(String(hex || ''))) return;
+      themeDraft.preset = 'custom';
+      themeDraft.custom_primary = String(hex).toLowerCase();
+      SiwargaAPI.applyAppTheme({ preset: 'custom', custom_primary: themeDraft.custom_primary }, true);
+    }
+
+    function onInputCustomThemeHex(val) {
+      const s = String(val || '').trim();
+      if (/^#[0-9a-fA-F]{6}$/.test(s)) {
+        themeDraft.preset = 'custom';
+        SiwargaAPI.applyAppTheme({ preset: 'custom', custom_primary: s.toLowerCase() }, true);
+      }
+    }
+
+    function resetThemeDefault() {
+      selectThemePreset('teal');
+    }
+
+    function revertThemePreview() {
+      themeDraft.preset = savedThemeObj.value.preset || 'teal';
+      themeDraft.custom_primary = savedThemeObj.value.custom_primary || savedThemeObj.value.primary || '#0f766e';
+      SiwargaAPI.applyAppTheme(savedThemeObj.value, true);
+    }
+
+    async function saveAppTheme() {
+      if (!isSuperadmin.value) return;
+      if (themeDraft.preset === 'custom' && !/^#[0-9a-fA-F]{6}$/.test(String(themeDraft.custom_primary || '').trim())) {
+        $q.notify({ type: 'warning', message: 'Masukkan kode warna HEX 6 digit yang valid (contoh: #1d4ed8).' });
+        return;
+      }
+      savingTheme.value = true;
+      try {
+        const updated = await SiwargaAPI.call('saveAppTheme', {
+          preset: themeDraft.preset,
+          custom_primary: themeDraft.preset === 'custom' ? String(themeDraft.custom_primary).trim().toLowerCase() : ''
+        });
+        Object.assign(form, updated || {});
+        savedThemeObj.value = SiwargaAPI.parseAppTheme(updated || form);
+        SiwargaAPI.applyAppTheme(savedThemeObj.value, false);
+        emit('settings-updated', updated);
+        $q.notify({ type: 'positive', message: 'Tema warna aplikasi berhasil disimpan & aktif untuk seluruh pengguna!' });
+      } catch (err) {
+        $q.notify({ type: 'negative', message: err.message });
+      } finally {
+        savingTheme.value = false;
+      }
+    }
     const customRoles = ref(SiwargaAPI.parseCustomRoles(props.settings));
     const roleManagerDialog = ref(false);
     const savingRoles = ref(false);
@@ -24464,6 +24810,10 @@ window.CompSettings = {
           const parsedMenus = SiwargaAPI.parseMenuConfig(adminCfg);
           Object.keys(parsedMenus).forEach(k => { menuState[k] = parsedMenus[k]; });
           customRoles.value = SiwargaAPI.parseCustomRoles(adminCfg);
+          const parsedTheme = SiwargaAPI.parseAppTheme(adminCfg);
+          savedThemeObj.value = parsedTheme;
+          themeDraft.preset = parsedTheme.preset || 'teal';
+          themeDraft.custom_primary = parsedTheme.custom_primary || parsedTheme.primary || '#0f766e';
         }
       } catch (err) {
         $q.notify({ type: 'negative', message: err.message });
@@ -24996,6 +25346,7 @@ window.CompSettings = {
       isCustomRoleAllowed, toggleCustomRoleMenu, isFinanceManageRoleAllowed, toggleFinanceManageRole, isReportTtdRoleAllowed, toggleReportTtdRole, prokerDivisionRoleOptions, isProkerDivEditAllowed, toggleProkerDivEdit, openRoleManager, resetRoleDraft,
       startEditRole, addOrUpdateRoleDraft, removeCustomRole, restoreDefaultCustomRoles, saveCustomRoles,
       tab, saving, savingMenus, form, bankAccounts, menuState, menuGroups, featureToggleItems, isFeatureActive, isArchiveRoleAllowed, toggleArchiveRole, canAccessArchiveTab, adminCustomRoleOptions, isLoginAsRoleAllowed, toggleLoginAsRole, isSettingsTabVisible, hasAnyVisibleSettingsTab,
+      themePresets, themeDraft, savingTheme, themeCustomHexPicker, themeHasUnsavedChanges, selectThemePreset, onPickCustomThemeColor, onInputCustomThemeHex, resetThemeDefault, revertThemePreview, saveAppTheme,
       logoFile, logoPreview, showWaToken, showUserPwd, testWaPhone, testingWa, showPushKey, testPushTitle, testPushMessage, testingPush, testEmailIplTo, testingEmailIpl, emailQuotaInfo, upgradingPwds, impersonatingId,
       searchUser, filterUserRole, filterUserLogin, loadingUsers, activeHouseTotal, isActiveHouseUser, userLoginStats, filteredUsers,
       waProviderOptions, waVars, waAutoReminderBool, pushNotifEnabledBool, emailIplEnabledBool,
@@ -28282,6 +28633,7 @@ window.CompProfile = {
           bank_atas_nama: '',
           bank_accounts_json: '',
           menu_config_json: '',
+          app_theme_json: '',
           custom_roles_json: '',
           payroll_staff_json: '[]',
           popup_info_json: '',
@@ -28719,8 +29071,17 @@ window.CompProfile = {
 
         function onSettingsUpdated(newSettings) {
           Object.assign(settings, newSettings || {});
+          if (newSettings && newSettings.app_theme_json !== undefined) {
+            SiwargaAPI.applyAppTheme(settings);
+          }
           hydratePrivateSignatures();
         }
+
+        watch(() => settings.app_theme_json, () => {
+          if (settings.app_theme_json) {
+            SiwargaAPI.applyAppTheme(settings);
+          }
+        });
 
         function onUserUpdated(updatedUser) {
           if (updatedUser && currentUser.value) {
@@ -28911,6 +29272,7 @@ window.CompProfile = {
             const cfg = await SiwargaAPI.call('getPublicConfig');
             if (cfg && typeof cfg === 'object') {
               Object.assign(settings, cfg);
+              SiwargaAPI.applyAppTheme(settings);
               hydratePrivateSignatures();
             }
           } catch (err) {
