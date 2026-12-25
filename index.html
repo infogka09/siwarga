@@ -1786,6 +1786,7 @@
       login_as: false,
       program_kerja: true,
       presensi: true,
+      presensi_gps: true,
       email_notif_ipl: true,
       faq_pengurus: true,
       faq_warga: true,
@@ -1818,7 +1819,7 @@
       parsed = {};
     }
     const defFeatures = DEFAULT_MENU_CONFIG._features || {
-      tab_profile: true, tab_push: true, tab_whatsapp: true, tab_users: true, tab_archive: false, login_as: false, program_kerja: true, presensi: true, email_notif_ipl: true, faq_pengurus: true, faq_warga: true, force_change_default_password: true
+      tab_profile: true, tab_push: true, tab_whatsapp: true, tab_users: true, tab_archive: false, login_as: false, program_kerja: true, presensi: true, presensi_gps: true, email_notif_ipl: true, faq_pengurus: true, faq_warga: true, force_change_default_password: true
     };
     const inFeatures = parsed._features || {};
     const mergedFeatures = {};
@@ -2587,7 +2588,7 @@
           ? inPerms.proker_denied_edit_roles.map(function (c) { return String(c || '').trim().toLowerCase(); }).filter(function (c) { return c && c !== 'superadmin' && c !== 'ketua_rt'; })
           : [];
         const defFeatures = DEFAULT_MENU_CONFIG._features || {
-          tab_profile: true, tab_push: true, tab_whatsapp: true, tab_users: true, tab_archive: false, login_as: false, program_kerja: true, presensi: true, email_notif_ipl: true, faq_pengurus: true, faq_warga: true, force_change_default_password: true
+          tab_profile: true, tab_push: true, tab_whatsapp: true, tab_users: true, tab_archive: false, login_as: false, program_kerja: true, presensi: true, presensi_gps: true, email_notif_ipl: true, faq_pengurus: true, faq_warga: true, force_change_default_password: true
         };
         const inFeatures = incoming._features || {};
         const sanitizedFeatures = {};
@@ -13650,14 +13651,21 @@ window.CompPresensi = {
           </div>
           <div class="text-caption text-grey-6">
             {{ isPetugas
-              ? 'Ambil foto selfie langsung dari kamera di area ' + (gpsConfig.label || 'Perumahan GKA') + ' untuk mencatat kehadiran.'
-              : 'Pemantauan kehadiran harian Security & Petugas Kebersihan dengan verifikasi foto selfie (< 1 MB) & validasi lokasi GPS radius GKA.' }}
+              ? (gpsConfig.enabled
+                ? ('Ambil foto selfie langsung dari kamera di area ' + (gpsConfig.label || 'Perumahan GKA') + ' untuk mencatat kehadiran.')
+                : 'Ambil foto selfie langsung dari kamera untuk mencatat kehadiran (waktu resmi WIB).')
+              : (gpsConfig.enabled
+                ? 'Pemantauan kehadiran harian Security & Petugas Kebersihan dengan verifikasi foto selfie (< 1 MB) & validasi lokasi GPS radius GKA.'
+                : 'Pemantauan kehadiran harian Security & Petugas Kebersihan dengan verifikasi foto selfie (< 1 MB) & waktu server WIB.') }}
           </div>
         </div>
         <div class="col-12 col-md-auto row q-col-gutter-xs items-center">
           <div v-if="canManageConfig" class="col-6 col-sm-auto">
             <q-btn
-              outline no-caps color="teal-9" icon="my_location" label="Atur GPS GKA"
+              outline no-caps
+              :color="gpsConfig.enabled ? 'teal-9' : 'grey-7'"
+              :icon="gpsConfig.enabled ? 'my_location' : 'location_off'"
+              :label="'Atur GPS: ' + (gpsConfig.enabled ? 'ON' : 'OFF')"
               padding="7px 14px" class="full-width bg-white"
               @click="openGpsConfigDialog"
             />
@@ -13711,8 +13719,9 @@ window.CompPresensi = {
         </div>
 
         <q-card-section :class="$q.screen.lt.sm ? 'q-pa-md' : 'q-pa-lg'">
-          <!-- Status Lokasi GPS -->
+          <!-- Status Lokasi GPS (Hanya tampil & membaca GPS jika validasi GPS sedang ON) -->
           <div
+            v-if="gpsConfig.enabled"
             class="q-pa-sm q-px-md rounded-borders q-mb-md row items-center justify-between q-col-gutter-sm"
             :style="gpsStatusBannerStyle"
           >
@@ -13735,6 +13744,16 @@ window.CompPresensi = {
                 :loading="gpsLoading"
                 @click="detectGpsLocation"
               />
+            </div>
+          </div>
+          <div
+            v-else
+            class="q-pa-xs q-px-md rounded-borders q-mb-md row items-center q-gutter-sm"
+            style="background: #f8fafc; border: 1px solid #cbd5e1;"
+          >
+            <q-icon name="photo_camera" color="teal-8" size="20px" />
+            <div class="text-caption text-grey-8">
+              Mode Presensi: <strong>Foto Selfie + Waktu Server WIB</strong> (tanpa pengecekan lokasi GPS).
             </div>
           </div>
 
@@ -13871,7 +13890,7 @@ window.CompPresensi = {
               <q-icon name="info" size="18px" class="q-mr-xs" />
               Belum ada akun petugas terdaftar. Tambahkan akun dengan peran <strong>Security</strong> atau <strong>Petugas Kebersihan</strong> (username singkat misal <code>SEC01</code> / <code>KBR01</code> + PIN 6 digit acak) di menu <strong>Pengaturan &amp; Akun</strong>.
             </div>
-            <div v-if="canManageConfig" class="col-12 col-sm-auto">
+            <div v-if="canDelete" class="col-12 col-sm-auto">
               <q-btn unelevated dense no-caps color="teal-8" icon="person_add" label="Kelola Akun Petugas" class="q-px-sm" @click="$emit('navigate', 'settings')" />
             </div>
           </div>
@@ -13885,30 +13904,30 @@ window.CompPresensi = {
             {{ isPetugas ? 'Riwayat Presensi Saya' : 'Rekap & Log Presensi Petugas' }}
           </div>
 
-          <!-- 4 Kartu Ringkasan -->
+          <!-- Kartu Ringkasan -->
           <div class="row q-col-gutter-sm q-mb-md items-stretch">
-            <div class="col-6 col-sm-3">
+            <div :class="gpsConfig.enabled ? 'col-6 col-sm-3' : 'col-6'">
               <div class="full-height q-pa-sm rounded-borders bg-grey-1" style="border: 1px solid #e2e8f0;">
                 <div class="text-caption text-grey-7">Total Presensi</div>
                 <div class="text-h6 text-weight-bolder text-grey-9 mono-num">{{ summary.total }}</div>
                 <div class="text-caption text-grey-6" style="font-size: 11px;">{{ summary.masuk }} Masuk · {{ summary.pulang }} Pulang</div>
               </div>
             </div>
-            <div class="col-6 col-sm-3">
+            <div v-if="gpsConfig.enabled" class="col-6 col-sm-3">
               <div class="full-height q-pa-sm rounded-borders" style="background: #f0fdf4; border: 1px solid #bbf7d0;">
                 <div class="text-caption text-green-9">Dalam Area GKA</div>
                 <div class="text-h6 text-weight-bolder text-green-9 mono-num">{{ summary.dalamArea }}</div>
                 <div class="text-caption text-green-8" style="font-size: 11px;">Terverifikasi GPS ≤ {{ gpsConfig.radius_m }} m</div>
               </div>
             </div>
-            <div class="col-6 col-sm-3">
+            <div v-if="gpsConfig.enabled" class="col-6 col-sm-3">
               <div class="full-height q-pa-sm rounded-borders" style="background: #fff7ed; border: 1px solid #fed7aa;">
                 <div class="text-caption text-deep-orange-9">Di Luar Area</div>
                 <div class="text-h6 text-weight-bolder text-deep-orange-9 mono-num">{{ summary.luarArea }}</div>
                 <div class="text-caption text-deep-orange-8" style="font-size: 11px;">Melebihi radius {{ gpsConfig.radius_m }} m</div>
               </div>
             </div>
-            <div class="col-6 col-sm-3">
+            <div :class="gpsConfig.enabled ? 'col-6 col-sm-3' : 'col-6'">
               <div class="full-height q-pa-sm rounded-borders" style="background: #eef2ff; border: 1px solid #c7d2fe;">
                 <div class="text-caption text-indigo-9">Unit Bertugas</div>
                 <div class="text-subtitle1 text-weight-bolder text-indigo-9 mono-num q-mt-xs">{{ summary.security }} Sec · {{ summary.kebersihan }} Kbr</div>
@@ -14275,57 +14294,81 @@ window.CompPresensi = {
             </div>
           </q-card-section>
           <q-card-section class="col scroll q-pa-md">
-            <div class="q-pa-sm rounded-borders bg-teal-1 text-teal-10 text-caption q-mb-md" style="border: 1px solid var(--siwarga-primary-border, #99f6e4);">
-              <div class="text-weight-bold q-mb-xs">Cara Paling Mudah:</div>
-              Berdiri di area Pos Gerbang / Balai Warga Perumahan GKA, lalu klik tombol <strong>Ambil Titik Lokasi Saya Sekarang</strong> di bawah ini.
-              <div class="q-mt-sm">
-                <q-btn
-                  unelevated dense no-caps color="teal-8" icon="my_location"
-                  label="Ambil Titik Lokasi Saya Sekarang (GPS)"
-                  class="q-px-sm"
-                  :loading="detectingPin"
-                  @click="fillGpsConfigFromCurrentLocation"
-                />
+            <!-- Saklar Utama ON/OFF GPS -->
+            <div
+              class="q-pa-sm q-px-md rounded-borders q-mb-md row items-center justify-between q-col-gutter-sm"
+              :style="gpsForm.enabled
+                ? 'background: #f0fdf4; border: 1.5px solid #22c55e;'
+                : 'background: #f8fafc; border: 1.5px solid #cbd5e1;'"
+            >
+              <div class="col">
+                <div class="row items-center q-gutter-xs">
+                  <span class="text-subtitle2 text-weight-bold text-grey-9">Validasi Lokasi GPS Presensi</span>
+                  <q-badge :color="gpsForm.enabled ? 'positive' : 'grey-6'" class="text-weight-bold" style="font-size: 10px;">
+                    {{ gpsForm.enabled ? 'AKTIF (ON)' : 'NONAKTIF (OFF)' }}
+                  </q-badge>
+                </div>
+                <div class="text-caption text-grey-7 q-mt-xs">
+                  {{ gpsForm.enabled
+                    ? 'Saat ON, sistem membaca lokasi GPS HP petugas dan memvalidasi jaraknya terhadap titik radius perumahan.'
+                    : 'Saat OFF, presensi petugas berjalan murni foto selfie + jam WIB tanpa meminta/membaca lokasi GPS.' }}
+                </div>
+              </div>
+              <div class="col-auto">
+                <q-toggle v-model="gpsForm.enabled" color="positive" keep-color :label="gpsForm.enabled ? 'ON' : 'OFF'" class="text-weight-bold" />
               </div>
             </div>
 
-            <div class="row q-col-gutter-md">
-              <div class="col-12">
-                <q-toggle v-model="gpsForm.enabled" color="teal-8" label="Aktifkan Validasi Lokasi GPS (Radius GKA)" />
-              </div>
-              <div class="col-12">
-                <q-input v-model.trim="gpsForm.label" outlined dense label="Nama Titik Pusat Lokasi" placeholder="Contoh: Pos Gerbang Perumahan Griya Kedaung Asri" />
-              </div>
-              <div class="col-6">
-                <q-input v-model.number="gpsForm.lat" type="number" step="0.000001" outlined dense label="Latitude *" />
-              </div>
-              <div class="col-6">
-                <q-input v-model.number="gpsForm.lng" type="number" step="0.000001" outlined dense label="Longitude *" />
-              </div>
-              <div class="col-12">
-                <q-input
-                  v-model.number="gpsForm.radius_m"
-                  type="number" outlined dense suffix="meter"
-                  label="Radius Area Diizinkan (30 - 5000 meter) *"
-                  hint="Rekomendasi untuk satu komplek perumahan: 200 – 350 meter"
-                />
-              </div>
-              <div class="col-12">
-                <q-toggle
-                  v-model="gpsForm.strict"
-                  color="deep-orange-7"
-                  label="Mode Ketat: Tolak presensi jika petugas berada di luar radius / GPS mati"
-                />
-                <div class="text-caption text-grey-6 q-pl-md">
-                  Jika dimatikan, petugas di luar radius tetap bisa kirim selfie namun otomatis ditandai <strong>Di Luar Area</strong> untuk dipantau pengurus &amp; warga.
+            <template v-if="gpsForm.enabled">
+              <div class="q-pa-sm rounded-borders bg-teal-1 text-teal-10 text-caption q-mb-md" style="border: 1px solid var(--siwarga-primary-border, #99f6e4);">
+                <div class="text-weight-bold q-mb-xs">Cara Paling Mudah:</div>
+                Berdiri di area Pos Gerbang / Balai Warga Perumahan GKA, lalu klik tombol <strong>Ambil Titik Lokasi Saya Sekarang</strong> di bawah ini.
+                <div class="q-mt-sm">
+                  <q-btn
+                    unelevated dense no-caps color="teal-8" icon="my_location"
+                    label="Ambil Titik Lokasi Saya Sekarang (GPS)"
+                    class="q-px-sm"
+                    :loading="detectingPin"
+                    @click="fillGpsConfigFromCurrentLocation"
+                  />
                 </div>
               </div>
-            </div>
+
+              <div class="row q-col-gutter-md">
+                <div class="col-12">
+                  <q-input v-model.trim="gpsForm.label" outlined dense label="Nama Titik Pusat Lokasi" placeholder="Contoh: Pos Gerbang Perumahan Griya Kedaung Asri" />
+                </div>
+                <div class="col-6">
+                  <q-input v-model.number="gpsForm.lat" type="number" step="0.000001" outlined dense label="Latitude *" />
+                </div>
+                <div class="col-6">
+                  <q-input v-model.number="gpsForm.lng" type="number" step="0.000001" outlined dense label="Longitude *" />
+                </div>
+                <div class="col-12">
+                  <q-input
+                    v-model.number="gpsForm.radius_m"
+                    type="number" outlined dense suffix="meter"
+                    label="Radius Area Diizinkan (30 - 5000 meter) *"
+                    hint="Rekomendasi untuk satu komplek perumahan: 200 – 350 meter"
+                  />
+                </div>
+                <div class="col-12">
+                  <q-toggle
+                    v-model="gpsForm.strict"
+                    color="deep-orange-7"
+                    label="Mode Ketat: Tolak presensi jika petugas berada di luar radius / GPS mati"
+                  />
+                  <div class="text-caption text-grey-6 q-pl-md">
+                    Jika dimatikan, petugas di luar radius tetap bisa kirim selfie namun otomatis ditandai <strong>Di Luar Area</strong> untuk dipantau pengurus &amp; warga.
+                  </div>
+                </div>
+              </div>
+            </template>
           </q-card-section>
           <q-separator />
           <q-card-actions class="col-auto bg-grey-1 q-px-md q-py-sm justify-end q-gutter-sm">
             <q-btn outline no-caps color="grey-7" label="Batal" class="bg-white" v-close-popup />
-            <q-btn unelevated no-caps color="teal-8" icon="save" label="Simpan Titik GPS" :loading="savingGpsConfig" @click="saveGpsConfig" />
+            <q-btn unelevated no-caps color="teal-8" icon="save" :label="gpsForm.enabled ? 'Simpan Titik GPS (ON)' : 'Simpan (GPS OFF)'" :loading="savingGpsConfig" @click="saveGpsConfig" />
           </q-card-actions>
         </q-card>
       </q-dialog>
@@ -14423,6 +14466,15 @@ window.CompPresensi = {
     }
 
     function detectGpsLocation() {
+      if (!gpsConfig.enabled) {
+        gpsLoading.value = false;
+        gpsCurrent.lat = null;
+        gpsCurrent.lng = null;
+        gpsCurrent.accuracy = null;
+        gpsCurrent.distance = null;
+        gpsCurrent.error = '';
+        return;
+      }
       if (!navigator.geolocation) {
         gpsCurrent.error = 'Perangkat/browser tidak mendukung GPS.';
         return;
@@ -14540,7 +14592,7 @@ window.CompPresensi = {
       capturedPayload.value = null;
       capturedSizeKb.value = 0;
       selfieDialog.value = true;
-      detectGpsLocation();
+      if (gpsConfig.enabled) detectGpsLocation();
       await nextTick();
       startFrontCamera();
     }
@@ -14580,10 +14632,12 @@ window.CompPresensi = {
       ctx.fillStyle = '#e2e8f0';
       const timeTxt = liveDateText.value + ' · ' + liveClockText.value + ' WIB · SIWARGA GKA';
       ctx.fillText(timeTxt.slice(0, 74), 12, h - barH + fontLg + fontSm + 15);
-      const gpsLine = gpsCurrent.lat !== null
-        ? ('GPS: ' + gpsCurrent.lat + ', ' + gpsCurrent.lng + ' · Jarak ' + gpsCurrent.distance + ' m (' + (gpsInRadius.value ? 'Dalam Area' : 'Di Luar Area') + ')')
-        : 'GPS: Tidak terdeteksi di perangkat';
-      ctx.fillStyle = gpsInRadius.value ? '#86efac' : '#fde68a';
+      const gpsLine = !gpsConfig.enabled
+        ? 'Mode Presensi: Foto Selfie + Waktu Server WIB'
+        : (gpsCurrent.lat !== null
+          ? ('GPS: ' + gpsCurrent.lat + ', ' + gpsCurrent.lng + ' · Jarak ' + gpsCurrent.distance + ' m (' + (gpsInRadius.value ? 'Dalam Area' : 'Di Luar Area') + ')')
+          : 'GPS: Tidak terdeteksi di perangkat');
+      ctx.fillStyle = !gpsConfig.enabled ? '#99f6e4' : (gpsInRadius.value ? '#86efac' : '#fde68a');
       ctx.fillText(gpsLine.slice(0, 78), 12, h - 10);
 
       // Kompres JPEG progresif agar dijamin jauh di bawah 1 MB (target <= 650 KB)
@@ -14653,9 +14707,9 @@ window.CompPresensi = {
           jenis: captureJenis.value,
           shift: selectedShift.value,
           catatan: captureCatatan.value,
-          gps_lat: gpsCurrent.lat,
-          gps_lng: gpsCurrent.lng,
-          gps_accuracy_m: gpsCurrent.accuracy,
+          gps_lat: gpsConfig.enabled ? gpsCurrent.lat : '',
+          gps_lng: gpsConfig.enabled ? gpsCurrent.lng : '',
+          gps_accuracy_m: gpsConfig.enabled ? gpsCurrent.accuracy : '',
           device_info: (navigator.userAgent || '').slice(0, 100),
           photoPayload: capturedPayload.value
         });
@@ -14745,7 +14799,16 @@ window.CompPresensi = {
       try {
         const res = await SiwargaAPI.call('savePresensiConfig', Object.assign({}, gpsForm));
         if (res && res.gps) Object.assign(gpsConfig, res.gps);
-        recomputeGpsDistance();
+        if (gpsConfig.enabled) {
+          recomputeGpsDistance();
+          if (isPetugas.value || showTestPunch.value) detectGpsLocation();
+        } else {
+          gpsCurrent.lat = null;
+          gpsCurrent.lng = null;
+          gpsCurrent.accuracy = null;
+          gpsCurrent.distance = null;
+          gpsCurrent.error = '';
+        }
         $q.notify({ type: 'positive', message: (res && res.message) || 'Pengaturan GPS berhasil disimpan.' });
         gpsConfigDialog.value = false;
       } catch (err) {
@@ -14772,7 +14835,7 @@ window.CompPresensi = {
         recomputeGpsDistance();
         if (isPetugas.value) {
           selectedShift.value = shiftOptions.value[0];
-          detectGpsLocation();
+          if (gpsConfig.enabled) detectGpsLocation();
         }
       } catch (err) {
         $q.notify({ type: 'negative', message: (err && err.message) || 'Gagal memuat data presensi.' });
@@ -14834,12 +14897,14 @@ window.CompPresensi = {
     function lokasiColor(st) {
       if (st === 'Dalam Area') return 'positive';
       if (st === 'Di Luar Area') return 'deep-orange-7';
+      if (st === 'Tanpa GPS') return 'blue-grey-6';
       return 'grey-7';
     }
 
     function lokasiIcon(st) {
       if (st === 'Dalam Area') return 'verified_user';
       if (st === 'Di Luar Area') return 'wrong_location';
+      if (st === 'Tanpa GPS') return 'photo_camera';
       return 'gps_off';
     }
 
@@ -24688,7 +24753,7 @@ window.CompSettings = {
     }
     const menuState = reactive(SiwargaAPI.parseMenuConfig(props.settings));
     if (!menuState._features) {
-      menuState._features = { tab_profile: true, tab_push: true, tab_whatsapp: true, tab_users: true, tab_archive: false, login_as: false, program_kerja: true, presensi: true, email_notif_ipl: true, faq_pengurus: true, faq_warga: true, force_change_default_password: true };
+      menuState._features = { tab_profile: true, tab_push: true, tab_whatsapp: true, tab_users: true, tab_archive: false, login_as: false, program_kerja: true, presensi: true, presensi_gps: true, email_notif_ipl: true, faq_pengurus: true, faq_warga: true, force_change_default_password: true };
     }
     if (!menuState._permissions) menuState._permissions = {};
     if (!Array.isArray(menuState._permissions.archive_access_roles)) {
@@ -24707,7 +24772,8 @@ window.CompSettings = {
       { key: 'login_as', category: 'Keamanan & Support', icon: 'switch_account', label: 'Login As (Masuk Sebagai Pengguna)', desc: 'Izinkan peran pengurus terpilih masuk sementara ke akun pengguna lain tanpa password. Saat OFF, hanya Superadmin yang dapat memakainya untuk support.' },
       { key: 'force_change_default_password', category: 'Keamanan & Support', icon: 'lock_reset', label: 'Wajib Ganti Password Bawaan (Fitur Tambahan)', desc: 'Modul tambahan untuk paket penjualan: jika ON, memunculkan tombol ON/OFF "Wajib Ganti Password Bawaan" di akun Ketua RT agar Ketua RT bisa mengaktifkan/mematikan aturan wajib ganti password warga.' },
       { key: 'program_kerja', category: 'Modul Tambahan', icon: 'assignment_turned_in', label: 'Program Kerja Divisi', desc: 'Modul penyusunan program kerja & ajuan anggaran per divisi, monitoring Ketua RT/Bendahara, & export Excel/PDF.' },
-      { key: 'presensi', category: 'Modul Tambahan', icon: 'badge', label: 'Presensi Security & Kebersihan', desc: 'Modul absen masuk/pulang selfie kamera (< 1 MB), validasi lokasi GPS radius perumahan, & rekap kehadiran petugas.' },
+      { key: 'presensi', category: 'Modul Tambahan', icon: 'badge', label: 'Presensi Security & Kebersihan', desc: 'Modul absen masuk/pulang selfie kamera (< 1 MB) & rekap kehadiran petugas.' },
+      { key: 'presensi_gps', category: 'Modul Tambahan', icon: 'my_location', label: 'Validasi Lokasi GPS Presensi (Fitur Tambahan)', desc: 'Fitur tambahan untuk paket penjualan: jika ON, memunculkan tombol Atur GPS & saklar ON/OFF lokasi di role Ketua RT. Jika OFF, presensi petugas berjalan murni selfie + jam WIB tanpa membaca GPS.' },
       { key: 'email_notif_ipl', category: 'Tab & Modul', icon: 'mark_email_read', label: 'Notifikasi Email Pembayaran IPL', desc: 'Menampilkan tab Notif Email IPL di Pengaturan RT serta mengirim email otomatis ke warga saat bukti IPL diverifikasi Lunas/Ditolak atau rapel.' },
       { key: 'faq_pengurus', category: 'Modul Tambahan', icon: 'help_center', label: 'FAQ & Panduan Pengurus', desc: 'Pusat bantuan & rangkuman panduan operasional aplikasi khusus untuk seluruh role Pengurus RT (tersembunyi dari warga & petugas).' },
       { key: 'faq_warga', category: 'Modul Tambahan', icon: 'live_help', label: 'FAQ Warga (Dikelola Pengurus)', desc: 'Menu tanya-jawab informasi lingkungan untuk warga (kartu akses, stiker, aturan, dll.) yang dapat ditambah & diperbarui langsung oleh Pengurus RT.' }
@@ -25442,6 +25508,7 @@ window.CompSettings = {
             login_as: isFeatureActive('login_as'),
             program_kerja: isFeatureActive('program_kerja'),
             presensi: isFeatureActive('presensi'),
+            presensi_gps: isFeatureActive('presensi_gps'),
             email_notif_ipl: isFeatureActive('email_notif_ipl'),
             faq_pengurus: isFeatureActive('faq_pengurus'),
             faq_warga: isFeatureActive('faq_warga'),
