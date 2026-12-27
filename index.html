@@ -14090,20 +14090,20 @@ window.CompPresensi = {
         </q-card-section>
       </q-card>
 
-      <!-- DIALOG KAMERA SELFIE LANGSUNG + KOMPRES < 1 MB -->
+      <!-- DIALOG KAMERA SELFIE LANGSUNG + KOMPRES < 1 MB (RESPONSIF SEMUA RESOLUSI, TANPA SCROLL) -->
       <q-dialog v-model="selfieDialog" persistent :maximized="$q.screen.lt.sm" @hide="stopCameraStream">
         <q-card
           class="column no-wrap bg-white"
-          :style="$q.screen.lt.sm ? 'width:100vw; max-width:100vw; height:100vh;' : 'width: 560px; max-width: 95vw; max-height: 92vh; border-radius: 14px;'"
+          :style="$q.screen.lt.sm ? 'width:100vw; max-width:100vw; height:100dvh; max-height:100dvh;' : 'width: 480px; max-width: 94vw; max-height: 92dvh; border-radius: 14px;'"
         >
-          <q-card-section class="col-auto text-white" :class="captureJenis === 'Masuk' ? 'bg-positive' : 'bg-deep-orange-7'">
-            <div class="row no-wrap items-start justify-between">
+          <q-card-section class="col-auto text-white q-py-sm q-px-md" :class="captureJenis === 'Masuk' ? 'bg-positive' : 'bg-deep-orange-7'">
+            <div class="row no-wrap items-center justify-between">
               <div class="col q-pr-sm">
-                <div class="text-subtitle1 text-weight-bold">
+                <div class="text-subtitle1 text-weight-bold leading-tight">
                   Selfie Presensi {{ captureJenis }} · Shift {{ selectedShift }}
                 </div>
-                <div class="text-caption" style="opacity: 0.92;">
-                  Foto langsung dari kamera depan · otomatis dikompres &lt; 1 MB + stempel GPS
+                <div class="text-caption" style="opacity: 0.94;">
+                  {{ !capturedPreview ? 'Langkah 1/2: Posisikan wajah lalu tekan tombol AMBIL FOTO di bawah' : 'Langkah 2/2: Periksa hasil foto lalu tekan KIRIM PRESENSI' }}
                 </div>
               </div>
               <div class="col-auto">
@@ -14112,9 +14112,9 @@ window.CompPresensi = {
             </div>
           </q-card-section>
 
-          <q-card-section class="col scroll q-pa-md">
-            <!-- Status GPS di dalam modal -->
-            <div class="q-pa-xs q-px-sm rounded-borders q-mb-sm row items-center justify-between" :style="gpsStatusBannerStyle">
+          <q-card-section class="col scroll q-pa-sm q-px-md">
+            <!-- Status GPS hanya tampil jika validasi GPS aktif -->
+            <div v-if="gpsConfig.enabled" class="q-pa-xs q-px-sm rounded-borders q-mb-sm row items-center justify-between" :style="gpsStatusBannerStyle">
               <div class="text-caption row items-center q-gutter-xs">
                 <q-icon :name="gpsStatusIcon" :color="gpsStatusColor" size="18px" />
                 <strong :class="'text-' + gpsStatusColor">{{ gpsStatusTitle }}</strong>
@@ -14122,81 +14122,71 @@ window.CompPresensi = {
               <q-btn flat dense no-caps size="xs" color="teal-9" icon="my_location" label="Perbarui" :loading="gpsLoading" @click="detectGpsLocation" />
             </div>
 
-            <!-- Area Kamera / Preview Hasil Selfie -->
+            <!-- Fallback kamera HP langsung (capture="user", tanpa galeri) -->
+            <input
+              ref="nativeCameraInputRef"
+              type="file"
+              accept="image/*"
+              capture="user"
+              style="display: none;"
+              @change="onNativeCameraPicked"
+            />
+
+            <!-- LANGKAH 1: Area Kamera Live (Ukuran standar otomatis menyesuaikan tinggi layar) -->
             <div v-if="!capturedPreview" class="text-center">
               <div
                 v-if="cameraActive"
                 class="relative-position rounded-borders overflow-hidden bg-black q-mx-auto"
-                style="max-width: 420px; aspect-ratio: 3 / 4;"
+                style="width: 100%; max-width: 420px; height: clamp(200px, 46dvh, 340px);"
               >
                 <video
                   ref="cameraVideoRef"
                   autoplay playsinline muted
                   style="width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1);"
                 ></video>
+                <!-- Panduan posisi wajah agar mudah untuk pengguna awam -->
+                <div
+                  class="absolute-center"
+                  style="pointer-events: none; width: 42%; height: 68%; border: 2px dashed rgba(255, 255, 255, 0.55); border-radius: 50%;"
+                ></div>
                 <div
                   class="absolute-bottom q-pa-xs text-white text-caption"
-                  style="background: rgba(0, 0, 0, 0.55);"
+                  style="background: rgba(0, 0, 0, 0.58);"
                 >
-                  Hadapkan wajah ke kamera dengan pencahayaan cukup
+                  Hadapkan wajah di tengah bingkai, lalu tekan <strong>AMBIL FOTO</strong>
                 </div>
               </div>
 
-              <div v-else class="q-pa-lg rounded-borders bg-grey-2 text-grey-8 q-mb-sm" style="border: 1px dashed #94a3b8;">
-                <q-icon name="photo_camera_front" size="52px" color="teal-8" />
-                <div class="text-subtitle2 text-weight-bold q-mt-sm">
-                  {{ cameraError || 'Siap mengambil foto selfie kamera depan' }}
+              <div v-else class="q-pa-md rounded-borders bg-grey-2 text-grey-8 q-my-xs" style="border: 1px dashed #94a3b8;">
+                <q-icon name="photo_camera_front" size="46px" color="teal-8" />
+                <div class="text-subtitle2 text-weight-bold q-mt-xs">
+                  {{ cameraError || 'Menyiapkan kamera depan...' }}
                 </div>
                 <div class="text-caption text-grey-7 q-mt-xs">
-                  Jika kamera langsung tidak muncul, ketuk tombol <strong>Buka Kamera HP</strong> di bawah.
+                  Tekan tombol <strong>Buka Kamera Selfie</strong> di bawah untuk langsung memotret.
                 </div>
               </div>
 
-              <!-- Fallback kamera HP langsung (capture="user", tanpa galeri) -->
-              <input
-                ref="nativeCameraInputRef"
-                type="file"
-                accept="image/*"
-                capture="user"
-                style="display: none;"
-                @change="onNativeCameraPicked"
-              />
-
-              <div class="row q-col-gutter-sm q-mt-md justify-center">
-                <div v-if="cameraActive" class="col-12">
-                  <q-btn
-                    unelevated no-caps color="teal-8" icon="camera_alt"
-                    label="AMBIL FOTO SELFIE"
-                    class="full-width text-weight-bold"
-                    style="min-height: 52px; font-size: 16px; border-radius: 10px;"
-                    @click="captureFromVideo"
-                  />
-                </div>
-                <div class="col-12">
-                  <q-btn
-                    :unelevated="!cameraActive"
-                    :outline="cameraActive"
-                    no-caps color="indigo-8" icon="photo_camera"
-                    :label="cameraActive ? 'Atau Gunakan Aplikasi Kamera HP' : 'Buka Kamera HP (Selfie)'"
-                    class="full-width"
-                    padding="10px 14px"
-                    @click="triggerNativeCamera"
-                  />
-                </div>
+              <div v-if="cameraActive && $q.screen.lt.md" class="q-mt-xs">
+                <q-btn
+                  flat dense no-caps size="sm" color="indigo-8" icon="photo_camera"
+                  label="Kamera bermasalah? Gunakan aplikasi Kamera HP"
+                  @click="triggerNativeCamera"
+                />
               </div>
             </div>
 
-            <!-- Pratinjau Selfie Terkompres + Watermark -->
+            <!-- LANGKAH 2: Pratinjau Selfie Terkompres + Watermark -->
             <div v-else>
               <div class="rounded-borders overflow-hidden bg-grey-10 text-center relative-position" style="border: 2px solid var(--siwarga-primary, #0f766e);">
-                <img :src="capturedPreview" alt="Pratinjau Selfie" style="max-width: 100%; max-height: 360px; object-fit: contain; display: block; margin: 0 auto;" />
+                <img :src="capturedPreview" alt="Pratinjau Selfie" style="max-width: 100%; max-height: clamp(185px, 42dvh, 320px); object-fit: contain; display: block; margin: 0 auto;" />
               </div>
-              <div class="row items-center justify-between q-mt-xs q-mb-md">
+              <div class="row items-center justify-between q-mt-xs q-mb-sm">
                 <q-badge color="positive" class="q-px-sm q-py-xs">
                   <q-icon name="check_circle" size="14px" class="q-mr-xs" />
-                  Terkompres: {{ capturedSizeKb }} KB (di bawah 1 MB)
+                  Foto siap ({{ capturedSizeKb }} KB · &lt; 1 MB)
                 </q-badge>
-                <q-btn flat dense no-caps color="deep-orange-8" icon="replay" label="Ulangi Foto" @click="retakeSelfie" />
+                <span class="text-caption text-grey-7">Pastikan wajah terlihat jelas</span>
               </div>
 
               <q-input
@@ -14209,19 +14199,50 @@ window.CompPresensi = {
           </q-card-section>
 
           <q-separator />
-          <q-card-actions class="col-auto bg-grey-1 q-px-md q-py-sm">
-            <div class="row full-width q-col-gutter-sm items-center justify-end">
-              <div class="col-4 col-sm-auto">
-                <q-btn outline no-caps color="grey-7" label="Batal" class="full-width bg-white" padding="10px 14px" v-close-popup />
+          <!-- STICKY FOOTER: Tombol utama SELALU terlihat tanpa scroll di semua resolusi layar -->
+          <q-card-actions class="col-auto bg-grey-1 q-px-md q-py-sm" style="padding-bottom: max(10px, env(safe-area-inset-bottom));">
+            <div v-if="!capturedPreview" class="row full-width q-col-gutter-sm items-center">
+              <div class="col-4">
+                <q-btn outline no-caps color="grey-7" label="Batal" class="full-width bg-white" style="min-height: 48px; border-radius: 10px;" v-close-popup />
               </div>
-              <div class="col-8 col-sm-auto">
+              <div class="col-8">
+                <q-btn
+                  v-if="cameraActive"
+                  unelevated no-caps color="teal-8" icon="camera_alt"
+                  label="AMBIL FOTO SELFIE"
+                  class="full-width text-weight-bold"
+                  style="min-height: 48px; font-size: 15px; border-radius: 10px;"
+                  @click="captureFromVideo"
+                />
+                <q-btn
+                  v-else
+                  unelevated no-caps color="indigo-8" icon="photo_camera"
+                  label="BUKA KAMERA SELFIE"
+                  class="full-width text-weight-bold"
+                  style="min-height: 48px; font-size: 15px; border-radius: 10px;"
+                  @click="triggerNativeCamera"
+                />
+              </div>
+            </div>
+            <div v-else class="row full-width q-col-gutter-sm items-center">
+              <div class="col-5">
+                <q-btn
+                  outline no-caps color="deep-orange-8" icon="replay"
+                  label="Ulangi Foto"
+                  class="full-width bg-white text-weight-medium"
+                  style="min-height: 48px; border-radius: 10px;"
+                  :disable="submitting"
+                  @click="retakeSelfie"
+                />
+              </div>
+              <div class="col-7">
                 <q-btn
                   unelevated no-caps
                   :color="captureJenis === 'Masuk' ? 'positive' : 'deep-orange-7'"
                   icon="send"
-                  :label="'Kirim Presensi ' + captureJenis"
+                  :label="'KIRIM PRESENSI ' + captureJenis.toUpperCase()"
                   class="full-width text-weight-bold"
-                  padding="10px 16px"
+                  style="min-height: 48px; font-size: 14px; border-radius: 10px;"
                   :disable="!capturedPayload"
                   :loading="submitting"
                   @click="submitPresensi"
@@ -14570,7 +14591,7 @@ window.CompPresensi = {
       }
       try {
         mediaStream = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: 'user', width: { ideal: 960 }, height: { ideal: 960 } },
+          video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } },
           audio: false
         });
         cameraActive.value = true;
