@@ -18977,14 +18977,15 @@ window.CompFinanceKas = {
       <div class="row items-center justify-between q-mb-md q-col-gutter-sm">
         <div class="col-12 col-md-auto">
           <div class="text-subtitle1 text-md-h6 text-weight-bold text-grey-9">Pencatatan Kas Masuk &amp; Keluar</div>
-          <div class="text-caption text-grey-6">Catat pemasukan non-IPL (donasi, sewa fasum), pengeluaran operasional RT &amp; cetak kwitansi gaji Security/Sampah</div>
+          <div class="text-caption text-grey-6">Catat pemasukan non-IPL, pengeluaran operasional RT, buat kwitansi pengeluaran tanpa nota, &amp; kwitansi gaji</div>
         </div>
         <div v-if="canManage" class="col-12 col-md-auto">
           <div class="row q-gutter-xs q-gutter-sm-sm">
-            <q-btn unelevated color="indigo-8" icon="receipt_long" label="Kwitansi Gaji" @click="openPayrollDialog()" />
-            <q-btn outline color="teal-8" icon="category" label="Pos Anggaran" @click="openKatDialog" />
-            <q-btn unelevated color="positive" icon="add_circle" label="Kas Masuk" @click="openForm('Masuk')" />
-            <q-btn unelevated color="deep-orange-7" icon="remove_circle" label="Kas Keluar" @click="openForm('Keluar')" />
+            <q-btn unelevated no-caps color="amber-9" icon="receipt_long" label="Kwitansi Pengeluaran" @click="openPayrollDialog('umum')" />
+            <q-btn unelevated no-caps color="indigo-8" icon="badge" label="Kwitansi Gaji" @click="openPayrollDialog('security')" />
+            <q-btn outline no-caps color="teal-8" icon="category" label="Pos Anggaran" @click="openKatDialog" />
+            <q-btn unelevated no-caps color="positive" icon="add_circle" label="Kas Masuk" @click="openForm('Masuk')" />
+            <q-btn unelevated no-caps color="deep-orange-7" icon="remove_circle" label="Kas Keluar" @click="openForm('Keluar')" />
           </div>
         </div>
       </div>
@@ -19029,6 +19030,33 @@ window.CompFinanceKas = {
           </div>
         </div>
 
+        <!-- Banner Cepat Pengeluaran Belum Ada Bukti Kwitansi -->
+        <div
+          v-if="canManage && (missingBuktiCount > 0 || filterTanpaBukti)"
+          class="q-pa-xs q-px-sm rounded-borders q-mb-md row items-center justify-between q-col-gutter-xs"
+          :style="filterTanpaBukti ? 'background:#fff7ed; border:1.5px solid #f97316;' : 'background:#fffbeb; border:1px solid #fcd34d;'"
+        >
+          <div class="col-12 col-sm row no-wrap items-center q-gutter-xs text-caption text-amber-10">
+            <q-icon name="receipt_long" color="deep-orange-7" size="20px" />
+            <span>
+              Ada <strong>{{ missingBuktiCount }} transaksi pengeluaran</strong> yang belum memiliki bukti nota/kwitansi. Anda dapat membuat <strong>Kwitansi Pengeluaran Resmi</strong> dan langsung melampirkannya ke transaksi terkait.
+            </span>
+          </div>
+          <div class="col-12 col-sm-auto">
+            <q-btn
+              :unelevated="filterTanpaBukti"
+              :outline="!filterTanpaBukti"
+              dense no-caps
+              color="deep-orange-8"
+              :icon="filterTanpaBukti ? 'filter_alt_off' : 'filter_alt'"
+              :label="filterTanpaBukti ? 'Tampilkan Semua Transaksi' : ('Lihat Belum Ada Bukti (' + missingBuktiCount + ')')"
+              class="q-px-sm bg-white"
+              :class="filterTanpaBukti ? 'bg-deep-orange-8 text-white' : 'bg-white'"
+              @click="toggleFilterTanpaBukti"
+            />
+          </div>
+        </div>
+
         <!-- Tampilan Kartu Rapi untuk HP & Tablet (Tanpa Geser Kanan-Kiri) -->
         <div v-if="$q.screen.lt.md">
           <div v-if="loading" class="text-center q-pa-lg">
@@ -19068,7 +19096,17 @@ window.CompFinanceKas = {
                 <div class="row items-center q-gutter-xs no-wrap">
                   <q-chip v-if="row.referensi_id" dense size="xs" color="teal-1" text-color="teal-9" class="q-ma-none">Auto IPL</q-chip>
                   <q-btn v-if="row.bukti_url" outline dense no-caps size="xs" icon="receipt" label="Bukti" color="teal-8" @click="viewBukti(row)" />
-                  <q-btn v-if="canManage && row.tipe === 'Keluar'" outline dense no-caps size="xs" icon="print" label="Kwitansi" color="indigo-8" @click="openPayrollFromTx(row)" />
+                  <q-btn
+                    v-if="canManage && row.tipe === 'Keluar' && !row.bukti_url"
+                    unelevated dense no-caps size="xs" icon="receipt_long" label="Buat Kwitansi" color="deep-orange-7"
+                    class="q-px-xs"
+                    @click="openPayrollFromTx(row)"
+                  />
+                  <q-btn
+                    v-else-if="canManage && row.tipe === 'Keluar'"
+                    outline dense no-caps size="xs" icon="print" label="Kwitansi" color="indigo-8"
+                    @click="openPayrollFromTx(row)"
+                  />
                   <q-btn v-if="canManage && !row.referensi_id" flat dense round size="sm" icon="edit" color="indigo-7" @click="openForm(row.tipe, row)" />
                   <q-btn v-if="canManage && !row.referensi_id" flat dense round size="sm" icon="delete" color="negative" @click="deleteTx(row)" />
                 </div>
@@ -19105,7 +19143,21 @@ window.CompFinanceKas = {
           <template #body-cell-actions="props">
             <q-td :props="props" class="no-wrap-cell q-gutter-xs">
               <q-btn v-if="props.row.bukti_url" flat dense round icon="receipt" color="teal-8" @click="viewBukti(props.row)"><q-tooltip>Lihat Bukti / Kwitansi</q-tooltip></q-btn>
-              <q-btn v-if="canManage && props.row.tipe === 'Keluar'" flat dense round icon="print" color="indigo-8" @click="openPayrollFromTx(props.row)"><q-tooltip>Generate Kwitansi PDF</q-tooltip></q-btn>
+              <q-btn
+                v-if="canManage && props.row.tipe === 'Keluar' && !props.row.bukti_url"
+                unelevated dense no-caps size="sm" icon="receipt_long" label="Buat Kwitansi" color="deep-orange-7"
+                class="q-px-sm"
+                @click="openPayrollFromTx(props.row)"
+              >
+                <q-tooltip>Belum ada bukti nota — buat &amp; lampirkan Kwitansi Pengeluaran PDF</q-tooltip>
+              </q-btn>
+              <q-btn
+                v-else-if="canManage && props.row.tipe === 'Keluar'"
+                flat dense round icon="print" color="indigo-8"
+                @click="openPayrollFromTx(props.row)"
+              >
+                <q-tooltip>Cetak / Buat Ulang Kwitansi PDF</q-tooltip>
+              </q-btn>
               <q-btn v-if="canManage && !props.row.referensi_id" flat dense round icon="edit" color="indigo-7" @click="openForm(props.row.tipe, props.row)" />
               <q-btn v-if="canManage && !props.row.referensi_id" flat dense round icon="delete" color="negative" @click="deleteTx(props.row)" />
               <q-chip v-if="props.row.referensi_id" dense size="xs" color="teal-1" text-color="teal-9">Auto IPL</q-chip>
@@ -19473,34 +19525,65 @@ window.CompFinanceKas = {
         </q-card>
       </q-dialog>
 
-      <!-- Dialog Generate Kwitansi Pembayaran Gaji Security & Petugas Sampah -->
+      <!-- Dialog Generate Kwitansi Pengeluaran RT & Gaji Petugas -->
       <q-dialog v-model="payrollDialog" persistent :maximized="$q.screen.lt.md">
-        <q-card style="width: 1040px; max-width: 98vw;">
-          <q-card-section class="bg-indigo-8 text-white row items-center justify-between no-wrap q-py-sm">
+        <q-card style="width: 1080px; max-width: 98vw;">
+          <q-card-section :class="kwForm.jenis === 'umum' && payrollTab === 'single' ? 'bg-deep-orange-8 text-white' : 'bg-indigo-8 text-white'" class="row items-center justify-between no-wrap q-py-sm">
             <div class="row items-center q-gutter-sm ellipsis">
               <q-icon name="receipt_long" size="26px" />
               <div class="ellipsis">
-                <div class="text-subtitle1 text-weight-bold ellipsis">Kwitansi Pembayaran Gaji Security &amp; Petugas Sampah</div>
-                <div class="text-caption text-indigo-2 ellipsis">Cetak kwitansi resmi PDF (A5 / A4) lengkap dengan Terbilang, TTD Bendahara &amp; Stempel RT, sekaligus catat ke Arus Kas</div>
+                <div class="text-subtitle1 text-weight-bold ellipsis">
+                  {{ kwForm.jenis === 'umum' && payrollTab === 'single' ? 'Kwitansi Pengeluaran Kas RT (Tanpa Nota)' : 'Kwitansi Pengeluaran &amp; Pembayaran Gaji RT' }}
+                </div>
+                <div class="text-caption" style="opacity: 0.9;">
+                  Cetak kwitansi resmi PDF (A5 / A4) lengkap dengan Terbilang, TTD Bendahara &amp; Stempel RT, TTD Penerima, serta simpan ke Google Drive
+                </div>
               </div>
             </div>
             <q-btn flat round dense icon="close" v-close-popup />
           </q-card-section>
 
-          <q-tabs v-model="payrollTab" dense active-color="indigo-8" indicator-color="indigo-8" align="left" class="bg-grey-1 text-grey-8" style="border-bottom: 1px solid #e2e8f0;">
-            <q-tab name="single" icon="receipt" label="Buat Kwitansi Satuan" no-caps />
-            <q-tab name="batch" icon="layers" :label="'Generate Massal (' + activePayrollStaff.length + ' Petugas)'" no-caps />
-            <q-tab name="staff" icon="badge" :label="'Daftar Petugas (' + payrollStaff.length + ')'" no-caps />
+          <q-tabs v-model="payrollTab" dense active-color="teal-9" indicator-color="teal-9" align="left" class="bg-grey-1 text-grey-8" style="border-bottom: 1px solid #e2e8f0;">
+            <q-tab name="single" icon="receipt" :label="kwForm.tx_id ? 'Kwitansi Transaksi Ini' : 'Buat Kwitansi Satuan'" no-caps />
+            <q-tab name="batch" icon="layers" :label="'Gaji Massal (' + activePayrollStaff.length + ' Petugas)'" no-caps />
+            <q-tab name="staff" icon="badge" :label="'Daftar Petugas Gaji (' + payrollStaff.length + ')'" no-caps />
           </q-tabs>
 
-          <q-card-section class="scroll q-pa-md" :style="$q.screen.lt.md ? 'max-height: calc(100vh - 110px);' : 'max-height: 78vh;'">
+          <q-card-section class="scroll q-pa-md" :style="$q.screen.lt.md ? 'max-height: calc(100dvh - 110px);' : 'max-height: 78vh;'">
             <q-tab-panels v-model="payrollTab" animated>
-              <!-- TAB 1: BUAT KWITANSI SATUAN + LIVE PREVIEW -->
+              <!-- TAB 1: BUAT KWITANSI SATUAN (PENGELUARAN UMUM / GAJI) + LIVE PREVIEW -->
               <q-tab-panel name="single" class="q-pa-none">
                 <div class="row q-col-gutter-md">
                   <!-- Form Input Kiri -->
                   <div class="col-12 col-md-6">
-                    <div class="q-pa-sm rounded-borders bg-indigo-1 q-mb-sm" style="border: 1px solid #c7d2fe;">
+                    <!-- Banner Tautan ke Transaksi Kas Keluar Tersimpan (Anti Duplikat) -->
+                    <div v-if="kwForm.tx_id" class="q-pa-sm rounded-borders bg-teal-1 text-teal-10 q-mb-sm row items-center justify-between no-wrap q-gutter-xs" style="border: 1.5px solid var(--siwarga-primary, #0f766e);">
+                      <div class="text-caption">
+                        <q-icon name="link" size="16px" class="q-mr-xs" />
+                        <strong>Melampirkan Bukti ke Transaksi Tersimpan ({{ kwForm.tx_id }})</strong> — Klik tombol hijau di kanan untuk mengunggah PDF kwitansi langsung sebagai bukti transaksi ini tanpa membuat data ganda.
+                      </div>
+                      <q-btn flat dense no-caps size="xs" color="grey-8" label="Lepas" @click="kwForm.tx_id = ''" />
+                    </div>
+
+                    <!-- Pilih Jenis Kwitansi -->
+                    <div class="q-mb-sm">
+                      <div class="text-caption text-weight-bold text-grey-8 q-mb-xs">Jenis Kwitansi:</div>
+                      <q-btn-toggle
+                        v-model="kwForm.jenis"
+                        spread no-caps unelevated dense
+                        :toggle-color="kwForm.jenis === 'umum' ? 'deep-orange-7' : 'indigo-8'"
+                        color="grey-2" text-color="grey-8"
+                        :options="[
+                          { label: 'Pengeluaran Umum', value: 'umum', icon: 'receipt_long' },
+                          { label: 'Gaji Security', value: 'security', icon: 'security' },
+                          { label: 'Gaji Kebersihan', value: 'sampah', icon: 'delete_sweep' }
+                        ]"
+                        @update:model-value="onKwJenisChange"
+                      />
+                    </div>
+
+                    <!-- Pilih Cepat Petugas (Khusus Mode Gaji) -->
+                    <div v-if="kwForm.jenis !== 'umum'" class="q-pa-sm rounded-borders bg-indigo-1 q-mb-sm" style="border: 1px solid #c7d2fe;">
                       <div class="row items-center justify-between q-mb-xs">
                         <span class="text-caption text-weight-bold text-indigo-10">
                           <q-icon name="person_search" size="15px" class="q-mr-xs" />Pilih Cepat dari Daftar Petugas
@@ -19522,12 +19605,12 @@ window.CompFinanceKas = {
                         </q-chip>
                       </div>
                       <div v-else class="text-caption text-grey-7">
-                        Belum ada daftar petugas tersimpan. Anda bisa isi manual di bawah atau tambahkan di tab <strong>Daftar Petugas</strong> agar bulan depan cukup 1 klik.
+                        Belum ada daftar petugas tersimpan. Anda bisa isi manual di bawah atau tambahkan di tab <strong>Daftar Petugas Gaji</strong>.
                       </div>
                     </div>
 
                     <div class="row q-col-gutter-sm">
-                      <div class="col-6">
+                      <div v-if="kwForm.jenis !== 'umum'" class="col-6">
                         <siwarga-month-picker
                           v-model="kwForm.periode"
                           label="Periode Gaji *"
@@ -19536,57 +19619,72 @@ window.CompFinanceKas = {
                           @update:model-value="onKwAutoMetaChange"
                         />
                       </div>
-                      <div class="col-6">
-                        <q-input v-model="kwForm.tanggal" type="date" outlined dense label="Tanggal Pembayaran *" />
+                      <div :class="kwForm.jenis === 'umum' ? 'col-6' : 'col-6'">
+                        <q-input v-model="kwForm.tanggal" type="date" outlined dense label="Tanggal Pembayaran *" @update:model-value="onKwTanggalChange" />
                       </div>
-                      <div class="col-12 col-sm-6">
-                        <q-btn-toggle
-                          v-model="kwForm.jenis"
-                          spread no-caps unelevated dense
-                          toggle-color="indigo-8" color="grey-2" text-color="grey-8"
-                          :options="[
-                            { label: 'Security', value: 'security', icon: 'security' },
-                            { label: 'Petugas Sampah', value: 'sampah', icon: 'delete_sweep' }
-                          ]"
-                          @update:model-value="onKwJenisChange"
-                        />
-                      </div>
-                      <div class="col-12 col-sm-6">
-                        <q-input v-model="kwForm.no_kwitansi" outlined dense label="Nomor Kwitansi" placeholder="KW-GAJI/2026-11/001" />
+                      <div :class="kwForm.jenis === 'umum' ? 'col-6' : 'col-12'">
+                        <q-input v-model="kwForm.no_kwitansi" outlined dense label="Nomor Kwitansi" placeholder="KW-OUT/2026-12/001" />
                       </div>
                       <div class="col-12 col-sm-7">
-                        <q-input v-model="kwForm.nama_penerima" outlined dense label="Nama Penerima (Petugas) *" placeholder="Contoh: Bapak Ahmad" @update:model-value="syncKwUraianIfAuto" />
+                        <q-input
+                          v-model="kwForm.nama_penerima"
+                          outlined dense
+                          :label="kwForm.jenis === 'umum' ? 'Nama Penerima Uang / Toko / Tukang *' : 'Nama Penerima (Petugas) *'"
+                          :placeholder="kwForm.jenis === 'umum' ? 'Contoh: Bapak Suherman / Warung Ibu Siti' : 'Contoh: Bapak Ahmad'"
+                          @update:model-value="syncKwUraianIfAuto"
+                        />
                       </div>
                       <div class="col-12 col-sm-5">
-                        <q-input v-model="kwForm.jabatan" outlined dense label="Jabatan / Tugas" placeholder="Security / Petugas Sampah" />
-                      </div>
-                      <div class="col-12 col-sm-4">
                         <q-input
-                          :model-value="formatRibuan(kwForm.gaji_pokok, true)"
-                          @update:model-value="v => kwForm.gaji_pokok = parseRibuan(v)"
-                          @input="e => syncRibuanDom(e, true)"
-                          inputmode="numeric" prefix="Rp" placeholder="0" class="mono-num"
-                          outlined dense label="Gaji Pokok *"
+                          v-model="kwForm.jabatan"
+                          outlined dense
+                          :label="kwForm.jenis === 'umum' ? 'Keterangan / Status Penerima' : 'Jabatan / Tugas'"
+                          :placeholder="kwForm.jenis === 'umum' ? 'Tukang / Penerima / Toko' : 'Security / Petugas Sampah'"
                         />
                       </div>
-                      <div class="col-6 col-sm-4">
-                        <q-input
-                          :model-value="formatRibuan(kwForm.tunjangan, true)"
-                          @update:model-value="v => kwForm.tunjangan = parseRibuan(v)"
-                          @input="e => syncRibuanDom(e, true)"
-                          inputmode="numeric" prefix="Rp" placeholder="0" class="mono-num"
-                          outlined dense label="Tunjangan / Lembur"
-                        />
-                      </div>
-                      <div class="col-6 col-sm-4">
-                        <q-input
-                          :model-value="formatRibuan(kwForm.potongan, true)"
-                          @update:model-value="v => kwForm.potongan = parseRibuan(v)"
-                          @input="e => syncRibuanDom(e, true)"
-                          inputmode="numeric" prefix="Rp" placeholder="0" class="mono-num"
-                          outlined dense label="Potongan (Opsional)"
-                        />
-                      </div>
+
+                      <!-- Nominal: Sederhana untuk Pengeluaran Umum, Detail untuk Gaji -->
+                      <template v-if="kwForm.jenis === 'umum'">
+                        <div class="col-12">
+                          <q-input
+                            :model-value="formatRibuan(kwForm.gaji_pokok, true)"
+                            @update:model-value="v => kwForm.gaji_pokok = parseRibuan(v)"
+                            @input="e => syncRibuanDom(e, true)"
+                            inputmode="numeric" prefix="Rp" placeholder="0" class="mono-num"
+                            outlined dense label="Nominal Pengeluaran (Rp) *"
+                          />
+                        </div>
+                      </template>
+                      <template v-else>
+                        <div class="col-12 col-sm-4">
+                          <q-input
+                            :model-value="formatRibuan(kwForm.gaji_pokok, true)"
+                            @update:model-value="v => kwForm.gaji_pokok = parseRibuan(v)"
+                            @input="e => syncRibuanDom(e, true)"
+                            inputmode="numeric" prefix="Rp" placeholder="0" class="mono-num"
+                            outlined dense label="Gaji Pokok *"
+                          />
+                        </div>
+                        <div class="col-6 col-sm-4">
+                          <q-input
+                            :model-value="formatRibuan(kwForm.tunjangan, true)"
+                            @update:model-value="v => kwForm.tunjangan = parseRibuan(v)"
+                            @input="e => syncRibuanDom(e, true)"
+                            inputmode="numeric" prefix="Rp" placeholder="0" class="mono-num"
+                            outlined dense label="Tunjangan / Lembur"
+                          />
+                        </div>
+                        <div class="col-6 col-sm-4">
+                          <q-input
+                            :model-value="formatRibuan(kwForm.potongan, true)"
+                            @update:model-value="v => kwForm.potongan = parseRibuan(v)"
+                            @input="e => syncRibuanDom(e, true)"
+                            inputmode="numeric" prefix="Rp" placeholder="0" class="mono-num"
+                            outlined dense label="Potongan (Opsional)"
+                          />
+                        </div>
+                      </template>
+
                       <div class="col-12 col-sm-6">
                         <q-select
                           v-model="kwForm.kategori_kas"
@@ -19602,14 +19700,15 @@ window.CompFinanceKas = {
                         />
                       </div>
                       <div class="col-12">
-                        <q-input v-model="kwForm.no_hp_rekening" outlined dense label="No. HP / Rekening Penerima (Opsional)" placeholder="Contoh: BRI 1234-5678-90 a.n. Ahmad" />
+                        <q-input v-model="kwForm.no_hp_rekening" outlined dense label="No. HP / Rekening Penerima (Opsional)" placeholder="Contoh: 0812xxxx / BCA 1234-5678" />
                       </div>
                       <div class="col-12">
                         <q-input
                           v-model="kwForm.uraian"
                           type="textarea" rows="2"
                           outlined dense
-                          label="Untuk Pembayaran (Uraian Kwitansi) *"
+                          label="Untuk Pembayaran (Uraian Pengeluaran) *"
+                          placeholder="Contoh: Pembelian konsumsi kerja bakti Blok A-C / Upah pangkas rumput taman"
                           @update:model-value="kwUraianTouched = true"
                         />
                       </div>
@@ -19617,6 +19716,34 @@ window.CompFinanceKas = {
                         <div class="q-pa-xs q-px-sm rounded-borders bg-grey-1 row items-center q-gutter-md" style="border: 1px solid #e2e8f0;">
                           <q-checkbox v-model="kwOpts.includeTtd" dense size="sm" color="teal-8" label="TTD Bendahara &amp; Stempel RT" />
                           <q-checkbox v-model="kwOpts.includeKetua" dense size="sm" color="indigo-8" label="Mengetahui Ketua RT" />
+                          <q-checkbox v-model="kwOpts.showSignPad" dense size="sm" color="deep-orange-7" label="TTD Penerima di Layar" @update:model-value="onToggleSignPad" />
+                        </div>
+                      </div>
+
+                      <!-- Pad Tanda Tangan Digital Penerima (Opsional - Jari HP / Mouse PC) -->
+                      <div v-if="kwOpts.showSignPad" class="col-12">
+                        <div class="q-pa-sm rounded-borders bg-grey-1" style="border: 1.5px dashed #0f766e;">
+                          <div class="row items-center justify-between q-mb-xs">
+                            <span class="text-caption text-weight-bold text-teal-10">
+                              <q-icon name="draw" size="15px" class="q-mr-xs" />Tanda Tangan Penerima (Goreskan di kotak putih)
+                            </span>
+                            <q-btn flat dense no-caps size="xs" color="negative" icon="backspace" label="Hapus TTD" @click="clearReceiverSig" />
+                          </div>
+                          <canvas
+                            ref="receiverSigCanvas"
+                            width="420"
+                            height="120"
+                            class="full-width bg-white rounded-borders"
+                            style="border: 1px solid #cbd5e1; height: 110px; touch-action: none; cursor: crosshair; display: block;"
+                            @pointerdown="startSigDraw"
+                            @pointermove="moveSigDraw"
+                            @pointerup="endSigDraw"
+                            @pointercancel="endSigDraw"
+                            @pointerleave="endSigDraw"
+                          ></canvas>
+                          <div class="text-caption text-grey-6 q-mt-xs" style="font-size: 11px;">
+                            Bisa langsung ditandatangani penerima di layar HP/PC. Jika dikosongkan, area tanda tangan tetap kosong untuk tanda tangan basah setelah dicetak.
+                          </div>
                         </div>
                       </div>
                     </div>
@@ -19626,8 +19753,8 @@ window.CompFinanceKas = {
                   <div class="col-12 col-md-6">
                     <div class="text-caption text-weight-bold text-grey-7 q-mb-xs row items-center justify-between">
                       <span><q-icon name="preview" size="15px" color="teal-8" class="q-mr-xs" />Pratinjau Kwitansi Resmi (Ukuran A5 Landscape)</span>
-                      <q-badge :color="kwForm.jenis === 'sampah' ? 'green-8' : 'indigo-8'">
-                        {{ kwForm.jenis === 'sampah' ? 'PETUGAS SAMPAH' : 'SECURITY / SATPAM' }}
+                      <q-badge :color="kwForm.jenis === 'umum' ? 'deep-orange-7' : (kwForm.jenis === 'sampah' ? 'green-8' : 'indigo-8')">
+                        {{ kwForm.jenis === 'umum' ? (kwForm.kategori_kas || 'PENGELUARAN UMUM').toUpperCase() : (kwForm.jenis === 'sampah' ? 'PETUGAS SAMPAH' : 'SECURITY / SATPAM') }}
                       </q-badge>
                     </div>
 
@@ -19637,7 +19764,9 @@ window.CompFinanceKas = {
                         <div class="row items-center no-wrap q-gutter-sm">
                           <siwarga-logo :src="settings && settings.logo_url" :size="40" variant="color" />
                           <div>
-                            <div class="text-subtitle2 text-weight-bolder text-teal-10" style="line-height: 1.15; letter-spacing: 0.3px;">KWITANSI PEMBAYARAN GAJI</div>
+                            <div class="text-subtitle2 text-weight-bolder text-teal-10" style="line-height: 1.15; letter-spacing: 0.3px;">
+                              {{ kwForm.jenis === 'umum' ? 'KWITANSI PENGELUARAN KAS RT' : 'KWITANSI PEMBAYARAN GAJI' }}
+                            </div>
                             <div class="text-caption text-weight-bold text-grey-9" style="line-height: 1.2;">
                               {{ (settings && settings.nama_rt) || 'RT 009 / RW 004' }} · {{ (settings && settings.nama_lingkungan) || 'Perumahan Griya Kedaung Asri' }}
                             </div>
@@ -19650,7 +19779,7 @@ window.CompFinanceKas = {
                           <div class="text-caption text-grey-6" style="font-size: 10px;">No. Kwitansi</div>
                           <div class="text-caption text-weight-bold text-teal-9 mono-num">{{ kwForm.no_kwitansi || '-' }}</div>
                           <q-badge color="teal-1" text-color="teal-10" class="q-mt-xs" style="font-size: 10px;">
-                            {{ formatPeriodeLong(kwForm.periode) }}
+                            {{ kwForm.jenis === 'umum' ? formatDateID(kwForm.tanggal) : formatPeriodeLong(kwForm.periode) }}
                           </q-badge>
                         </div>
                       </div>
@@ -19671,10 +19800,14 @@ window.CompFinanceKas = {
                           <div style="width: 118px; flex-shrink: 0;" class="text-grey-7">Untuk pembayaran</div>
                           <div class="col text-weight-medium">: {{ kwForm.uraian || '-' }}</div>
                         </div>
-                        <div v-if="Number(kwForm.tunjangan) > 0 || Number(kwForm.potongan) > 0" class="q-pa-xs q-px-sm rounded-borders bg-grey-1 text-caption" style="border: 1px dashed #cbd5e1; font-size: 11px;">
+                        <div v-if="kwForm.jenis !== 'umum' && (Number(kwForm.tunjangan) > 0 || Number(kwForm.potongan) > 0)" class="q-pa-xs q-px-sm rounded-borders bg-grey-1 text-caption" style="border: 1px dashed #cbd5e1; font-size: 11px;">
                           Gaji Pokok: <strong class="mono-num">{{ formatRupiah(kwForm.gaji_pokok) }}</strong>
                           <span v-if="Number(kwForm.tunjangan) > 0" class="text-positive q-ml-sm">+ Tunjangan/Lembur: <strong class="mono-num">{{ formatRupiah(kwForm.tunjangan) }}</strong></span>
                           <span v-if="Number(kwForm.potongan) > 0" class="text-negative q-ml-sm">- Potongan: <strong class="mono-num">{{ formatRupiah(kwForm.potongan) }}</strong></span>
+                        </div>
+                        <div v-else-if="kwForm.jenis === 'umum'" class="q-pa-xs q-px-sm rounded-borders bg-grey-1 text-caption" style="border: 1px dashed #cbd5e1; font-size: 11px;">
+                          Pos Anggaran: <strong>{{ kwForm.kategori_kas || '-' }}</strong>
+                          <span v-if="kwForm.jabatan" class="q-ml-sm">· Ket: <strong>{{ kwForm.jabatan }}</strong></span>
                         </div>
                         <div v-if="kwForm.no_hp_rekening" class="row no-wrap">
                           <div style="width: 118px; flex-shrink: 0;" class="text-grey-7">HP / Rekening</div>
@@ -19721,7 +19854,9 @@ window.CompFinanceKas = {
                             </div>
                             <div :class="kwOpts.includeKetua ? 'col-4' : 'col-6'">
                               <div class="text-grey-7">Yang Menerima</div>
-                              <div style="height: 36px;"></div>
+                              <div class="row items-center justify-center" style="height: 36px;">
+                                <img v-if="receiverSigDataUrl" :src="receiverSigDataUrl" style="max-height: 34px; max-width: 95%;" alt="TTD Penerima" />
+                              </div>
                               <div class="text-weight-bold text-grey-9" style="border-top: 1px solid #64748b; padding-top: 2px; word-break: break-word;">
                                 {{ kwForm.nama_penerima || '___________________' }}
                               </div>
@@ -19736,7 +19871,7 @@ window.CompFinanceKas = {
                       <div class="col-12 col-sm-6">
                         <q-btn
                           unelevated no-caps color="indigo-8" icon="picture_as_pdf"
-                          label="Download PDF Kwitansi"
+                          label="Download PDF Saja"
                           class="full-width"
                           :loading="generatingPdf"
                           :disable="!kwForm.nama_penerima || kwNetTotal <= 0"
@@ -19746,8 +19881,8 @@ window.CompFinanceKas = {
                       <div class="col-12 col-sm-6">
                         <q-btn
                           unelevated no-caps color="teal-8" icon="cloud_upload"
-                          label="Catat Kas Keluar &amp; Simpan Drive"
-                          class="full-width"
+                          :label="kwForm.tx_id ? 'Simpan &amp; Lampirkan Bukti (Drive)' : 'Catat Kas Keluar &amp; Simpan Drive'"
+                          class="full-width text-weight-bold"
                           :loading="savingKwitansiKas"
                           :disable="!kwForm.nama_penerima || kwNetTotal <= 0"
                           @click="saveSingleKwitansiToKas"
@@ -19755,7 +19890,13 @@ window.CompFinanceKas = {
                       </div>
                     </div>
                     <div class="text-caption text-grey-6 q-mt-xs">
-                      <q-icon name="info" size="13px" class="q-mr-xs" /><strong>Catat Kas Keluar &amp; Simpan Drive</strong> otomatis membuat PDF kwitansi, menyimpannya ke Google Drive (<code>Bukti_Kas</code>), dan mencatat pengeluaran ke Arus Kas &amp; Buku Kas RT.
+                      <q-icon name="info" size="13px" class="q-mr-xs" />
+                      <span v-if="kwForm.tx_id">
+                        <strong>Simpan &amp; Lampirkan Bukti (Drive)</strong> otomatis membuat PDF kwitansi, menyimpannya ke Google Drive (<code>Bukti_Kas</code>), dan langsung menempelkannya sebagai bukti transaksi <strong>{{ kwForm.tx_id }}</strong>.
+                      </span>
+                      <span v-else>
+                        <strong>Catat Kas Keluar &amp; Simpan Drive</strong> otomatis membuat PDF kwitansi, menyimpannya ke Google Drive (<code>Bukti_Kas</code>), dan mencatat pengeluaran ke Arus Kas &amp; Buku Kas RT.
+                      </span>
                     </div>
                   </div>
                 </div>
@@ -19992,7 +20133,7 @@ window.CompFinanceKas = {
     </div>
   `,
   setup(props, { emit }) {
-    const { ref, reactive, computed, onMounted } = Vue;
+    const { ref, reactive, computed, onMounted, nextTick } = Vue;
     const $q = Quasar.useQuasar();
     const canManage = computed(() => SiwargaAPI.canManageFinance(props.user, props.settings));
     const loading = ref(false);
@@ -20000,6 +20141,7 @@ window.CompFinanceKas = {
     const list = ref([]);
     const filterTipe = ref('Semua');
     const filterBulan = ref('');
+    const filterTanpaBukti = ref(false);
     const periodeFilterOptions = SiwargaAPI.buildPeriodeOptions(true);
     const search = ref('');
     const mobileLimit = ref(20);
@@ -20053,11 +20195,25 @@ window.CompFinanceKas = {
       { name: 'actions', label: 'Aksi', field: 'id', align: 'right' }
     ];
 
+    const missingBuktiCount = computed(() =>
+      list.value.filter(r => {
+        if (r.tipe !== 'Keluar') return false;
+        if (filterBulan.value && !String(r.tanggal || '').startsWith(filterBulan.value)) return false;
+        return !String(r.bukti_url || '').trim();
+      }).length
+    );
+
+    function toggleFilterTanpaBukti() {
+      filterTanpaBukti.value = !filterTanpaBukti.value;
+      if (filterTanpaBukti.value) filterTipe.value = 'Keluar';
+    }
+
     const filteredRows = computed(() => {
       const q = (search.value || '').toLowerCase();
       return list.value.filter(r => {
         if (filterTipe.value !== 'Semua' && r.tipe !== filterTipe.value) return false;
         if (filterBulan.value && !String(r.tanggal || '').startsWith(filterBulan.value)) return false;
+        if (filterTanpaBukti.value && (r.tipe !== 'Keluar' || String(r.bukti_url || '').trim())) return false;
         if (!q) return true;
         return [r.kategori, r.deskripsi, r.dicatat_oleh, r.metode].some(v => String(v || '').toLowerCase().includes(q));
       });
@@ -20390,17 +20546,89 @@ window.CompFinanceKas = {
 
     const kwOpts = reactive({
       includeTtd: true,
-      includeKetua: false
+      includeKetua: false,
+      showSignPad: false
     });
 
+    // Pad Tanda Tangan Digital Penerima (Opsional)
+    const receiverSigCanvas = ref(null);
+    const receiverSigDataUrl = ref('');
+    let sigDrawing = false;
+
+    function getCanvasPoint(evt) {
+      const c = receiverSigCanvas.value;
+      if (!c) return { x: 0, y: 0 };
+      const rect = c.getBoundingClientRect();
+      return {
+        x: ((evt.clientX - rect.left) / (rect.width || 1)) * c.width,
+        y: ((evt.clientY - rect.top) / (rect.height || 1)) * c.height
+      };
+    }
+
+    function startSigDraw(evt) {
+      const c = receiverSigCanvas.value;
+      if (!c) return;
+      try { c.setPointerCapture(evt.pointerId); } catch (e) {}
+      sigDrawing = true;
+      const ctx = c.getContext('2d');
+      const pt = getCanvasPoint(evt);
+      ctx.strokeStyle = '#0f172a';
+      ctx.lineWidth = 2.6;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.beginPath();
+      ctx.moveTo(pt.x, pt.y);
+    }
+
+    function moveSigDraw(evt) {
+      if (!sigDrawing) return;
+      const c = receiverSigCanvas.value;
+      if (!c) return;
+      const ctx = c.getContext('2d');
+      const pt = getCanvasPoint(evt);
+      ctx.lineTo(pt.x, pt.y);
+      ctx.stroke();
+    }
+
+    function endSigDraw() {
+      if (!sigDrawing) return;
+      sigDrawing = false;
+      const c = receiverSigCanvas.value;
+      if (!c) return;
+      receiverSigDataUrl.value = c.toDataURL('image/png');
+    }
+
+    function clearReceiverSig() {
+      receiverSigDataUrl.value = '';
+      const c = receiverSigCanvas.value;
+      if (c) {
+        const ctx = c.getContext('2d');
+        ctx.clearRect(0, 0, c.width, c.height);
+      }
+    }
+
+    function onToggleSignPad(val) {
+      if (!val) {
+        receiverSigDataUrl.value = '';
+      } else {
+        nextTick(() => {
+          const c = receiverSigCanvas.value;
+          if (c && !receiverSigDataUrl.value) {
+            c.getContext('2d').clearRect(0, 0, c.width, c.height);
+          }
+        });
+      }
+    }
+
     const kwForm = reactive({
+      tx_id: '',
       staff_id: '',
       periode: SiwargaAPI.currentPeriode(),
       tanggal: '',
       no_kwitansi: '',
-      jenis: 'security',
+      jenis: 'umum',
       nama_penerima: '',
-      jabatan: 'Security / Satpam',
+      jabatan: 'Penerima',
       gaji_pokok: 0,
       tunjangan: 0,
       potongan: 0,
@@ -20483,6 +20711,10 @@ window.CompFinanceKas = {
 
     function resolveDefaultKategoriForJenis(jenis) {
       const opts = kategoriKeluar.value;
+      if (jenis === 'umum') {
+        const found = opts.find(n => /operasional|fasilitas|konsumsi|lain/i.test(n));
+        return found || opts[0] || 'Lain-lain';
+      }
       if (jenis === 'sampah') {
         const found = opts.find(n => /sampah|kebersihan/i.test(n));
         return found || opts[0] || 'Kebersihan & Sampah';
@@ -20491,13 +20723,17 @@ window.CompFinanceKas = {
       return found || opts[0] || 'Keamanan & PJU';
     }
 
-    function buildKwitansiNumber(ym, seqNum) {
+    function buildKwitansiNumber(ym, seqNum, jenis) {
       const per = String(ym || SiwargaAPI.currentPeriode()).replace(/[^0-9-]/g, '');
       const seq = String(seqNum || 1).padStart(3, '0');
-      return 'KW-GAJI/' + per + '/' + seq;
+      return (jenis === 'umum' ? 'KW-OUT/' : 'KW-GAJI/') + per + '/' + seq;
     }
 
     function buildDefaultUraian(jenis, periode, nama, jabatan) {
+      if (jenis === 'umum') {
+        const namePart = nama ? (' kepada ' + nama) : '';
+        return 'Pembayaran pengeluaran operasional RT' + namePart;
+      }
       const labelJenis = jenis === 'sampah' ? 'Petugas Sampah' : 'Security';
       const perText = formatPeriodeLong(periode);
       const namePart = nama ? (' a.n. ' + nama + (jabatan && jabatan.toLowerCase() !== labelJenis.toLowerCase() ? (' (' + jabatan + ')') : '')) : '';
@@ -20511,13 +20747,37 @@ window.CompFinanceKas = {
     }
 
     function onKwAutoMetaChange() {
-      kwForm.no_kwitansi = buildKwitansiNumber(kwForm.periode, 1);
+      kwForm.no_kwitansi = buildKwitansiNumber(kwForm.periode, 1, kwForm.jenis);
       syncKwUraianIfAuto();
     }
 
+    function onKwTanggalChange(val) {
+      if (kwForm.jenis === 'umum' && /^\d{4}-\d{2}/.test(String(val || ''))) {
+        kwForm.periode = String(val).substring(0, 7);
+        if (!kwForm.tx_id) {
+          kwForm.no_kwitansi = buildKwitansiNumber(kwForm.periode, 1, 'umum');
+        }
+      }
+    }
+
     function onKwJenisChange(val) {
-      kwForm.jabatan = val === 'sampah' ? 'Petugas Sampah / Kebersihan' : 'Security / Satpam';
-      kwForm.kategori_kas = resolveDefaultKategoriForJenis(val);
+      if (val === 'umum') {
+        kwForm.staff_id = '';
+        kwForm.tunjangan = 0;
+        kwForm.potongan = 0;
+        if (!kwForm.jabatan || /security|satpam|sampah/i.test(kwForm.jabatan)) {
+          kwForm.jabatan = 'Penerima';
+        }
+        if (!kwForm.tx_id) {
+          kwForm.kategori_kas = resolveDefaultKategoriForJenis('umum');
+        }
+      } else {
+        kwForm.jabatan = val === 'sampah' ? 'Petugas Sampah / Kebersihan' : 'Security / Satpam';
+        if (!kwForm.tx_id) {
+          kwForm.kategori_kas = resolveDefaultKategoriForJenis(val);
+        }
+      }
+      kwForm.no_kwitansi = buildKwitansiNumber(kwForm.periode, 1, val);
       syncKwUraianIfAuto();
     }
 
@@ -20574,30 +20834,34 @@ window.CompFinanceKas = {
       batchItems.value.forEach(b => { b.selected = Boolean(val); });
     }
 
-    function openPayrollDialog() {
+    function openPayrollDialog(initialJenis) {
+      const mode = initialJenis === 'umum' ? 'umum' : (initialJenis === 'sampah' ? 'sampah' : 'security');
       payrollStaff.value = SiwargaAPI.parsePayrollStaff(props.settings || {});
       const today = getLocalToday();
       const curPer = SiwargaAPI.currentPeriode();
-      kwUraianTouched.value = false;
+      kwUraianTouched.value = mode === 'umum';
+      kwOpts.showSignPad = false;
+      clearReceiverSig();
       batchForm.periode = curPer;
       batchForm.tanggal = today;
       Object.assign(kwForm, {
+        tx_id: '',
         staff_id: '',
         periode: curPer,
         tanggal: today,
-        no_kwitansi: buildKwitansiNumber(curPer, 1),
-        jenis: 'security',
+        no_kwitansi: buildKwitansiNumber(curPer, 1, mode),
+        jenis: mode,
         nama_penerima: '',
-        jabatan: 'Security / Satpam',
+        jabatan: mode === 'umum' ? 'Penerima' : (mode === 'sampah' ? 'Petugas Sampah / Kebersihan' : 'Security / Satpam'),
         gaji_pokok: 0,
         tunjangan: 0,
         potongan: 0,
-        kategori_kas: resolveDefaultKategoriForJenis('security'),
+        kategori_kas: resolveDefaultKategoriForJenis(mode),
         metode: 'Tunai',
         no_hp_rekening: '',
-        uraian: buildDefaultUraian('security', curPer, '', '')
+        uraian: mode === 'umum' ? '' : buildDefaultUraian(mode, curPer, '', '')
       });
-      if (activePayrollStaff.value.length) {
+      if (mode !== 'umum' && activePayrollStaff.value.length) {
         applyStaffToKwForm(activePayrollStaff.value[0]);
       }
       initBatchItems();
@@ -20610,23 +20874,32 @@ window.CompFinanceKas = {
       payrollStaff.value = SiwargaAPI.parsePayrollStaff(props.settings || {});
       const txDate = String(row.tanggal || getLocalToday()).substring(0, 10);
       const txPer = /^\d{4}-\d{2}/.test(txDate) ? txDate.substring(0, 7) : SiwargaAPI.currentPeriode();
-      const isSampah = /sampah|kebersihan/i.test(String(row.kategori || '') + ' ' + String(row.deskripsi || ''));
+      const textAll = String(row.kategori || '') + ' ' + String(row.deskripsi || '');
+      const isGaji = /\bgaji\b|\bhonor\b|\bsatpam\b|\bsecurity\b/i.test(textAll);
+      const isSampah = /sampah|kebersihan/i.test(textAll);
       const matchedStaff = payrollStaff.value.find(s => String(row.deskripsi || '').toLowerCase().indexOf(s.nama.toLowerCase()) !== -1);
+      const detectedJenis = matchedStaff
+        ? matchedStaff.jenis
+        : (isGaji ? (isSampah ? 'sampah' : 'security') : 'umum');
+      const txSeq = String(row.id || '').replace(/[^0-9]/g, '').slice(-3) || '001';
       kwUraianTouched.value = true;
+      kwOpts.showSignPad = false;
+      clearReceiverSig();
       batchForm.periode = txPer;
       batchForm.tanggal = txDate;
       Object.assign(kwForm, {
+        tx_id: row.id || '',
         staff_id: matchedStaff ? matchedStaff.id : '',
         periode: txPer,
         tanggal: txDate,
-        no_kwitansi: buildKwitansiNumber(txPer, 1),
-        jenis: matchedStaff ? matchedStaff.jenis : (isSampah ? 'sampah' : 'security'),
+        no_kwitansi: buildKwitansiNumber(txPer, Number(txSeq) || 1, detectedJenis),
+        jenis: detectedJenis,
         nama_penerima: matchedStaff ? matchedStaff.nama : '',
-        jabatan: matchedStaff ? matchedStaff.jabatan : (isSampah ? 'Petugas Sampah / Kebersihan' : 'Security / Satpam'),
+        jabatan: matchedStaff ? matchedStaff.jabatan : (detectedJenis === 'umum' ? 'Penerima' : (isSampah ? 'Petugas Sampah / Kebersihan' : 'Security / Satpam')),
         gaji_pokok: Number(row.nominal || 0),
         tunjangan: 0,
         potongan: 0,
-        kategori_kas: row.kategori || resolveDefaultKategoriForJenis(isSampah ? 'sampah' : 'security'),
+        kategori_kas: row.kategori || resolveDefaultKategoriForJenis(detectedJenis),
         metode: row.metode || 'Tunai',
         no_hp_rekening: matchedStaff ? (matchedStaff.no_hp_rekening || '') : '',
         uraian: String(row.deskripsi || '').trim()
@@ -20829,9 +21102,10 @@ window.CompFinanceKas = {
       const boxW = doc.internal.pageSize.getWidth() - marginX * 2;
 
       const gajiPokok = Math.max(0, Number(item.gaji_pokok || 0));
-      const tunjangan = Math.max(0, Number(item.tunjangan || 0));
-      const potongan = Math.max(0, Number(item.potongan || 0));
+      const tunjangan = item.jenis === 'umum' ? 0 : Math.max(0, Number(item.tunjangan || 0));
+      const potongan = item.jenis === 'umum' ? 0 : Math.max(0, Number(item.potongan || 0));
       const netTotal = Math.max(0, gajiPokok + tunjangan - potongan);
+      const isUmum = item.jenis === 'umum';
       const isSampah = item.jenis === 'sampah';
 
       function fitImg(dataUrl, cx, cy, maxW, maxH, scalePct) {
@@ -20877,7 +21151,7 @@ window.CompFinanceKas = {
       doc.setTextColor(15, 118, 110);
       doc.setFont('helvetica', 'bold');
       doc.setFontSize(12);
-      doc.text('KWITANSI PEMBAYARAN GAJI', textStartX, originY + 8.5);
+      doc.text(isUmum ? 'KWITANSI PENGELUARAN KAS RT' : 'KWITANSI PEMBAYARAN GAJI', textStartX, originY + 8.5);
       doc.setTextColor(30, 41, 59);
       doc.setFontSize(8.8);
       doc.text(String(namaRt).toUpperCase() + ' · ' + String(namaLingk).toUpperCase(), textStartX, originY + 13.8);
@@ -20890,12 +21164,17 @@ window.CompFinanceKas = {
 
       // Badge kanan atas (Jenis & No. Kwitansi)
       const rightEdge = marginX + boxW - 5;
-      doc.setFillColor(isSampah ? 22 : 55, isSampah ? 101 : 48, isSampah ? 52 : 163);
-      doc.roundedRect(rightEdge - 42, originY + 4.2, 42, 5.5, 1.2, 1.2, 'F');
+      const badgeLabel = isUmum
+        ? String(item.kategori_kas || 'PENGELUARAN UMUM').toUpperCase().slice(0, 22)
+        : (isSampah ? 'PETUGAS SAMPAH' : 'SECURITY / SATPAM');
+      if (isUmum) doc.setFillColor(194, 65, 12);
+      else if (isSampah) doc.setFillColor(22, 101, 52);
+      else doc.setFillColor(55, 48, 163);
+      doc.roundedRect(rightEdge - 46, originY + 4.2, 46, 5.5, 1.2, 1.2, 'F');
       doc.setTextColor(255, 255, 255);
       doc.setFont('helvetica', 'bold');
-      doc.setFontSize(7.2);
-      doc.text(isSampah ? 'PETUGAS SAMPAH' : 'SECURITY / SATPAM', rightEdge - 21, originY + 7.9, { align: 'center' });
+      doc.setFontSize(7.0);
+      doc.text(badgeLabel, rightEdge - 23, originY + 7.9, { align: 'center' });
 
       doc.setTextColor(15, 118, 110);
       doc.setFont('helvetica', 'bold');
@@ -20904,7 +21183,7 @@ window.CompFinanceKas = {
       doc.setFont('helvetica', 'normal');
       doc.setFontSize(7.6);
       doc.setTextColor(71, 85, 105);
-      doc.text('Periode: ' + formatPeriodeLong(item.periode), rightEdge, originY + 18.8, { align: 'right' });
+      doc.text(isUmum ? ('Tanggal: ' + SiwargaAPI.formatDateID(item.tanggal)) : ('Periode: ' + formatPeriodeLong(item.periode)), rightEdge, originY + 18.8, { align: 'right' });
 
       // Body Key-Value Rows
       const labelX = marginX + 6;
@@ -20952,12 +21231,15 @@ window.CompFinanceKas = {
       doc.text(uraianLines.slice(0, 2), valX, curY);
       curY += Math.max(6, uraianLines.slice(0, 2).length * 4.5 + 1.8);
 
-      // 4. Rincian komponen / Jabatan & Rekening
+      // 4. Rincian komponen / Pos Anggaran & Rekening
       const detailParts = [];
-      if (tunjangan > 0 || potongan > 0) {
+      if (!isUmum && (tunjangan > 0 || potongan > 0)) {
         detailParts.push('Gaji Pokok: ' + SiwargaAPI.formatRupiah(gajiPokok));
         if (tunjangan > 0) detailParts.push('+ Tunjangan/Lembur: ' + SiwargaAPI.formatRupiah(tunjangan));
         if (potongan > 0) detailParts.push('- Potongan: ' + SiwargaAPI.formatRupiah(potongan));
+      } else if (isUmum) {
+        detailParts.push('Pos Anggaran: ' + (item.kategori_kas || '-'));
+        if (item.jabatan) detailParts.push('Penerima: ' + item.jabatan);
       } else {
         detailParts.push('Jabatan: ' + (item.jabatan || (isSampah ? 'Petugas Sampah' : 'Security / Satpam')));
         detailParts.push('Pos Anggaran: ' + (item.kategori_kas || '-'));
@@ -21088,17 +21370,20 @@ window.CompFinanceKas = {
         drawCenteredSigName(cfg.ketua_rt || 'Ketua RT', ketX);
       }
 
-      // Last Col: Yang Menerima (ruang tanda tangan basah)
+      // Last Col: Yang Menerima (mendukung TTD digital penerima atau ruang kosong TTD basah)
       const recX = colCenter(showKetua ? 2 : 1);
       doc.setFont('helvetica', 'normal');
       doc.setFontSize(7.8);
       doc.setTextColor(71, 85, 105);
       doc.text('Yang Menerima,', recX, titleY, { align: 'center' });
+      if (item.receiver_sig_data_url && item.receiver_sig_data_url.indexOf('data:image/') === 0) {
+        fitImg(item.receiver_sig_data_url, recX, imgCenterY, 26, 14, 100);
+      }
       drawCenteredSigName(item.nama_penerima || '________________', recX);
       doc.setFont('helvetica', 'normal');
       doc.setFontSize(6.8);
       doc.setTextColor(100, 116, 139);
-      doc.text(item.jabatan || (isSampah ? 'Petugas Sampah' : 'Security'), recX, lineY + 3.6, { align: 'center' });
+      doc.text(item.jabatan || (isUmum ? 'Penerima' : (isSampah ? 'Petugas Sampah' : 'Security')), recX, lineY + 3.6, { align: 'center' });
     }
 
     async function preparePdfAssets() {
@@ -21136,13 +21421,15 @@ window.CompFinanceKas = {
 
     async function downloadSingleKwitansiPdf() {
       if (!kwForm.nama_penerima || kwNetTotal.value <= 0) {
-        $q.notify({ type: 'warning', message: 'Isi Nama Penerima dan Nominal Gaji terlebih dahulu.' });
+        $q.notify({ type: 'warning', message: 'Isi Nama Penerima dan Nominal terlebih dahulu.' });
         return;
       }
       generatingPdf.value = true;
       try {
-        const doc = await buildSingleKwitansiPdfDoc(Object.assign({}, kwForm));
-        const fname = 'Kwitansi_Gaji_' + safeSlug(kwForm.nama_penerima) + '_' + SiwargaAPI.formatPeriodeID(kwForm.periode) + '.pdf';
+        const item = Object.assign({}, kwForm, { receiver_sig_data_url: receiverSigDataUrl.value });
+        const doc = await buildSingleKwitansiPdfDoc(item);
+        const prefix = item.jenis === 'umum' ? 'Kwitansi_Pengeluaran_' : 'Kwitansi_Gaji_';
+        const fname = prefix + safeSlug(item.nama_penerima) + '_' + (item.jenis === 'umum' ? String(item.tanggal || getLocalToday()) : SiwargaAPI.formatPeriodeID(item.periode)) + '.pdf';
         doc.save(fname);
         $q.notify({ type: 'positive', message: 'Kwitansi PDF berhasil diunduh: ' + fname });
       } catch (err) {
@@ -21154,19 +21441,22 @@ window.CompFinanceKas = {
 
     async function saveSingleKwitansiToKas() {
       if (!kwForm.nama_penerima || kwNetTotal.value <= 0) {
-        $q.notify({ type: 'warning', message: 'Isi Nama Penerima dan Nominal Gaji terlebih dahulu.' });
+        $q.notify({ type: 'warning', message: 'Isi Nama Penerima dan Nominal terlebih dahulu.' });
         return;
       }
       savingKwitansiKas.value = true;
       try {
-        const item = Object.assign({}, kwForm);
+        const item = Object.assign({}, kwForm, { receiver_sig_data_url: receiverSigDataUrl.value });
         const doc = await buildSingleKwitansiPdfDoc(item);
         const dataUri = doc.output('datauristring');
         const b64 = String(dataUri).split(',')[1] || '';
-        const fname = 'Kwitansi_Gaji_' + safeSlug(item.nama_penerima) + '_' + SiwargaAPI.formatPeriodeID(item.periode) + '.pdf';
-        const desc = String(item.uraian || buildDefaultUraian(item.jenis, item.periode, item.nama_penerima, item.jabatan)).trim() +
-          (item.no_kwitansi ? (' [' + item.no_kwitansi + ']') : '');
-        await SiwargaAPI.call('saveKasTransaction', {
+        const prefix = item.jenis === 'umum' ? 'Kwitansi_Pengeluaran_' : 'Kwitansi_Gaji_';
+        const fname = prefix + safeSlug(item.nama_penerima) + '_' + (item.jenis === 'umum' ? String(item.tanggal || getLocalToday()) : SiwargaAPI.formatPeriodeID(item.periode)) + '.pdf';
+        const rawUraian = String(item.uraian || buildDefaultUraian(item.jenis, item.periode, item.nama_penerima, item.jabatan)).trim();
+        const desc = item.tx_id
+          ? rawUraian
+          : (rawUraian + (item.no_kwitansi && rawUraian.indexOf(item.no_kwitansi) === -1 ? (' [' + item.no_kwitansi + ']') : ''));
+        const txPayload = {
           tanggal: item.tanggal || getLocalToday(),
           tipe: 'Keluar',
           kategori: item.kategori_kas || resolveDefaultKategoriForJenis(item.jenis),
@@ -21178,13 +21468,24 @@ window.CompFinanceKas = {
             mimeType: 'application/pdf',
             base64Data: 'data:application/pdf;base64,' + b64
           }
-        });
+        };
+        if (item.tx_id) {
+          txPayload.id = item.tx_id;
+        }
+        await SiwargaAPI.call('saveKasTransaction', txPayload);
         doc.save(fname);
-        $q.notify({ type: 'positive', timeout: 5000, message: 'Kwitansi tersimpan ke Google Drive, tercatat di Arus Kas, dan PDF terunduh!' });
+        $q.notify({
+          type: 'positive',
+          timeout: 5000,
+          message: item.tx_id
+            ? 'Kwitansi PDF tersimpan di Google Drive, otomatis dilampirkan sebagai Bukti transaksi ' + item.tx_id + ', dan terunduh!'
+            : 'Kwitansi tersimpan ke Google Drive, tercatat di Arus Kas, dan PDF terunduh!'
+        });
+        payrollDialog.value = false;
         await loadData();
         initBatchItems();
       } catch (err) {
-        $q.notify({ type: 'negative', message: 'Gagal menyimpan ke Kas Keluar: ' + err.message });
+        $q.notify({ type: 'negative', message: 'Gagal menyimpan kwitansi ke Kas Keluar: ' + err.message });
       } finally {
         savingKwitansiKas.value = false;
       }
@@ -21287,7 +21588,7 @@ window.CompFinanceKas = {
     onMounted(loadData);
 
     return {
-      canManage, loading, saving, filterTipe, filterBulan, periodeFilterOptions, search, mobileLimit,
+      canManage, loading, saving, filterTipe, filterBulan, filterTanpaBukti, missingBuktiCount, toggleFilterTanpaBukti, periodeFilterOptions, search, mobileLimit,
       columns, filteredRows, totals, dialog, form, uploadFile, uploadPreviewUrl, uploadSizeInfo, compressingKasUpload, kasCameraInput, kasFilePicker, triggerKasCamera, triggerKasGallery, onKasCameraPicked, onPickUploadFile, previewCurrentUpload,
       kategoriMasuk, kategoriKeluar, activeKategoriOptions,
       kategoriList, filteredKategoriList, katDialog, katFilterTipe, savingKat, katForm,
@@ -21297,8 +21598,9 @@ window.CompFinanceKas = {
       openKatDialog, resetKatForm, editKategori, submitKategori, toggleKategori,
       payrollDialog, payrollTab, payrollPeriodeOptions, payrollStaff, activePayrollStaff, savingStaff,
       generatingPdf, savingKwitansiKas, kwUraianTouched, kwOpts, kwForm, kwNetTotal, bendaharaDisplayName,
+      receiverSigCanvas, receiverSigDataUrl, startSigDraw, moveSigDraw, endSigDraw, clearReceiverSig, onToggleSignPad,
       batchForm, batchItems, selectedBatchItems, selectedBatchUnrecordedCount, selectedBatchTotal,
-      staffDraft, openPayrollDialog, openPayrollFromTx, applyStaffToKwForm, onKwAutoMetaChange, onKwJenisChange, syncKwUraianIfAuto,
+      staffDraft, openPayrollDialog, openPayrollFromTx, applyStaffToKwForm, onKwAutoMetaChange, onKwTanggalChange, onKwJenisChange, syncKwUraianIfAuto,
       initBatchItems, setBatchSelectAll, resetStaffDraft, onStaffDraftJenisChange, editStaffItem, saveStaffDraft, removeStaffItem,
       downloadSingleKwitansiPdf, saveSingleKwitansiToKas, downloadBatchKwitansiPdf, saveBatchKwitansiToKas,
       formatPeriodeLong, formatDateLongID, terbilangRupiah: SiwargaAPI.terbilangRupiah,
