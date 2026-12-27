@@ -4036,21 +4036,40 @@
           message: 'Pengaturan GPS berhasil disimpan.'
         };
       }
+      case 'savePresensiRoster': {
+        const u = needAuth();
+        const rCode = String(u.role || '').toLowerCase();
+        if (rCode !== 'superadmin' && rCode !== 'ketua_rt') throw new Error('Hanya Ketua RT & Superadmin.');
+        const kiosk = payload.kiosk_mode !== false && String(payload.kiosk_mode) !== 'false';
+        const listIn = Array.isArray(payload.roster) ? payload.roster : [];
+        db.settings.presensi_kiosk_mode = kiosk ? 'true' : 'false';
+        db.settings.presensi_roster_json = JSON.stringify(listIn);
+        saveMockDb(db);
+        return { success: true, kiosk_mode: kiosk, roster_all: listIn, message: 'Daftar petugas & mode 1 akun bersama disimpan.' };
+      }
       case 'getPresensiList': {
         const u = needAuth();
         const rCode = String(u.role || '').toLowerCase();
         const isPet = rCode === 'security' || rCode === 'kebersihan';
         const canCfg = rCode === 'superadmin' || rCode === 'ketua_rt' || String(u.role_label || '').toLowerCase() === 'ketua rt';
+        const kiosk = String(db.settings.presensi_kiosk_mode === undefined ? 'true' : db.settings.presensi_kiosk_mode) !== 'false';
+        let rosterAll = [];
+        try { rosterAll = JSON.parse(db.settings.presensi_roster_json || '[]'); } catch (e) { rosterAll = []; }
+        if (!rosterAll.length) {
+          rosterAll = (db.users || []).filter(function (x) { return (x.role === 'security' || x.role === 'kebersihan') && x.status !== 'Nonaktif'; }).map(function (x) {
+            return { id: x.id, nama: x.nama, unit_role: x.role, unit_label: x.role === 'security' ? 'Security' : 'Petugas Kebersihan', aktif: true };
+          });
+        }
         db.presensi_petugas = db.presensi_petugas || [];
-        let rows = isPet ? db.presensi_petugas.filter(function (x) { return x.user_id === u.id; }) : db.presensi_petugas.slice();
+        let rows = (isPet && !kiosk) ? db.presensi_petugas.filter(function (x) { return x.user_id === u.id; }) : db.presensi_petugas.slice();
         const todayStr = now.substring(0, 10);
         const myMasuk = rows.find(function (x) { return x.user_id === u.id && x.tanggal === todayStr && x.jenis === 'Masuk'; }) || null;
         const myPulang = rows.find(function (x) { return x.user_id === u.id && x.tanggal === todayStr && x.jenis === 'Pulang'; }) || null;
         if (payload && payload.bulan) rows = rows.filter(function (x) { return String(x.tanggal || '').indexOf(payload.bulan) === 0; });
-        const ptList = isPet ? [] : (db.users || []).filter(function (x) { return (x.role === 'security' || x.role === 'kebersihan') && x.status !== 'Nonaktif'; }).map(function (x) {
-          const m = db.presensi_petugas.find(function (r) { return r.user_id === x.id && r.tanggal === todayStr && r.jenis === 'Masuk'; }) || null;
-          const p = db.presensi_petugas.find(function (r) { return r.user_id === x.id && r.tanggal === todayStr && r.jenis === 'Pulang'; }) || null;
-          return { id: x.id, username: x.username, nama: x.nama, role: x.role, unit_label: x.role === 'security' ? 'Security' : 'Petugas Kebersihan', today_masuk: m, today_pulang: p };
+        const ptList = rosterAll.filter(function (x) { return x.aktif !== false; }).map(function (x) {
+          const m = db.presensi_petugas.find(function (r) { return (r.user_id === x.id || r.nama_petugas === x.nama) && r.tanggal === todayStr && r.jenis === 'Masuk'; }) || null;
+          const p = db.presensi_petugas.find(function (r) { return (r.user_id === x.id || r.nama_petugas === x.nama) && r.tanggal === todayStr && r.jenis === 'Pulang'; }) || null;
+          return { id: x.id, nama: x.nama, role: x.unit_role, unit_role: x.unit_role, unit_label: x.unit_role === 'kebersihan' ? 'Petugas Kebersihan' : 'Security', aktif: true, today_masuk: m, today_pulang: p };
         });
         return {
           list: rows,
@@ -4058,6 +4077,8 @@
           today_masuk: myMasuk,
           today_pulang: myPulang,
           petugas_list: ptList,
+          kiosk_mode: kiosk,
+          roster_all: canCfg ? rosterAll : [],
           gps: {
             enabled: String(db.settings.presensi_gps_enabled || 'true') !== 'false',
             strict: String(db.settings.presensi_gps_strict || 'false') === 'true',
@@ -4069,6 +4090,7 @@
           is_petugas: isPet,
           can_submit: isPet || rCode === 'superadmin',
           can_manage_config: canCfg,
+          can_manage_roster: canCfg,
           can_delete: canCfg
         };
       }
@@ -4077,31 +4099,42 @@
         const rCode = String(u.role || '').toLowerCase();
         if (rCode !== 'security' && rCode !== 'kebersihan' && rCode !== 'superadmin') throw new Error('Hanya untuk petugas.');
         db.presensi_petugas = db.presensi_petugas || [];
+        let rosterAll = [];
+        try { rosterAll = JSON.parse(db.settings.presensi_roster_json || '[]'); } catch (e) { rosterAll = []; }
+        if (!rosterAll.length) {
+          rosterAll = (db.users || []).filter(function (x) { return (x.role === 'security' || x.role === 'kebersihan') && x.status !== 'Nonaktif'; }).map(function (x) {
+            return { id: x.id, nama: x.nama, unit_role: x.role };
+          });
+        }
+        const chosen = payload.petugas_id ? rosterAll.find(function (p) { return p.id === payload.petugas_id; }) : null;
+        const tId = chosen ? chosen.id : u.id;
+        const tNama = chosen ? chosen.nama : u.nama;
+        const tRole = chosen ? chosen.unit_role : rCode;
         const b64 = (payload.photoPayload && payload.photoPayload.base64Data) || '';
         const item = {
           id: mockId('PRS'),
           tanggal: now.substring(0, 10),
           waktu_wib: now.substring(11, 19),
-          user_id: u.id,
+          user_id: tId,
           username: u.username,
-          nama_petugas: u.nama,
-          unit_role: rCode,
-          unit_label: rCode === 'security' ? 'Security' : (rCode === 'kebersihan' ? 'Petugas Kebersihan' : 'Simulasi'),
+          nama_petugas: tNama,
+          unit_role: tRole,
+          unit_label: tRole === 'kebersihan' ? 'Petugas Kebersihan' : (tRole === 'security' ? 'Security' : 'Simulasi'),
           jenis: payload.jenis || 'Masuk',
-          shift: payload.shift || 'Pagi',
+          shift: payload.shift || (tRole === 'kebersihan' ? 'Kebersihan (08.00 - 16.30)' : 'Pagi (08.00 - 20.00)'),
           foto_id: b64 ? ('data:image/jpeg;base64,' + b64) : '',
           foto_url: '',
           foto_size_kb: Math.max(1, Math.round((b64.length * 3) / 4 / 1024)),
           gps_lat: payload.gps_lat || '',
           gps_lng: payload.gps_lng || '',
           jarak_meter: payload.gps_lat ? 42 : '',
-          status_lokasi: payload.gps_lat ? 'Dalam Area' : 'GPS Tidak Aktif',
+          status_lokasi: payload.gps_lat ? 'Dalam Area' : 'Tanpa GPS',
           catatan: payload.catatan || '',
           created_at: now
         };
         db.presensi_petugas.unshift(item);
         saveMockDb(db);
-        return { success: true, item: item, message: 'Presensi ' + item.jenis + ' berhasil dicatat!' };
+        return { success: true, item: item, message: 'Presensi ' + item.jenis + ' atas nama ' + tNama + ' berhasil dicatat!' };
       }
       case 'deletePresensiPetugas': {
         const u = needAuth();
@@ -13660,6 +13693,14 @@ window.CompPresensi = {
           </div>
         </div>
         <div class="col-12 col-md-auto row q-col-gutter-xs items-center">
+          <div v-if="canManageRoster" class="col-6 col-sm-auto">
+            <q-btn
+              outline no-caps color="teal-9" icon="groups"
+              :label="'Daftar Petugas (' + petugasList.length + ')'"
+              padding="7px 14px" class="full-width bg-white"
+              @click="openRosterDialog"
+            />
+          </div>
           <div v-if="canManageConfig" class="col-6 col-sm-auto">
             <q-btn
               outline no-caps
@@ -13704,11 +13745,16 @@ window.CompPresensi = {
             <div class="col-12 col-sm">
               <div class="row items-center q-gutter-xs">
                 <q-badge color="amber-4" text-color="teal-10" class="text-weight-bold q-px-sm">
-                  {{ unitLabelSelf }}
+                  {{ useKioskPicker ? 'POS PRESENSI BERSAMA' : unitLabelSelf }}
+                </q-badge>
+                <q-badge v-if="useKioskPicker && activePetugasObj" :color="activePetugasObj.unit_role === 'security' ? 'indigo-3' : 'teal-2'" text-color="grey-10" class="text-weight-bold q-px-sm">
+                  {{ activePetugasObj.unit_label }}
                 </q-badge>
                 <span class="text-caption text-teal-1">{{ user && user.username }}</span>
               </div>
-              <div class="text-h6 text-weight-bold q-mt-xs">{{ (user && user.nama) || 'Petugas' }}</div>
+              <div class="text-h6 text-weight-bold q-mt-xs">
+                {{ useKioskPicker ? (activePetugasObj ? activePetugasObj.nama : 'Silakan Pilih Nama Petugas di Bawah') : ((user && user.nama) || 'Petugas') }}
+              </div>
               <div class="text-caption text-teal-1">{{ liveDateText }}</div>
             </div>
             <div class="col-12 col-sm-auto text-left text-sm-right">
@@ -13757,52 +13803,122 @@ window.CompPresensi = {
             </div>
           </div>
 
-          <!-- Status Kehadiran Hari Ini -->
-          <div class="row q-col-gutter-sm q-mb-md">
-            <div class="col-6">
-              <div class="q-pa-sm rounded-borders full-height" :style="todayMasuk ? 'background:#f0fdf4; border:1px solid #86efac;' : 'background:#f8fafc; border:1px solid #e2e8f0;'">
-                <div class="text-caption text-grey-7">Absen Masuk Hari Ini</div>
-                <div class="text-subtitle1 text-weight-bolder mono-num q-mt-xs" :class="todayMasuk ? 'text-green-9' : 'text-grey-5'">
-                  {{ todayMasuk ? (todayMasuk.waktu_wib.substring(0, 5) + ' WIB') : 'Belum Absen' }}
-                </div>
-                <div v-if="todayMasuk" class="text-caption text-green-8">
-                  Shift {{ todayMasuk.shift }} · {{ todayMasuk.status_lokasi }}
-                </div>
+          <!-- LANGKAH 1 (MODE 1 AKUN BERSAMA): PILIH NAMA PETUGAS -->
+          <div v-if="useKioskPicker" class="q-mb-md">
+            <div class="row items-center justify-between q-mb-xs">
+              <div class="text-subtitle2 text-weight-bold text-teal-10">
+                1. Pilih Nama Anda (Security / Kebersihan):
               </div>
+              <q-badge v-if="activePetugasObj" color="positive" class="q-px-sm">
+                Terpilih: {{ activePetugasObj.nama }}
+              </q-badge>
+              <q-badge v-else color="amber-8" text-color="white" class="q-px-sm">
+                Wajib pilih nama dulu
+              </q-badge>
             </div>
-            <div class="col-6">
-              <div class="q-pa-sm rounded-borders full-height" :style="todayPulang ? 'background:#fff7ed; border:1px solid #fdba74;' : 'background:#f8fafc; border:1px solid #e2e8f0;'">
-                <div class="text-caption text-grey-7">Absen Pulang Hari Ini</div>
-                <div class="text-subtitle1 text-weight-bolder mono-num q-mt-xs" :class="todayPulang ? 'text-deep-orange-9' : 'text-grey-5'">
-                  {{ todayPulang ? (todayPulang.waktu_wib.substring(0, 5) + ' WIB') : 'Belum Absen' }}
-                </div>
-                <div v-if="todayPulang" class="text-caption text-deep-orange-8">
-                  Shift {{ todayPulang.shift }} · {{ todayPulang.status_lokasi }}
+            <div class="row q-col-gutter-sm">
+              <div v-for="pt in petugasList" :key="pt.id" class="col-6 col-sm-4 col-md-3">
+                <div
+                  class="q-pa-sm rounded-borders cursor-pointer full-height transition-generic"
+                  :style="selectedPetugasId === pt.id
+                    ? 'background: #ecfdf5; border: 2px solid #0f766e; box-shadow: 0 2px 8px rgba(15,118,110,0.18);'
+                    : 'background: #ffffff; border: 1.5px solid #cbd5e1;'"
+                  @click="selectKioskPetugas(pt)"
+                >
+                  <div class="row no-wrap items-center justify-between q-mb-xs">
+                    <q-badge
+                      :color="pt.unit_role === 'security' ? 'indigo-8' : 'teal-8'"
+                      style="font-size: 10px;"
+                    >
+                      {{ pt.unit_role === 'security' ? 'Security' : 'Kebersihan' }}
+                    </q-badge>
+                    <q-icon
+                      v-if="selectedPetugasId === pt.id"
+                      name="check_circle" color="teal-8" size="18px"
+                    />
+                  </div>
+                  <div class="text-subtitle2 text-weight-bold text-grey-9 ellipsis" style="line-height: 1.25;">
+                    {{ pt.nama }}
+                  </div>
+                  <div class="text-caption q-mt-xs" style="font-size: 11px;">
+                    <span v-if="pt.today_masuk" class="text-green-9 text-weight-medium">
+                      Masuk {{ pt.today_masuk.waktu_wib.substring(0, 5) }}
+                    </span>
+                    <span v-else class="text-grey-6">Belum masuk</span>
+                    <span v-if="pt.today_pulang" class="text-deep-orange-9 text-weight-medium">
+                      · Pulang {{ pt.today_pulang.waktu_wib.substring(0, 5) }}
+                    </span>
+                  </div>
                 </div>
               </div>
             </div>
           </div>
 
-          <!-- Pilihan Shift (Besar & Mudah Diketuk) -->
+          <!-- Status Kehadiran Hari Ini -->
+          <div v-if="!useKioskPicker || activePetugasObj" class="row q-col-gutter-sm q-mb-md">
+            <div class="col-6">
+              <div class="q-pa-sm rounded-borders full-height" :style="effectiveTodayMasuk ? 'background:#f0fdf4; border:1px solid #86efac;' : 'background:#f8fafc; border:1px solid #e2e8f0;'">
+                <div class="text-caption text-grey-7">
+                  Absen Masuk Hari Ini{{ activePetugasObj ? (' · ' + activePetugasObj.nama) : '' }}
+                </div>
+                <div class="text-subtitle1 text-weight-bolder mono-num q-mt-xs" :class="effectiveTodayMasuk ? 'text-green-9' : 'text-grey-5'">
+                  {{ effectiveTodayMasuk ? (effectiveTodayMasuk.waktu_wib.substring(0, 5) + ' WIB') : 'Belum Absen' }}
+                </div>
+                <div v-if="effectiveTodayMasuk" class="text-caption text-green-8">
+                  {{ effectiveTodayMasuk.shift }} · {{ effectiveTodayMasuk.status_lokasi }}
+                </div>
+              </div>
+            </div>
+            <div class="col-6">
+              <div class="q-pa-sm rounded-borders full-height" :style="effectiveTodayPulang ? 'background:#fff7ed; border:1px solid #fdba74;' : 'background:#f8fafc; border:1px solid #e2e8f0;'">
+                <div class="text-caption text-grey-7">
+                  Absen Pulang Hari Ini{{ activePetugasObj ? (' · ' + activePetugasObj.nama) : '' }}
+                </div>
+                <div class="text-subtitle1 text-weight-bolder mono-num q-mt-xs" :class="effectiveTodayPulang ? 'text-deep-orange-9' : 'text-grey-5'">
+                  {{ effectiveTodayPulang ? (effectiveTodayPulang.waktu_wib.substring(0, 5) + ' WIB') : 'Belum Absen' }}
+                </div>
+                <div v-if="effectiveTodayPulang" class="text-caption text-deep-orange-8">
+                  {{ effectiveTodayPulang.shift }} · {{ effectiveTodayPulang.status_lokasi }}
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Pilihan Shift & Jam Bertugas (Besar & Mudah Diketuk) -->
           <div class="q-mb-md">
-            <div class="text-caption text-weight-bold text-grey-8 q-mb-xs">Pilih Shift Bertugas:</div>
-            <div class="row q-col-gutter-xs">
-              <div v-for="sh in shiftOptions" :key="sh" class="col-4 col-sm-auto">
+            <div class="text-subtitle2 text-weight-bold text-grey-9 q-mb-xs">
+              {{ useKioskPicker ? '2. Pilih Shift & Jam Bertugas:' : 'Pilih Shift & Jam Bertugas:' }}
+            </div>
+            <div class="row q-col-gutter-sm">
+              <div
+                v-for="sh in visibleShiftOptions"
+                :key="sh.value"
+                :class="visibleShiftOptions.length === 1 ? 'col-12 col-sm-6' : (visibleShiftOptions.length === 2 ? 'col-6' : 'col-12 col-sm-4')"
+              >
                 <q-btn
-                  :unelevated="selectedShift === sh"
-                  :outline="selectedShift !== sh"
+                  :unelevated="selectedShift === sh.value"
+                  :outline="selectedShift !== sh.value"
                   no-caps
-                  :color="selectedShift === sh ? 'teal-8' : 'grey-7'"
-                  :label="'Shift ' + sh"
-                  class="full-width q-px-md"
-                  padding="8px 14px"
-                  @click="selectedShift = sh"
-                />
+                  :color="selectedShift === sh.value ? 'teal-8' : 'grey-8'"
+                  class="full-width"
+                  style="min-height: 54px; border-radius: 10px;"
+                  @click="selectedShift = sh.value"
+                >
+                  <div class="column items-center">
+                    <div class="text-weight-bold" style="font-size: 13.5px; line-height: 1.2;">{{ sh.title }}</div>
+                    <div class="text-caption" :style="selectedShift === sh.value ? 'opacity: 0.92; font-size: 11.5px;' : 'color: #64748b; font-size: 11.5px;'">
+                      {{ sh.jam }}
+                    </div>
+                  </div>
+                </q-btn>
               </div>
             </div>
           </div>
 
           <!-- 2 Tombol Besar Absen Masuk & Absen Pulang -->
+          <div class="text-subtitle2 text-weight-bold text-grey-9 q-mb-xs" v-if="useKioskPicker">
+            3. Ketuk Tombol Absen &amp; Ambil Foto Selfie:
+          </div>
           <div class="row q-col-gutter-md">
             <div class="col-12 col-sm-6">
               <q-btn
@@ -13901,7 +14017,7 @@ window.CompPresensi = {
       <q-card flat class="surface-card">
         <q-card-section :class="$q.screen.lt.sm ? 'q-pa-sm' : 'q-pa-md'">
           <div class="text-subtitle2 text-weight-bold text-grey-9 q-mb-sm">
-            {{ isPetugas ? 'Riwayat Presensi Saya' : 'Rekap & Log Presensi Petugas' }}
+            {{ isPetugas ? (useKioskPicker ? 'Riwayat Presensi Pos GKA' : 'Riwayat Presensi Saya') : 'Rekap & Log Presensi Petugas' }}
           </div>
 
           <!-- Kartu Ringkasan -->
@@ -14100,10 +14216,10 @@ window.CompPresensi = {
             <div class="row no-wrap items-center justify-between">
               <div class="col q-pr-sm">
                 <div class="text-subtitle1 text-weight-bold leading-tight">
-                  Selfie Presensi {{ captureJenis }} · Shift {{ selectedShift }}
+                  Selfie {{ captureJenis }} · {{ activeTargetNama }}
                 </div>
                 <div class="text-caption" style="opacity: 0.94;">
-                  {{ !capturedPreview ? 'Langkah 1/2: Posisikan wajah lalu tekan tombol AMBIL FOTO di bawah' : 'Langkah 2/2: Periksa hasil foto lalu tekan KIRIM PRESENSI' }}
+                  {{ selectedShift }} · {{ !capturedPreview ? 'Langkah 1/2: Tekan AMBIL FOTO di bawah' : 'Langkah 2/2: Cek foto lalu tekan KIRIM' }}
                 </div>
               </div>
               <div class="col-auto">
@@ -14393,6 +14509,121 @@ window.CompPresensi = {
           </q-card-actions>
         </q-card>
       </q-dialog>
+
+      <!-- DIALOG KELOLA DAFTAR PETUGAS & MODE 1 AKUN BERSAMA (KETUA RT & SUPERADMIN) -->
+      <q-dialog v-model="rosterDialog" :maximized="$q.screen.lt.sm">
+        <q-card
+          class="column no-wrap bg-white"
+          :style="$q.screen.lt.sm ? 'width:100vw; max-width:100vw; height:100dvh;' : 'width: 600px; max-width: 96vw; max-height: 90dvh; border-radius: 14px;'"
+        >
+          <q-card-section class="col-auto bg-teal-9 text-white row no-wrap items-center justify-between q-py-sm q-px-md">
+            <div>
+              <div class="text-subtitle1 text-weight-bold">Kelola Daftar Petugas &amp; Mode 1 Akun Bersama</div>
+              <div class="text-caption text-teal-2">Atur nama Security &amp; Petugas Kebersihan untuk dipilih langsung di PC/HP Pos Security</div>
+            </div>
+            <q-btn flat round dense icon="close" color="white" v-close-popup />
+          </q-card-section>
+
+          <q-card-section class="col scroll q-pa-md">
+            <!-- Saklar Mode 1 Akun Bersama -->
+            <div
+              class="q-pa-sm q-px-md rounded-borders q-mb-md row items-center justify-between q-col-gutter-sm"
+              :style="rosterKioskForm
+                ? 'background: #f0fdf4; border: 1.5px solid #22c55e;'
+                : 'background: #f8fafc; border: 1.5px solid #cbd5e1;'"
+            >
+              <div class="col">
+                <div class="row items-center q-gutter-xs">
+                  <span class="text-subtitle2 text-weight-bold text-grey-9">Mode 1 Akun Dipakai Rame-Rame</span>
+                  <q-badge :color="rosterKioskForm ? 'positive' : 'grey-6'" style="font-size: 10px;">
+                    {{ rosterKioskForm ? 'AKTIF (ON)' : 'NONAKTIF (OFF)' }}
+                  </q-badge>
+                </div>
+                <div class="text-caption text-grey-7 q-mt-xs">
+                  {{ rosterKioskForm
+                    ? 'Cukup login 1 akun di PC/HP Pos Security. Petugas tinggal pilih nama & shift lalu foto selfie.'
+                    : 'Setiap petugas harus login memakai akun & PIN masing-masing.' }}
+                </div>
+              </div>
+              <div class="col-auto">
+                <q-toggle v-model="rosterKioskForm" color="positive" keep-color :label="rosterKioskForm ? 'ON' : 'OFF'" class="text-weight-bold" />
+              </div>
+            </div>
+
+            <!-- Form Tambah Petugas Baru -->
+            <div class="q-pa-sm rounded-borders bg-grey-1 q-mb-md" style="border: 1px solid #e2e8f0;">
+              <div class="text-caption text-weight-bold text-grey-8 q-mb-xs">Tambah Nama Petugas Baru:</div>
+              <div class="row q-col-gutter-xs items-center">
+                <div class="col-12 col-sm-6">
+                  <q-input
+                    v-model.trim="newPetugasNama"
+                    outlined dense bg-color="white"
+                    placeholder="Nama petugas (misal: Pak Asep)"
+                    @keyup.enter="addRosterItem"
+                  />
+                </div>
+                <div class="col-7 col-sm-4">
+                  <q-select
+                    v-model="newPetugasUnit"
+                    :options="[{ label: 'Security', value: 'security' }, { label: 'Petugas Kebersihan', value: 'kebersihan' }]"
+                    option-value="value" option-label="label"
+                    emit-value map-options outlined dense bg-color="white"
+                  />
+                </div>
+                <div class="col-5 col-sm-2">
+                  <q-btn unelevated no-caps color="teal-8" icon="add" label="Tambah" class="full-width" style="height: 40px;" @click="addRosterItem" />
+                </div>
+              </div>
+            </div>
+
+            <!-- Daftar Petugas Terdaftar -->
+            <div class="text-caption text-weight-bold text-grey-8 q-mb-xs">
+              Daftar Petugas ({{ rosterItemsForm.length }} orang):
+            </div>
+            <div v-if="!rosterItemsForm.length" class="text-center q-pa-md bg-amber-1 text-amber-10 rounded-borders text-caption">
+              Belum ada nama petugas. Tambahkan minimal 1 nama Security atau Petugas Kebersihan di atas.
+            </div>
+            <div v-else class="q-gutter-xs">
+              <div
+                v-for="(item, idx) in rosterItemsForm"
+                :key="item.id || idx"
+                class="q-pa-xs q-px-sm rounded-borders row items-center q-col-gutter-xs"
+                :style="item.aktif ? 'background: #ffffff; border: 1px solid #cbd5e1;' : 'background: #f1f5f9; border: 1px dashed #cbd5e1; opacity: 0.72;'"
+              >
+                <div class="col-12 col-sm-5">
+                  <q-input v-model.trim="item.nama" outlined dense bg-color="white" placeholder="Nama petugas" />
+                </div>
+                <div class="col-7 col-sm-4">
+                  <q-select
+                    v-model="item.unit_role"
+                    :options="[{ label: 'Security', value: 'security' }, { label: 'Petugas Kebersihan', value: 'kebersihan' }]"
+                    option-value="value" option-label="label"
+                    emit-value map-options outlined dense bg-color="white"
+                  />
+                </div>
+                <div class="col-3 col-sm-2 text-center">
+                  <q-toggle v-model="item.aktif" dense color="positive" :label="item.aktif ? 'Aktif' : 'Off'" />
+                </div>
+                <div class="col-2 col-sm-1 text-right">
+                  <q-btn flat round dense size="sm" icon="delete" color="negative" @click="removeRosterItem(idx)" />
+                </div>
+              </div>
+            </div>
+
+            <div class="q-mt-md q-pa-sm rounded-borders bg-blue-1 text-blue-10 text-caption">
+              <strong>Jadwal Shift GKA:</strong><br/>
+              • Security: <strong>Shift Pagi (08.00 - 20.00)</strong> &amp; <strong>Shift Malam (20.00 - 08.00)</strong><br/>
+              • Petugas Kebersihan: <strong>08.00 - 16.30</strong> (otomatis terpilih saat nama petugas kebersihan diklik)
+            </div>
+          </q-card-section>
+
+          <q-separator />
+          <q-card-actions class="col-auto bg-grey-1 q-px-md q-py-sm justify-end q-gutter-sm">
+            <q-btn outline no-caps color="grey-7" label="Batal" class="bg-white" v-close-popup />
+            <q-btn unelevated no-caps color="teal-8" icon="save" label="Simpan Daftar Petugas" :loading="savingRoster" @click="saveRosterConfig" />
+          </q-card-actions>
+        </q-card>
+      </q-dialog>
     </div>
   `,
   setup(props) {
@@ -14407,12 +14638,16 @@ window.CompPresensi = {
 
     const list = ref([]);
     const petugasList = ref([]);
+    const rosterAll = ref([]);
+    const kioskMode = ref(true);
+    const selectedPetugasId = ref('');
     const todayDateStr = ref(getLocalTodayStr());
     const todayMasuk = ref(null);
     const todayPulang = ref(null);
     const isPetugas = ref(false);
     const canSubmit = ref(false);
     const canManageConfig = ref(false);
+    const canManageRoster = ref(false);
     const canDelete = ref(false);
 
     const gpsConfig = reactive({
@@ -14461,8 +14696,59 @@ window.CompPresensi = {
       return (props.user && props.user.role_label) || 'Petugas';
     });
 
-    const shiftOptions = computed(() => ['Reguler', 'Pagi', 'Malam']);
-    const selectedShift = ref('Reguler');
+    const useKioskPicker = computed(() => Boolean(kioskMode.value && petugasList.value.length > 0));
+    const activePetugasObj = computed(() => {
+      if (!useKioskPicker.value || !selectedPetugasId.value) return null;
+      return petugasList.value.find(p => p.id === selectedPetugasId.value) || null;
+    });
+    const activeTargetNama = computed(() => {
+      if (activePetugasObj.value) return activePetugasObj.value.nama;
+      return (props.user && props.user.nama) || 'Petugas';
+    });
+    const activeTargetUnitLabel = computed(() => {
+      if (activePetugasObj.value) return activePetugasObj.value.unit_label;
+      return unitLabelSelf.value;
+    });
+    const effectiveTodayMasuk = computed(() => {
+      if (useKioskPicker.value) return activePetugasObj.value ? activePetugasObj.value.today_masuk : null;
+      return todayMasuk.value;
+    });
+    const effectiveTodayPulang = computed(() => {
+      if (useKioskPicker.value) return activePetugasObj.value ? activePetugasObj.value.today_pulang : null;
+      return todayPulang.value;
+    });
+
+    const ALL_SHIFT_OPTIONS = [
+      { value: 'Pagi (08.00 - 20.00)', title: 'SHIFT PAGI', jam: '08.00 - 20.00', unit: 'security' },
+      { value: 'Malam (20.00 - 08.00)', title: 'SHIFT MALAM', jam: '20.00 - 08.00', unit: 'security' },
+      { value: 'Kebersihan (08.00 - 16.30)', title: 'PETUGAS KEBERSIHAN', jam: '08.00 - 16.30', unit: 'kebersihan' }
+    ];
+
+    function suggestDefaultShift(unitRole) {
+      if (unitRole === 'kebersihan') return 'Kebersihan (08.00 - 16.30)';
+      let wibHour = new Date().getHours();
+      try {
+        const hStr = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Jakarta', hour: '2-digit', hour12: false }).format(new Date());
+        wibHour = parseInt(hStr, 10);
+      } catch (e) {}
+      return (wibHour >= 5 && wibHour < 18) ? 'Pagi (08.00 - 20.00)' : 'Malam (20.00 - 08.00)';
+    }
+
+    const visibleShiftOptions = computed(() => {
+      const unit = activePetugasObj.value
+        ? activePetugasObj.value.unit_role
+        : (!useKioskPicker.value ? String((props.user && props.user.role) || '').toLowerCase() : '');
+      if (unit === 'security') return ALL_SHIFT_OPTIONS.filter(s => s.unit === 'security');
+      if (unit === 'kebersihan') return ALL_SHIFT_OPTIONS.filter(s => s.unit === 'kebersihan');
+      return ALL_SHIFT_OPTIONS;
+    });
+
+    const selectedShift = ref(suggestDefaultShift('security'));
+
+    function selectKioskPetugas(pt) {
+      selectedPetugasId.value = pt.id;
+      selectedShift.value = suggestDefaultShift(pt.unit_role);
+    }
 
     // State GPS HP Petugas
     const gpsLoading = ref(false);
@@ -14607,6 +14893,10 @@ window.CompPresensi = {
     }
 
     async function openSelfieDialog(jenis) {
+      if (useKioskPicker.value && !activePetugasObj.value) {
+        $q.notify({ type: 'warning', icon: 'person_search', message: 'Silakan pilih Nama Petugas terlebih dahulu!' });
+        return;
+      }
       captureJenis.value = jenis;
       captureCatatan.value = '';
       capturedPreview.value = '';
@@ -14647,8 +14937,8 @@ window.CompPresensi = {
       const fontLg = Math.max(13, Math.round(w * 0.024));
       const fontSm = Math.max(11, Math.round(w * 0.019));
       ctx.font = 'bold ' + fontLg + 'px sans-serif';
-      const namaTxt = ((props.user && props.user.nama) || 'Petugas') + ' (' + unitLabelSelf.value + ') · ' + captureJenis.value.toUpperCase() + ' · Shift ' + selectedShift.value;
-      ctx.fillText(namaTxt.slice(0, 62), 12, h - barH + fontLg + 8);
+      const namaTxt = activeTargetNama.value + ' (' + activeTargetUnitLabel.value + ') · ' + captureJenis.value.toUpperCase() + ' · ' + selectedShift.value;
+      ctx.fillText(namaTxt.slice(0, 68), 12, h - barH + fontLg + 8);
       ctx.font = fontSm + 'px sans-serif';
       ctx.fillStyle = '#e2e8f0';
       const timeTxt = liveDateText.value + ' · ' + liveClockText.value + ' WIB · SIWARGA GKA';
@@ -14725,6 +15015,7 @@ window.CompPresensi = {
       submitting.value = true;
       try {
         const res = await SiwargaAPI.call('submitPresensiPetugas', {
+          petugas_id: activePetugasObj.value ? activePetugasObj.value.id : '',
           jenis: captureJenis.value,
           shift: selectedShift.value,
           catatan: captureCatatan.value,
@@ -14734,8 +15025,11 @@ window.CompPresensi = {
           device_info: (navigator.userAgent || '').slice(0, 100),
           photoPayload: capturedPayload.value
         });
-        $q.notify({ type: 'positive', message: (res && res.message) || 'Presensi berhasil dicatat!' });
+        $q.notify({ type: 'positive', timeout: 4500, message: (res && res.message) || 'Presensi berhasil dicatat!' });
         selfieDialog.value = false;
+        if (useKioskPicker.value) {
+          selectedPetugasId.value = '';
+        }
         loadPresensi();
       } catch (err) {
         $q.notify({ type: 'negative', message: (err && err.message) || 'Gagal mengirim presensi.' });
@@ -14839,23 +15133,94 @@ window.CompPresensi = {
       }
     }
 
+    // Kelola Daftar Petugas & Mode 1 Akun Bersama (Ketua RT & Superadmin)
+    const rosterDialog = ref(false);
+    const savingRoster = ref(false);
+    const rosterKioskForm = ref(true);
+    const rosterItemsForm = ref([]);
+    const newPetugasNama = ref('');
+    const newPetugasUnit = ref('security');
+
+    function openRosterDialog() {
+      rosterKioskForm.value = Boolean(kioskMode.value);
+      const src = (rosterAll.value && rosterAll.value.length) ? rosterAll.value : petugasList.value;
+      rosterItemsForm.value = src.map(p => ({
+        id: p.id || ('PTG-' + Date.now().toString(36)),
+        nama: p.nama || '',
+        unit_role: (p.unit_role || p.role) === 'kebersihan' ? 'kebersihan' : 'security',
+        aktif: p.aktif !== false
+      }));
+      newPetugasNama.value = '';
+      newPetugasUnit.value = 'security';
+      rosterDialog.value = true;
+    }
+
+    function addRosterItem() {
+      const nama = String(newPetugasNama.value || '').trim();
+      if (!nama) {
+        $q.notify({ type: 'warning', message: 'Isi nama petugas terlebih dahulu.' });
+        return;
+      }
+      rosterItemsForm.value.push({
+        id: 'PTG-' + Date.now().toString(36).toUpperCase() + '-' + (rosterItemsForm.value.length + 1),
+        nama: nama,
+        unit_role: newPetugasUnit.value === 'kebersihan' ? 'kebersihan' : 'security',
+        aktif: true
+      });
+      newPetugasNama.value = '';
+    }
+
+    function removeRosterItem(idx) {
+      rosterItemsForm.value.splice(idx, 1);
+    }
+
+    async function saveRosterConfig() {
+      const cleaned = rosterItemsForm.value.filter(x => String(x.nama || '').trim());
+      if (rosterKioskForm.value && !cleaned.some(x => x.aktif)) {
+        $q.notify({ type: 'warning', message: 'Tambahkan minimal 1 petugas aktif untuk Mode 1 Akun Bersama.' });
+        return;
+      }
+      savingRoster.value = true;
+      try {
+        const res = await SiwargaAPI.call('savePresensiRoster', {
+          kiosk_mode: rosterKioskForm.value,
+          roster: cleaned
+        });
+        $q.notify({ type: 'positive', message: (res && res.message) || 'Daftar petugas berhasil disimpan.' });
+        rosterDialog.value = false;
+        loadPresensi();
+      } catch (err) {
+        $q.notify({ type: 'negative', message: (err && err.message) || 'Gagal menyimpan daftar petugas.' });
+      } finally {
+        savingRoster.value = false;
+      }
+    }
+
     async function loadPresensi() {
       loading.value = true;
       try {
         const res = await SiwargaAPI.call('getPresensiList', { bulan: filterBulan.value });
         list.value = (res && res.list) || [];
         petugasList.value = (res && res.petugas_list) || [];
+        rosterAll.value = (res && res.roster_all) || [];
+        kioskMode.value = res && res.kiosk_mode !== undefined ? Boolean(res.kiosk_mode) : true;
         todayDateStr.value = (res && res.today) || getLocalTodayStr();
         todayMasuk.value = (res && res.today_masuk) || null;
         todayPulang.value = (res && res.today_pulang) || null;
         isPetugas.value = Boolean(res && res.is_petugas);
         canSubmit.value = Boolean(res && res.can_submit);
         canManageConfig.value = Boolean(res && res.can_manage_config);
+        canManageRoster.value = Boolean(res && res.can_manage_roster);
         canDelete.value = Boolean(res && res.can_delete);
         if (res && res.gps) Object.assign(gpsConfig, res.gps);
         recomputeGpsDistance();
+        if (selectedPetugasId.value && !petugasList.value.some(p => p.id === selectedPetugasId.value)) {
+          selectedPetugasId.value = '';
+        }
         if (isPetugas.value) {
-          selectedShift.value = shiftOptions.value[0];
+          if (!useKioskPicker.value) {
+            selectedShift.value = suggestDefaultShift(String((props.user && props.user.role) || '').toLowerCase());
+          }
           if (gpsConfig.enabled) detectGpsLocation();
         }
       } catch (err) {
@@ -15073,16 +15438,18 @@ window.CompPresensi = {
 
     return {
       loading, submitting, exportingExcel, exportingPdf, showTestPunch,
-      list, petugasList, todayDateStr, todayMasuk, todayPulang,
-      isPetugas, canSubmit, canManageConfig, canDelete, gpsConfig,
+      list, petugasList, rosterAll, kioskMode, selectedPetugasId, todayDateStr, todayMasuk, todayPulang,
+      useKioskPicker, activePetugasObj, activeTargetNama, activeTargetUnitLabel, effectiveTodayMasuk, effectiveTodayPulang, selectKioskPetugas,
+      isPetugas, canSubmit, canManageConfig, canManageRoster, canDelete, gpsConfig,
       filterBulan, filterUnit, filterJenis, searchText,
-      liveClockText, liveDateText, unitLabelSelf, shiftOptions, selectedShift,
+      liveClockText, liveDateText, unitLabelSelf, visibleShiftOptions, selectedShift,
       gpsLoading, gpsStatusColor, gpsStatusIcon, gpsStatusTitle, gpsStatusSubtitle, gpsStatusBannerStyle, detectGpsLocation,
       selfieDialog, captureJenis, captureCatatan, cameraVideoRef, nativeCameraInputRef,
       cameraActive, cameraError, capturedPreview, capturedPayload, capturedSizeKb,
       openSelfieDialog, captureFromVideo, triggerNativeCamera, onNativeCameraPicked, retakeSelfie, stopCameraStream, submitPresensi,
       previewDialog, previewItem, previewLoading, previewDataUrl, previewError, openSelfiePreview,
       gpsConfigDialog, savingGpsConfig, detectingPin, gpsForm, openGpsConfigDialog, fillGpsConfigFromCurrentLocation, saveGpsConfig,
+      rosterDialog, savingRoster, rosterKioskForm, rosterItemsForm, newPetugasNama, newPetugasUnit, openRosterDialog, addRosterItem, removeRosterItem, saveRosterConfig,
       filteredList, summary, tableColumns, lokasiColor, lokasiIcon,
       loadPresensi, deletePresensi, exportPresensiExcel, exportPresensiPdf,
       formatDateID: SiwargaAPI.formatDateID
