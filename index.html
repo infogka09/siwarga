@@ -14336,7 +14336,7 @@ window.CompPresensi = {
                       <td class="text-center q-pa-xs mono-num text-weight-bold text-grey-8" style="border: 1px solid #e2e8f0;">{{ p.pulang }}x</td>
                       <td class="text-center q-pa-xs mono-num text-weight-bold text-indigo-10" style="border: 1px solid #e2e8f0;">{{ p.totalJamLabel }}</td>
                       <td class="text-center q-pa-xs mono-num" style="border: 1px solid #e2e8f0;">
-                        <q-badge v-if="p.telatCount > 0" color="amber-9">{{ p.telatCount }}x</q-badge>
+                        <q-badge v-if="p.telatCount > 0" color="negative">{{ p.telatCount }}x</q-badge>
                         <span v-else class="text-green-8">0</span>
                       </td>
                       <td class="text-center q-pa-xs" style="border: 1px solid #e2e8f0;">
@@ -14395,12 +14395,12 @@ window.CompPresensi = {
                             style="border: 1px solid #dcfce7;"
                           >
                             <div class="col cursor-pointer" @click="openSelfiePreview(r)">
-                              <div class="text-body2 text-weight-bold text-grey-9 leading-tight">
+                              <div class="text-body2 text-weight-bold leading-tight" :class="(r._meta && r._meta.lateMin > 0) ? 'text-negative' : 'text-grey-9'">
                                 - {{ r.nama_petugas }}
                               </div>
-                              <div class="text-caption text-green-9 mono-num" style="font-size: 11px;">
+                              <div class="text-caption mono-num" :class="(r._meta && r._meta.lateMin > 0) ? 'text-negative text-weight-bold' : 'text-green-9'" style="font-size: 11px;">
                                 {{ shortTimeWib(r.waktu_wib) }} WIB
-                                <span v-if="r._meta && r._meta.lateMin > 0" class="text-amber-10 text-weight-bold"> · Telat +{{ formatDurationHM(r._meta.lateMin) }}</span>
+                                <span v-if="r._meta && r._meta.lateMin > 0"> · Telat +{{ formatDurationHM(r._meta.lateMin) }}</span>
                                 <span v-if="gpsConfig.enabled && r.status_lokasi === 'Di Luar Area'" class="text-deep-orange-9 text-weight-bold"> · Luar Area</span>
                               </div>
                               <div v-if="r.catatan" class="text-caption text-grey-7 text-italic" style="font-size: 11px;">
@@ -16143,7 +16143,7 @@ window.CompPresensi = {
           ['REKAP PRESENSI HARIAN PER SHIFT (SECURITY & PETUGAS KEBERSIHAN)'],
           [namaRt + ' · ' + namaLingk + ' | Periode: ' + periodeLabel + ' | Dicetak: ' + cetakLabel],
           [],
-          ['No', 'Hari', 'Tanggal', 'Shift', 'Grup Hari & Shift', 'Masuk', 'Jml Masuk', 'Pulang & Durasi', 'Jml Pulang']
+          ['No', 'Hari', 'Tanggal', 'Shift', 'Grup Hari & Shift', 'Masuk', 'Jml Masuk', 'Pulang', 'Durasi Kerja', 'Jml Pulang']
         ];
         groupedDailyPresensi.value.forEach((g, idx) => {
           const masukLines = g.masuk.map(r => {
@@ -16151,13 +16151,16 @@ window.CompPresensi = {
             const cat = r.catatan ? ('\n  Catatan: ' + r.catatan) : '';
             return '- ' + r.nama_petugas + ' (' + formatItemTimeLabel(r, g.tanggal) + late + ')' + cat;
           });
-          const pulangLines = g.keluar.map(r => {
-            const dur = (r._meta && r._meta.durationMin > 0) ? (' · ' + formatDurationHM(r._meta.durationMin)) : '';
+          const pulangLines = [];
+          const durasiLines = [];
+          g.keluar.forEach(r => {
             const cat = r.catatan ? ('\n  Catatan: ' + r.catatan) : '';
-            return '- ' + r.nama_petugas + ' (' + formatItemTimeLabel(r, g.tanggal) + dur + ')' + cat;
+            pulangLines.push('- ' + r.nama_petugas + ' (' + formatItemTimeLabel(r, g.tanggal) + ')' + cat);
+            durasiLines.push((r._meta && r._meta.durationMin > 0 ? formatDurationHM(r._meta.durationMin) : '-') + (r.catatan ? '\n' : ''));
           });
           g.pendingPulang.forEach(p => {
             pulangLines.push('- ' + p.nama_petugas + ' (' + (p.status === 'missing' ? 'Belum absen pulang' : 'Sedang bertugas') + ')');
+            durasiLines.push(p.status === 'missing' ? '-' : 'Berjalan');
           });
           aoaGrouped.push([
             idx + 1,
@@ -16168,6 +16171,7 @@ window.CompPresensi = {
             masukLines.length ? masukLines.join('\n') : '-',
             g.masuk.length,
             pulangLines.length ? pulangLines.join('\n') : '-',
+            durasiLines.length ? durasiLines.join('\n') : '-',
             g.keluar.length
           ]);
         });
@@ -16196,8 +16200,8 @@ window.CompPresensi = {
           window.XLSX.utils.book_append_sheet(wb, wsPetugas, 'Ringkasan Petugas');
 
           const wsGroup = window.XLSX.utils.aoa_to_sheet(aoaGrouped);
-          wsGroup['!cols'] = [{ wch: 5 }, { wch: 10 }, { wch: 11 }, { wch: 28 }, { wch: 42 }, { wch: 36 }, { wch: 11 }, { wch: 38 }, { wch: 11 }];
-          wsGroup['!merges'] = [{ s: { r: 0, c: 0 }, e: { r: 0, c: 8 } }, { s: { r: 1, c: 0 }, e: { r: 1, c: 8 } }];
+          wsGroup['!cols'] = [{ wch: 5 }, { wch: 10 }, { wch: 11 }, { wch: 28 }, { wch: 42 }, { wch: 36 }, { wch: 11 }, { wch: 32 }, { wch: 14 }, { wch: 11 }];
+          wsGroup['!merges'] = [{ s: { r: 0, c: 0 }, e: { r: 0, c: 9 } }, { s: { r: 1, c: 0 }, e: { r: 1, c: 9 } }];
           window.XLSX.utils.book_append_sheet(wb, wsGroup, 'Rekap Per Hari');
 
           const wsDetail = window.XLSX.utils.aoa_to_sheet(aoaDetail);
@@ -16289,10 +16293,9 @@ window.CompPresensi = {
         const formatPulangCell = (g) => {
           const lines = [];
           (g.keluar || []).forEach(r => {
-            const dur = (r._meta && r._meta.durationMin > 0) ? (' · ' + formatDurationHM(r._meta.durationMin)) : '';
             const flag = (gpsConfig.enabled && r.status_lokasi === 'Di Luar Area') ? ' [Luar Area]' : '';
             const cat = r.catatan ? ('\n  Catatan: ' + r.catatan) : '';
-            lines.push('- ' + r.nama_petugas + ' (' + formatItemTimeLabel(r, g.tanggal) + dur + ')' + flag + cat);
+            lines.push('- ' + r.nama_petugas + ' (' + formatItemTimeLabel(r, g.tanggal) + ')' + flag + cat);
           });
           (g.pendingPulang || []).forEach(p => {
             lines.push('- ' + p.nama_petugas + ' (' + (p.status === 'missing' ? 'Belum absen pulang' : 'Sedang bertugas') + ')');
@@ -16300,24 +16303,94 @@ window.CompPresensi = {
           return lines.length ? lines.join('\n') : '-';
         };
 
+        const formatDurasiCell = (g) => {
+          const lines = [];
+          (g.keluar || []).forEach(r => {
+            const dur = (r._meta && r._meta.durationMin > 0) ? formatDurationHM(r._meta.durationMin) : '-';
+            lines.push(dur + (r.catatan ? '\n ' : ''));
+          });
+          (g.pendingPulang || []).forEach(p => {
+            lines.push(p.status === 'missing' ? '-' : 'Berjalan');
+          });
+          return lines.length ? lines.join('\n') : '-';
+        };
+
         doc.autoTable({
           startY: 47,
           margin: { left: 12, right: 12, bottom: 16 },
-          head: [['No', 'Hari, Tanggal & Shift', 'Masuk', 'Pulang & Durasi']],
+          head: [['No', 'Hari, Tanggal & Shift', 'Masuk', 'Pulang', 'Durasi']],
           body: groupedDailyPresensi.value.map((g, i) => [
             i + 1,
             g.headerTitle,
             formatMasukCell(g),
-            formatPulangCell(g)
+            formatPulangCell(g),
+            formatDurasiCell(g)
           ]),
           theme: 'grid',
-          styles: { fontSize: 8.2, cellPadding: 2.5, textColor: [30, 41, 59], valign: 'top', lineColor: [203, 213, 225], lineWidth: 0.25 },
+          styles: { fontSize: 8, cellPadding: 2.4, textColor: [30, 41, 59], valign: 'top', lineColor: [203, 213, 225], lineWidth: 0.25 },
           headStyles: { fillColor: [15, 118, 110], textColor: [255, 255, 255], fontStyle: 'bold', valign: 'middle' },
           columnStyles: {
-            0: { cellWidth: 9, halign: 'center' },
-            1: { cellWidth: 59, fontStyle: 'bold', textColor: [17, 94, 89] },
+            0: { cellWidth: 8, halign: 'center' },
+            1: { cellWidth: 46, fontStyle: 'bold', textColor: [17, 94, 89] },
             2: { cellWidth: 58 },
-            3: { cellWidth: 60 }
+            3: { cellWidth: 49 },
+            4: { cellWidth: 25, halign: 'center', fontStyle: 'bold', textColor: [49, 46, 129] }
+          },
+          willDrawCell: (data) => {
+            if (data.section === 'body' && (data.column.index === 2 || data.column.index === 3 || data.column.index === 4)) {
+              const joined = (data.cell.text || []).join('\n');
+              if (joined.includes('Telat +') || joined.includes('Belum absen pulang') || joined.includes('Sedang bertugas') || joined.includes('Berjalan')) {
+                data.cell._customLines = data.cell.text.slice();
+                data.cell.text = [];
+              }
+            }
+          },
+          didDrawCell: (data) => {
+            if (data.section === 'body' && data.cell._customLines && data.cell._customLines.length) {
+              const lines = data.cell._customLines;
+              const fontSizePt = data.cell.styles.fontSize || 8;
+              const fontSizeMm = fontSizePt / doc.internal.scaleFactor;
+              const lineHeightMm = fontSizeMm * doc.getLineHeightFactor();
+              const padTop = data.cell.padding('top');
+              const padLeft = data.cell.padding('left');
+              const isCentered = data.cell.styles.halign === 'center';
+              const textX = isCentered ? (data.cell.x + data.cell.width / 2) : (data.cell.x + padLeft);
+              let y = data.cell.y + padTop + fontSizeMm * 0.85;
+              let prevRed = false;
+
+              doc.setFontSize(fontSizePt);
+              lines.forEach((ln) => {
+                const s = String(ln || '');
+                const isNewBullet = s.startsWith('- ');
+                const isNote = s.trimStart().startsWith('Catatan:');
+                const hasRed = s.includes('Telat +') || s.includes('Belum absen pulang');
+                const hasBlue = s.includes('Sedang bertugas') || s.trim() === 'Berjalan';
+
+                let useRed = hasRed || (!isNewBullet && !isNote && prevRed);
+                if (useRed) {
+                  doc.setTextColor(220, 38, 38);
+                  doc.setFont('helvetica', 'bold');
+                } else if (hasBlue) {
+                  doc.setTextColor(37, 99, 235);
+                  doc.setFont('helvetica', 'italic');
+                } else if (isNote) {
+                  doc.setTextColor(100, 116, 139);
+                  doc.setFont('helvetica', 'italic');
+                } else if (data.column.index === 4) {
+                  doc.setTextColor(49, 46, 129);
+                  doc.setFont('helvetica', 'bold');
+                } else {
+                  doc.setTextColor(30, 41, 59);
+                  doc.setFont('helvetica', 'normal');
+                }
+                doc.text(s, textX, y, isCentered ? { align: 'center' } : undefined);
+                prevRed = useRed;
+                y += lineHeightMm;
+              });
+              // Reset font state
+              doc.setTextColor(30, 41, 59);
+              doc.setFont('helvetica', 'normal');
+            }
           },
           alternateRowStyles: { fillColor: [248, 250, 252] }
         });
@@ -16370,10 +16443,25 @@ window.CompPresensi = {
             7: { cellWidth: 31, halign: 'center' }
           },
           didParseCell: (data) => {
-            if (data.section === 'body' && data.row.index === petugasRows.length - 1) {
+            if (data.section !== 'body') return;
+            const isTotalRow = data.row.index === petugasRows.length - 1;
+            const valStr = String(data.cell.raw || '').trim();
+            if (isTotalRow) {
               data.cell.styles.fillColor = [240, 253, 250];
               data.cell.styles.fontStyle = 'bold';
               data.cell.styles.textColor = [17, 94, 89];
+            }
+            if (data.column.index === 6 && valStr !== '0' && valStr !== '0x') {
+              data.cell.styles.textColor = [220, 38, 38];
+              data.cell.styles.fontStyle = 'bold';
+            }
+            if (data.column.index === 7) {
+              if (valStr.toLowerCase().includes('belum pulang')) {
+                data.cell.styles.textColor = [220, 38, 38];
+                data.cell.styles.fontStyle = 'bold';
+              } else if (valStr.toLowerCase().includes('sedang tugas')) {
+                data.cell.styles.textColor = [37, 99, 235];
+              }
             }
           },
           alternateRowStyles: { fillColor: [248, 250, 252] }
