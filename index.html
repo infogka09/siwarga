@@ -4304,7 +4304,13 @@
       case 'getTagihanIpl': {
         const u = needAuth();
         const kkMap = {};
-        db.keluarga.forEach(function (k) { kkMap[k.id] = k; });
+        const activeKkIds = {};
+        db.keluarga.forEach(function (k) {
+          kkMap[k.id] = k;
+          if (String(k.status_aktif || '').trim().toLowerCase() === 'aktif' && String(k.status_hunian || '').trim().toLowerCase() !== 'kosong') {
+            activeKkIds[String(k.id)] = true;
+          }
+        });
         let rows = db.tagihan.map(function (t) {
           const kk = kkMap[t.kk_id] || {};
           return Object.assign({}, t, {
@@ -4313,7 +4319,11 @@
             no_hp: kk.no_hp || ''
           });
         });
-        if (!canManageFinance(u, db.settings)) rows = rows.filter(function (t) { return String(t.kk_id) === String(u.kk_id); });
+        if (canManageFinance(u, db.settings)) {
+          rows = rows.filter(function (t) { return Boolean(activeKkIds[String(t.kk_id)]); });
+        } else {
+          rows = rows.filter(function (t) { return String(t.kk_id) === String(u.kk_id); });
+        }
         if (payload && payload.periode && payload.periode !== 'ALL') {
           const targetP = String(payload.periode).trim().substring(0, 7);
           rows = rows.filter(function (t) { return String(t.periode || '').trim().substring(0, 7) === targetP; });
