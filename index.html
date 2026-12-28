@@ -14356,11 +14356,11 @@ window.CompPresensi = {
                       </div>
                     </div>
 
-                    <!-- Kolom Keluar / Pulang -->
+                    <!-- Kolom Pulang -->
                     <div class="col-12 col-sm-6">
                       <div class="full-height q-pa-sm rounded-borders" style="background: #fff7ed; border: 1px solid #fed7aa; border-left: 4px solid #ea580c;">
                         <div class="row items-center justify-between q-mb-xs">
-                          <span class="text-caption text-weight-bolder text-deep-orange-10">Keluar</span>
+                          <span class="text-caption text-weight-bolder text-deep-orange-10">Pulang</span>
                           <q-badge color="deep-orange-7" rounded>{{ grp.keluar.length }}</q-badge>
                         </div>
                         <div v-if="!grp.keluar.length" class="text-caption text-grey-6 text-italic q-py-xs">- Belum ada</div>
@@ -14376,7 +14376,7 @@ window.CompPresensi = {
                                 - {{ r.nama_petugas }}
                               </div>
                               <div class="text-caption text-deep-orange-9 mono-num" style="font-size: 11px;">
-                                {{ shortTimeWib(r.waktu_wib) }} WIB
+                                {{ formatItemTimeLabel(r, grp.tanggal) }}
                                 <span v-if="gpsConfig.enabled && r.status_lokasi === 'Di Luar Area'" class="text-negative text-weight-bold"> · Luar Area</span>
                               </div>
                             </div>
@@ -15195,6 +15195,28 @@ window.CompPresensi = {
         $q.notify({ type: 'warning', icon: 'person_search', message: 'Silakan pilih Nama Petugas terlebih dahulu!' });
         return;
       }
+      // Saat Absen Pulang, otomatis cocokkan shift dengan absen Masuk terakhir petugas tsb (dalam 24 jam)
+      if (jenis === 'Pulang') {
+        const targetNamaKey = String(activeTargetNama.value || '').trim().toLowerCase();
+        const nowMs = Date.now();
+        let matchedShift = '';
+        let latestMasukTs = -1;
+        list.value.forEach(r => {
+          if (String(r.jenis || '').toLowerCase() !== 'masuk') return;
+          if (String(r.nama_petugas || '').trim().toLowerCase() !== targetNamaKey) return;
+          const ts = toRecordTimestamp(r.tanggal, r.waktu_wib);
+          // Compare using WIB "now" offset (+7h) to match UTC-parsed WIB record timestamps
+          const nowWibMs = nowMs + (7 * 3600 * 1000);
+          const diff = nowWibMs - ts;
+          if (diff >= 0 && diff <= 24 * 3600 * 1000 && ts > latestMasukTs) {
+            latestMasukTs = ts;
+            matchedShift = String(r.shift || '').trim();
+          }
+        });
+        if (matchedShift && visibleShiftOptions.value.some(opt => opt.value === matchedShift)) {
+          selectedShift.value = matchedShift;
+        }
+      }
       captureJenis.value = jenis;
       captureCatatan.value = '';
       capturedPreview.value = '';
@@ -15591,11 +15613,99 @@ window.CompPresensi = {
       return s.length >= 5 ? s.substring(0, 5) : (s || '-');
     }
 
+    function toRecordTimestamp(dateStr, timeStr) {
+      const mDate = String(dateStr || '').trim().match(/^(\d{4})-(\d{2})-(\d{2})/);
+      if (!mDate) return 0;
+      const mTime = String(timeStr || '00:00:00').trim().match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?/);
+      const hh = mTime ? parseInt(mTime[1], 10) : 0;
+      const mm = mTime ? parseInt(mTime[2], 10) : 0;
+      const ss = (mTime && mTime[3]) ? parseInt(mTime[3], 10) : 0;
+      return Date.UTC(parseInt(mDate[1], 10), parseInt(mDate[2], 10) - 1, parseInt(mDate[3], 10), hh, mm, ss);
+    }
+
+    function shiftIsoDateDays(dateStr, deltaDays) {
+      const m = String(dateStr || '').trim().match(/^(\d{4})-(\d{2})-(\d{2})/);
+      if (!m) return dateStr;
+      const d = new Date(Date.UTC(parseInt(m[1], 10), parseInt(m[2], 10) - 1, parseInt(m[3], 10) + deltaDays));
+      return d.getUTCFullYear() + '-' + String(d.getUTCMonth() + 1).padStart(2, '0') + '-' + String(d.getUTCDate()).padStart(2, '0');
+    }
+
+    function formatItemTimeLabel(r, groupTanggal) {
+      const base = shortTimeWib(r.waktu_wib) + ' WIB';
+      if (r.tanggal && groupTanggal && r.tanggal !== groupTanggal) {
+        return base + ' · ' + formatShortDateSlash(r.tanggal).slice(0, 5);
+      }
+      return base;
+    }
+
+    function inferPulangFallbackTarget(r) {
+      const tgl = String(r.tanggal || '').trim() || '0000-00-00';
+      const unit = String(r.unit_role || '').toLowerCase();
+      const shiftRaw = String(r.shift || '').trim();
+      const mHour = String(r.waktu_wib || '').trim().match(/^(\d{1,2}):/);
+      const hour = mHour ? parseInt(mHour[1], 10) : -1;
+      if (unit === 'kebersihan' || shiftRaw.toLowerCase().includes('kebersihan')) {
+        return { tanggal: tgl, shift: 'Kebersihan (08.00 - 16.30)' };
+      }
+      // Pulang pagi hari (04:00 - 11:59) adalah pulang Shift Malam hari sebelumnya
+      if (hour >= 4 && hour <= 11) {
+        return { tanggal: shiftIsoDateDays(tgl, -1), shift: 'Malam (20.00 - 08.00)' };
+      }
+      // Pulang sore/malam (15:00 - 23:59) adalah pulang Shift Pagi hari yang sama
+      if (hour >= 15 && hour <= 23) {
+        return { tanggal: tgl, shift: 'Pagi (08.00 - 20.00)' };
+      }
+      return { tanggal: tgl, shift: shiftRaw || 'Reguler' };
+    }
+
     const groupedDailyPresensi = computed(() => {
+      // Langkah 1: Pasangkan setiap catatan Pulang ke catatan Masuk petugas yg sama (dalam rentang <= 24 jam)
+      const allSorted = list.value.slice().sort((a, b) =>
+        toRecordTimestamp(a.tanggal, a.waktu_wib) - toRecordTimestamp(b.tanggal, b.waktu_wib)
+      );
+      const unpairedMasuk = new Map();
+      const targetById = new Map();
+
+      allSorted.forEach(r => {
+        const pk = String(r.nama_petugas || r.username || '').trim().toLowerCase();
+        const ts = toRecordTimestamp(r.tanggal, r.waktu_wib);
+        const isMasuk = String(r.jenis || '').toLowerCase() === 'masuk';
+        if (isMasuk) {
+          const target = {
+            tanggal: String(r.tanggal || '').trim() || '0000-00-00',
+            shift: String(r.shift || 'Reguler').trim() || 'Reguler'
+          };
+          targetById.set(r.id, target);
+          if (!unpairedMasuk.has(pk)) unpairedMasuk.set(pk, []);
+          unpairedMasuk.get(pk).push({ ts, target });
+        } else {
+          const queue = unpairedMasuk.get(pk) || [];
+          let matchedIdx = -1;
+          for (let i = queue.length - 1; i >= 0; i--) {
+            const diff = ts - queue[i].ts;
+            if (diff > 0 && diff <= 24 * 3600 * 1000) {
+              matchedIdx = i;
+              break;
+            }
+          }
+          if (matchedIdx !== -1) {
+            targetById.set(r.id, queue[matchedIdx].target);
+            queue.splice(matchedIdx, 1);
+          } else {
+            targetById.set(r.id, inferPulangFallbackTarget(r));
+          }
+        }
+      });
+
+      // Langkah 2: Kelompokkan filteredList berdasarkan target (Tanggal + Shift) yg sudah dipasangkan
       const map = new Map();
       filteredList.value.forEach(r => {
-        const tgl = String(r.tanggal || '').trim() || '0000-00-00';
-        const shiftRaw = String(r.shift || 'Reguler').trim();
+        const resolved = targetById.get(r.id) || {
+          tanggal: String(r.tanggal || '').trim() || '0000-00-00',
+          shift: String(r.shift || 'Reguler').trim() || 'Reguler'
+        };
+        const tgl = resolved.tanggal;
+        const shiftRaw = resolved.shift;
         const key = tgl + '||' + shiftRaw.toLowerCase();
         if (!map.has(key)) {
           const shortDate = formatShortDateSlash(tgl);
@@ -15620,8 +15730,8 @@ window.CompPresensi = {
 
       const arr = Array.from(map.values());
       arr.forEach(g => {
-        g.masuk.sort((a, b) => String(a.waktu_wib || '').localeCompare(String(b.waktu_wib || '')));
-        g.keluar.sort((a, b) => String(a.waktu_wib || '').localeCompare(String(b.waktu_wib || '')));
+        g.masuk.sort((a, b) => toRecordTimestamp(a.tanggal, a.waktu_wib) - toRecordTimestamp(b.tanggal, b.waktu_wib));
+        g.keluar.sort((a, b) => toRecordTimestamp(a.tanggal, a.waktu_wib) - toRecordTimestamp(b.tanggal, b.waktu_wib));
       });
       arr.sort((a, b) => {
         if (a.tanggal !== b.tanggal) return b.tanggal.localeCompare(a.tanggal);
@@ -15637,15 +15747,15 @@ window.CompPresensi = {
       const lines = [g.headerTitle, 'Masuk'];
       if (g.masuk.length) {
         g.masuk.forEach(r => {
-          lines.push('- ' + r.nama_petugas + ' (' + shortTimeWib(r.waktu_wib) + ' WIB)');
+          lines.push('- ' + r.nama_petugas + ' (' + formatItemTimeLabel(r, g.tanggal) + ')');
         });
       } else {
         lines.push('- (Belum ada)');
       }
-      lines.push('Keluar');
+      lines.push('Pulang');
       if (g.keluar.length) {
         g.keluar.forEach(r => {
-          lines.push('- ' + r.nama_petugas + ' (' + shortTimeWib(r.waktu_wib) + ' WIB)');
+          lines.push('- ' + r.nama_petugas + ' (' + formatItemTimeLabel(r, g.tanggal) + ')');
         });
       } else {
         lines.push('- (Belum ada)');
@@ -15753,14 +15863,14 @@ window.CompPresensi = {
           ['REKAP PRESENSI HARIAN PER SHIFT (SECURITY & PETUGAS KEBERSIHAN)'],
           [namaRt + ' · ' + namaLingk + ' | Periode: ' + (filterBulan.value || 'Semua') + ' | Dicetak: ' + SiwargaAPI.formatDateID(getLocalTodayStr())],
           [],
-          ['No', 'Tanggal', 'Shift', 'Grup Hari & Shift', 'Masuk', 'Jml Masuk', 'Keluar', 'Jml Keluar']
+          ['No', 'Tanggal', 'Shift', 'Grup Hari & Shift', 'Masuk', 'Jml Masuk', 'Pulang', 'Jml Pulang']
         ];
         groupedDailyPresensi.value.forEach((g, idx) => {
           const masukStr = g.masuk.length
-            ? g.masuk.map(r => '- ' + r.nama_petugas + ' (' + shortTimeWib(r.waktu_wib) + ' WIB)').join('\n')
+            ? g.masuk.map(r => '- ' + r.nama_petugas + ' (' + formatItemTimeLabel(r, g.tanggal) + ')').join('\n')
             : '-';
           const keluarStr = g.keluar.length
-            ? g.keluar.map(r => '- ' + r.nama_petugas + ' (' + shortTimeWib(r.waktu_wib) + ' WIB)').join('\n')
+            ? g.keluar.map(r => '- ' + r.nama_petugas + ' (' + formatItemTimeLabel(r, g.tanggal) + ')').join('\n')
             : '-';
           aoaGrouped.push([
             idx + 1,
@@ -15841,23 +15951,23 @@ window.CompPresensi = {
         doc.setFontSize(8.5);
         doc.text('SIWARGA GKA · ' + namaRt + ' · ' + namaLingk + ' | Periode: ' + (filterBulan.value || 'Semua'), 12, 16.5);
 
-        const formatBulletList = (items) => {
+        const formatBulletList = (items, groupTanggal) => {
           if (!items || !items.length) return '-';
           return items.map(r => {
             const flag = (gpsConfig.enabled && r.status_lokasi === 'Di Luar Area') ? ' [Luar Area]' : '';
-            return '- ' + r.nama_petugas + ' (' + shortTimeWib(r.waktu_wib) + ' WIB)' + flag;
+            return '- ' + r.nama_petugas + ' (' + formatItemTimeLabel(r, groupTanggal) + ')' + flag;
           }).join('\n');
         };
 
         doc.autoTable({
           startY: 28,
           margin: { left: 12, right: 12, bottom: 15 },
-          head: [['No', 'Tanggal & Shift', 'Masuk', 'Keluar']],
+          head: [['No', 'Tanggal & Shift', 'Masuk', 'Pulang']],
           body: groupedDailyPresensi.value.map((g, i) => [
             i + 1,
             g.headerTitle,
-            formatBulletList(g.masuk),
-            formatBulletList(g.keluar)
+            formatBulletList(g.masuk, g.tanggal),
+            formatBulletList(g.keluar, g.tanggal)
           ]),
           theme: 'grid',
           styles: { fontSize: 8.5, cellPadding: 2.8, textColor: [30, 41, 59], valign: 'top', lineColor: [203, 213, 225], lineWidth: 0.25 },
@@ -15922,7 +16032,7 @@ window.CompPresensi = {
       previewDialog, previewItem, previewLoading, previewDataUrl, previewError, openSelfiePreview,
       gpsConfigDialog, savingGpsConfig, detectingPin, gpsForm, openGpsConfigDialog, fillGpsConfigFromCurrentLocation, saveGpsConfig,
       rosterDialog, savingRoster, rosterKioskForm, rosterItemsForm, newPetugasNama, newPetugasUnit, openRosterDialog, addRosterItem, removeRosterItem, saveRosterConfig,
-      filteredList, rekapViewMode, groupedDailyPresensi, shortTimeWib, copyRekapWa, summary, tableColumns, lokasiColor, lokasiIcon,
+      filteredList, rekapViewMode, groupedDailyPresensi, shortTimeWib, formatItemTimeLabel, copyRekapWa, summary, tableColumns, lokasiColor, lokasiIcon,
       loadPresensi, deletePresensi, exportPresensiExcel, exportPresensiPdf,
       formatDateID: SiwargaAPI.formatDateID
     };
