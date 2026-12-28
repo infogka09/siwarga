@@ -14183,8 +14183,36 @@ window.CompPresensi = {
       <!-- RIWAYAT & REKAP PRESENSI -->
       <q-card flat class="surface-card">
         <q-card-section :class="$q.screen.lt.sm ? 'q-pa-sm' : 'q-pa-md'">
-          <div class="text-subtitle2 text-weight-bold text-grey-9 q-mb-sm">
-            {{ isPetugas ? (useKioskPicker ? 'Riwayat Presensi Pos GKA' : 'Riwayat Presensi Saya') : 'Rekap & Log Presensi Petugas' }}
+          <div class="row items-center justify-between q-col-gutter-sm q-mb-sm">
+            <div class="col-12 col-sm-auto">
+              <div class="text-subtitle2 text-weight-bold text-grey-9">
+                {{ isPetugas ? (useKioskPicker ? 'Riwayat Presensi Pos GKA' : 'Riwayat Presensi Saya') : 'Rekap & Log Presensi Petugas' }}
+              </div>
+            </div>
+            <div class="col-12 col-sm-auto row items-center q-gutter-xs no-print">
+              <q-btn-toggle
+                v-model="rekapViewMode"
+                dense unelevated no-caps size="sm"
+                toggle-color="teal-9"
+                color="grey-2"
+                text-color="grey-8"
+                :options="[
+                  { label: 'Per Hari & Shift', value: 'grouped', icon: 'view_agenda' },
+                  { label: 'Log Detail', value: 'detail', icon: 'table_rows' }
+                ]"
+                style="border: 1px solid #cbd5e1;"
+              />
+              <q-btn
+                v-if="groupedDailyPresensi.length"
+                outline dense no-caps size="sm"
+                color="green-8" icon="content_copy"
+                label="Salin Teks WA"
+                class="q-px-sm"
+                @click="copyRekapWa(null)"
+              >
+                <q-tooltip>Salin seluruh rekap per hari & shift untuk ditempel ke WhatsApp</q-tooltip>
+              </q-btn>
+            </div>
           </div>
 
           <!-- Kartu Ringkasan -->
@@ -14262,7 +14290,115 @@ window.CompPresensi = {
             <div class="text-subtitle2 text-grey-7 q-mt-sm">Belum ada catatan presensi pada bulan/filter ini.</div>
           </div>
 
-          <!-- Tampilan Kartu HP -->
+          <!-- Tampilan Rekap Dikelompokkan Per Hari & Shift (Default) -->
+          <div v-else-if="rekapViewMode === 'grouped'" class="row q-col-gutter-md">
+            <div
+              v-for="grp in groupedDailyPresensi"
+              :key="grp.key"
+              class="col-12 col-md-6"
+            >
+              <div class="full-height column rounded-borders bg-white overflow-hidden" style="border: 1px solid #cbd5e1;">
+                <!-- Header Tanggal - Shift -->
+                <div class="row no-wrap items-center justify-between q-px-md q-py-sm" style="background: #f0fdfa; border-bottom: 1px solid #99f6e4;">
+                  <div class="row items-center q-gutter-xs">
+                    <q-icon name="event_note" size="18px" color="teal-9" />
+                    <span class="text-subtitle2 text-weight-bolder text-teal-10">{{ grp.headerTitle }}</span>
+                  </div>
+                  <div class="row no-wrap items-center q-gutter-xs no-print">
+                    <q-badge color="teal-9" class="q-px-sm">{{ grp.total }} log</q-badge>
+                    <q-btn
+                      flat dense round size="sm"
+                      color="green-8" icon="content_copy"
+                      @click="copyRekapWa(grp)"
+                    >
+                      <q-tooltip>Salin teks rekap grup ini ke WhatsApp</q-tooltip>
+                    </q-btn>
+                  </div>
+                </div>
+
+                <!-- Isi Masuk & Keluar -->
+                <div class="col q-pa-sm q-pa-sm-md">
+                  <div class="row q-col-gutter-sm">
+                    <!-- Kolom Masuk -->
+                    <div class="col-12 col-sm-6">
+                      <div class="full-height q-pa-sm rounded-borders" style="background: #f0fdf4; border: 1px solid #bbf7d0; border-left: 4px solid #16a34a;">
+                        <div class="row items-center justify-between q-mb-xs">
+                          <span class="text-caption text-weight-bolder text-green-10">Masuk</span>
+                          <q-badge color="positive" rounded>{{ grp.masuk.length }}</q-badge>
+                        </div>
+                        <div v-if="!grp.masuk.length" class="text-caption text-grey-6 text-italic q-py-xs">- Belum ada</div>
+                        <div v-else class="column q-gutter-y-xs">
+                          <div
+                            v-for="r in grp.masuk"
+                            :key="r.id"
+                            class="row no-wrap items-center justify-between q-px-xs q-py-xs rounded-borders bg-white"
+                            style="border: 1px solid #dcfce7;"
+                          >
+                            <div class="col cursor-pointer" @click="openSelfiePreview(r)">
+                              <div class="text-body2 text-weight-bold text-grey-9 leading-tight">
+                                - {{ r.nama_petugas }}
+                              </div>
+                              <div class="text-caption text-green-9 mono-num" style="font-size: 11px;">
+                                {{ shortTimeWib(r.waktu_wib) }} WIB
+                                <span v-if="gpsConfig.enabled && r.status_lokasi === 'Di Luar Area'" class="text-deep-orange-9 text-weight-bold"> · Luar Area</span>
+                              </div>
+                            </div>
+                            <div class="col-auto row no-wrap items-center no-print">
+                              <q-btn flat dense round size="xs" color="teal-9" icon="photo_camera" @click="openSelfiePreview(r)">
+                                <q-tooltip>Lihat Selfie ({{ r.foto_size_kb || 0 }} KB)</q-tooltip>
+                              </q-btn>
+                              <q-btn v-if="canDelete" flat dense round size="xs" color="negative" icon="delete" @click="deletePresensi(r)">
+                                <q-tooltip>Hapus Presensi</q-tooltip>
+                              </q-btn>
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+
+                    <!-- Kolom Keluar / Pulang -->
+                    <div class="col-12 col-sm-6">
+                      <div class="full-height q-pa-sm rounded-borders" style="background: #fff7ed; border: 1px solid #fed7aa; border-left: 4px solid #ea580c;">
+                        <div class="row items-center justify-between q-mb-xs">
+                          <span class="text-caption text-weight-bolder text-deep-orange-10">Keluar</span>
+                          <q-badge color="deep-orange-7" rounded>{{ grp.keluar.length }}</q-badge>
+                        </div>
+                        <div v-if="!grp.keluar.length" class="text-caption text-grey-6 text-italic q-py-xs">- Belum ada</div>
+                        <div v-else class="column q-gutter-y-xs">
+                          <div
+                            v-for="r in grp.keluar"
+                            :key="r.id"
+                            class="row no-wrap items-center justify-between q-px-xs q-py-xs rounded-borders bg-white"
+                            style="border: 1px solid #ffedd5;"
+                          >
+                            <div class="col cursor-pointer" @click="openSelfiePreview(r)">
+                              <div class="text-body2 text-weight-bold text-grey-9 leading-tight">
+                                - {{ r.nama_petugas }}
+                              </div>
+                              <div class="text-caption text-deep-orange-9 mono-num" style="font-size: 11px;">
+                                {{ shortTimeWib(r.waktu_wib) }} WIB
+                                <span v-if="gpsConfig.enabled && r.status_lokasi === 'Di Luar Area'" class="text-negative text-weight-bold"> · Luar Area</span>
+                              </div>
+                            </div>
+                            <div class="col-auto row no-wrap items-center no-print">
+                              <q-btn flat dense round size="xs" color="teal-9" icon="photo_camera" @click="openSelfiePreview(r)">
+                                <q-tooltip>Lihat Selfie ({{ r.foto_size_kb || 0 }} KB)</q-tooltip>
+                              </q-btn>
+                              <q-btn v-if="canDelete" flat dense round size="xs" color="negative" icon="delete" @click="deletePresensi(r)">
+                                <q-tooltip>Hapus Presensi</q-tooltip>
+                              </q-btn>
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Tampilan Kartu HP (Mode Log Detail) -->
           <div v-else-if="$q.screen.lt.md" class="column q-gutter-y-sm">
             <div
               v-for="r in filteredList"
@@ -15420,6 +15556,127 @@ window.CompPresensi = {
       });
     });
 
+    const rekapViewMode = ref('grouped');
+
+    function formatShortDateSlash(dateStr) {
+      const s = String(dateStr || '').trim();
+      const mIso = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
+      if (mIso) return mIso[3] + '/' + mIso[2] + '/' + mIso[1].slice(2);
+      const mId = s.match(/^(\d{2})-(\d{2})-(\d{4})/);
+      if (mId) return mId[1] + '/' + mId[2] + '/' + mId[3].slice(2);
+      return SiwargaAPI.formatDateID(s) || s || '-';
+    }
+
+    function formatShiftHeading(shiftRaw) {
+      const s = String(shiftRaw || '').trim();
+      if (!s) return 'Shift Reguler';
+      const sl = s.toLowerCase();
+      if (sl.startsWith('shift ') || sl.startsWith('petugas ')) return s;
+      if (sl.includes('kebersihan')) return 'Petugas ' + s;
+      return 'Shift ' + s;
+    }
+
+    function shiftSortRank(shiftRaw) {
+      const sl = String(shiftRaw || '').toLowerCase();
+      if (sl.includes('pagi')) return 1;
+      if (sl.includes('reguler')) return 2;
+      if (sl.includes('kebersihan')) return 3;
+      if (sl.includes('siang')) return 4;
+      if (sl.includes('malam')) return 5;
+      return 9;
+    }
+
+    function shortTimeWib(t) {
+      const s = String(t || '').trim();
+      return s.length >= 5 ? s.substring(0, 5) : (s || '-');
+    }
+
+    const groupedDailyPresensi = computed(() => {
+      const map = new Map();
+      filteredList.value.forEach(r => {
+        const tgl = String(r.tanggal || '').trim() || '0000-00-00';
+        const shiftRaw = String(r.shift || 'Reguler').trim();
+        const key = tgl + '||' + shiftRaw.toLowerCase();
+        if (!map.has(key)) {
+          const shortDate = formatShortDateSlash(tgl);
+          const shiftLabel = formatShiftHeading(shiftRaw);
+          map.set(key, {
+            key,
+            tanggal: tgl,
+            shortDate,
+            shiftRaw,
+            shiftLabel,
+            headerTitle: shortDate + ' - ' + shiftLabel,
+            masuk: [],
+            keluar: [],
+            total: 0
+          });
+        }
+        const g = map.get(key);
+        if (String(r.jenis || '').toLowerCase() === 'masuk') g.masuk.push(r);
+        else g.keluar.push(r);
+        g.total++;
+      });
+
+      const arr = Array.from(map.values());
+      arr.forEach(g => {
+        g.masuk.sort((a, b) => String(a.waktu_wib || '').localeCompare(String(b.waktu_wib || '')));
+        g.keluar.sort((a, b) => String(a.waktu_wib || '').localeCompare(String(b.waktu_wib || '')));
+      });
+      arr.sort((a, b) => {
+        if (a.tanggal !== b.tanggal) return b.tanggal.localeCompare(a.tanggal);
+        const ra = shiftSortRank(a.shiftRaw);
+        const rb = shiftSortRank(b.shiftRaw);
+        if (ra !== rb) return ra - rb;
+        return a.shiftLabel.localeCompare(b.shiftLabel);
+      });
+      return arr;
+    });
+
+    function formatGroupTextBlock(g) {
+      const lines = [g.headerTitle, 'Masuk'];
+      if (g.masuk.length) {
+        g.masuk.forEach(r => {
+          lines.push('- ' + r.nama_petugas + ' (' + shortTimeWib(r.waktu_wib) + ' WIB)');
+        });
+      } else {
+        lines.push('- (Belum ada)');
+      }
+      lines.push('Keluar');
+      if (g.keluar.length) {
+        g.keluar.forEach(r => {
+          lines.push('- ' + r.nama_petugas + ' (' + shortTimeWib(r.waktu_wib) + ' WIB)');
+        });
+      } else {
+        lines.push('- (Belum ada)');
+      }
+      return lines.join('\n');
+    }
+
+    async function copyRekapWa(singleGroup) {
+      const targets = singleGroup ? [singleGroup] : groupedDailyPresensi.value;
+      if (!targets.length) return;
+      const header = singleGroup ? '' : ('*REKAP PRESENSI PETUGAS SIWARGA GKA*\nPeriode: ' + (filterBulan.value || 'Semua') + '\n\n');
+      const text = header + targets.map(formatGroupTextBlock).join('\n\n');
+      try {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          await navigator.clipboard.writeText(text);
+        } else {
+          const ta = document.createElement('textarea');
+          ta.value = text;
+          ta.style.position = 'fixed';
+          ta.style.opacity = '0';
+          document.body.appendChild(ta);
+          ta.select();
+          document.execCommand('copy');
+          document.body.removeChild(ta);
+        }
+        $q.notify({ type: 'positive', message: singleGroup ? ('Rekap "' + singleGroup.headerTitle + '" disalin untuk WhatsApp!') : 'Seluruh rekap per hari & shift berhasil disalin untuk WhatsApp!' });
+      } catch (e) {
+        $q.notify({ type: 'negative', message: 'Gagal menyalin teks ke clipboard.' });
+      }
+    }
+
     const summary = computed(() => {
       let masuk = 0, pulang = 0, dalamArea = 0, luarArea = 0, security = 0, kebersihan = 0;
       filteredList.value.forEach(r => {
@@ -15490,27 +15747,62 @@ window.CompPresensi = {
         const namaRt = String(cfg.nama_rt || 'RT 009 / RW 004').trim();
         const namaLingk = String(cfg.nama_lingkungan || 'Perumahan Griya Kedaung Asri').trim();
         const fileBase = 'Rekap_Presensi_Petugas_SIWARGA_' + (filterBulan.value || getLocalTodayStr());
-        const aoa = [
-          ['REKAP PRESENSI SECURITY & PETUGAS KEBERSIHAN'],
+
+        // Sheet 1: Rekap Dikelompokkan Per Hari & Shift
+        const aoaGrouped = [
+          ['REKAP PRESENSI HARIAN PER SHIFT (SECURITY & PETUGAS KEBERSIHAN)'],
+          [namaRt + ' · ' + namaLingk + ' | Periode: ' + (filterBulan.value || 'Semua') + ' | Dicetak: ' + SiwargaAPI.formatDateID(getLocalTodayStr())],
+          [],
+          ['No', 'Tanggal', 'Shift', 'Grup Hari & Shift', 'Masuk', 'Jml Masuk', 'Keluar', 'Jml Keluar']
+        ];
+        groupedDailyPresensi.value.forEach((g, idx) => {
+          const masukStr = g.masuk.length
+            ? g.masuk.map(r => '- ' + r.nama_petugas + ' (' + shortTimeWib(r.waktu_wib) + ' WIB)').join('\n')
+            : '-';
+          const keluarStr = g.keluar.length
+            ? g.keluar.map(r => '- ' + r.nama_petugas + ' (' + shortTimeWib(r.waktu_wib) + ' WIB)').join('\n')
+            : '-';
+          aoaGrouped.push([
+            idx + 1,
+            g.shortDate,
+            g.shiftLabel,
+            g.headerTitle,
+            masukStr,
+            g.masuk.length,
+            keluarStr,
+            g.keluar.length
+          ]);
+        });
+
+        // Sheet 2: Log Detail Kronologis
+        const aoaDetail = [
+          ['LOG DETAIL PRESENSI SECURITY & PETUGAS KEBERSIHAN'],
           [namaRt + ' · ' + namaLingk + ' | Periode: ' + (filterBulan.value || 'Semua') + ' | Dicetak: ' + SiwargaAPI.formatDateID(getLocalTodayStr())],
           [],
           ['No', 'Tanggal', 'Jam WIB', 'Nama Petugas', 'Username', 'Unit', 'Jenis', 'Shift', 'Status Lokasi GPS', 'Jarak (m)', 'Koordinat', 'Ukuran Foto (KB)', 'Catatan']
         ];
         filteredList.value.forEach((r, idx) => {
-          aoa.push([
+          aoaDetail.push([
             idx + 1, SiwargaAPI.formatDateID(r.tanggal), r.waktu_wib, r.nama_petugas, r.username,
             r.unit_label, r.jenis, r.shift, r.status_lokasi, r.jarak_meter === '' ? '-' : r.jarak_meter,
             (r.gps_lat && r.gps_lng) ? (r.gps_lat + ', ' + r.gps_lng) : '-', r.foto_size_kb || 0, r.catatan || ''
           ]);
         });
+
         if (window.XLSX && window.XLSX.utils && window.XLSX.writeFile) {
           const wb = window.XLSX.utils.book_new();
-          const ws = window.XLSX.utils.aoa_to_sheet(aoa);
-          ws['!cols'] = [{ wch: 5 }, { wch: 15 }, { wch: 10 }, { wch: 24 }, { wch: 12 }, { wch: 18 }, { wch: 10 }, { wch: 10 }, { wch: 16 }, { wch: 10 }, { wch: 22 }, { wch: 14 }, { wch: 28 }];
-          ws['!merges'] = [{ s: { r: 0, c: 0 }, e: { r: 0, c: 12 } }, { s: { r: 1, c: 0 }, e: { r: 1, c: 12 } }];
-          window.XLSX.utils.book_append_sheet(wb, ws, 'Rekap Presensi');
+          const wsGroup = window.XLSX.utils.aoa_to_sheet(aoaGrouped);
+          wsGroup['!cols'] = [{ wch: 5 }, { wch: 11 }, { wch: 28 }, { wch: 36 }, { wch: 32 }, { wch: 11 }, { wch: 32 }, { wch: 11 }];
+          wsGroup['!merges'] = [{ s: { r: 0, c: 0 }, e: { r: 0, c: 7 } }, { s: { r: 1, c: 0 }, e: { r: 1, c: 7 } }];
+          window.XLSX.utils.book_append_sheet(wb, wsGroup, 'Rekap Per Hari');
+
+          const wsDetail = window.XLSX.utils.aoa_to_sheet(aoaDetail);
+          wsDetail['!cols'] = [{ wch: 5 }, { wch: 15 }, { wch: 10 }, { wch: 24 }, { wch: 12 }, { wch: 18 }, { wch: 10 }, { wch: 22 }, { wch: 16 }, { wch: 10 }, { wch: 22 }, { wch: 14 }, { wch: 28 }];
+          wsDetail['!merges'] = [{ s: { r: 0, c: 0 }, e: { r: 0, c: 12 } }, { s: { r: 1, c: 0 }, e: { r: 1, c: 12 } }];
+          window.XLSX.utils.book_append_sheet(wb, wsDetail, 'Log Detail');
+
           window.XLSX.writeFile(wb, fileBase + '.xlsx');
-          $q.notify({ type: 'positive', message: 'File Excel "' + fileBase + '.xlsx" berhasil diunduh!' });
+          $q.notify({ type: 'positive', message: 'File Excel "' + fileBase + '.xlsx" (Rekap Per Hari & Log Detail) berhasil diunduh!' });
         } else {
           throw new Error('Library Excel tidak dapat dimuat.');
         }
@@ -15532,7 +15824,7 @@ window.CompPresensi = {
           await loadExtScript('https://cdn.jsdelivr.net/npm/jspdf-autotable@3.8.4/dist/jspdf.plugin.autotable.min.js');
         }
         const jsPDF = window.jspdf.jsPDF;
-        const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
+        const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
         const pageW = doc.internal.pageSize.getWidth();
         const pageH = doc.internal.pageSize.getHeight();
         const cfg = props.settings || {};
@@ -15540,40 +15832,58 @@ window.CompPresensi = {
         const namaLingk = String(cfg.nama_lingkungan || 'Perumahan Griya Kedaung Asri').trim();
 
         doc.setFillColor(15, 118, 110);
-        doc.rect(0, 0, pageW, 22, 'F');
+        doc.rect(0, 0, pageW, 23, 'F');
         doc.setTextColor(255, 255, 255);
         doc.setFont('helvetica', 'bold');
-        doc.setFontSize(13);
+        doc.setFontSize(12.5);
         doc.text('REKAP PRESENSI SECURITY & PETUGAS KEBERSIHAN', 12, 10);
         doc.setFont('helvetica', 'normal');
         doc.setFontSize(8.5);
         doc.text('SIWARGA GKA · ' + namaRt + ' · ' + namaLingk + ' | Periode: ' + (filterBulan.value || 'Semua'), 12, 16.5);
 
+        const formatBulletList = (items) => {
+          if (!items || !items.length) return '-';
+          return items.map(r => {
+            const flag = (gpsConfig.enabled && r.status_lokasi === 'Di Luar Area') ? ' [Luar Area]' : '';
+            return '- ' + r.nama_petugas + ' (' + shortTimeWib(r.waktu_wib) + ' WIB)' + flag;
+          }).join('\n');
+        };
+
         doc.autoTable({
-          startY: 27,
-          margin: { left: 12, right: 12, bottom: 14 },
-          head: [['No', 'Tanggal', 'Jam WIB', 'Nama Petugas', 'Unit', 'Jenis', 'Shift', 'Status GPS', 'Jarak', 'Catatan']],
-          body: filteredList.value.map((r, i) => [
-            i + 1, SiwargaAPI.formatDateID(r.tanggal), r.waktu_wib, r.nama_petugas,
-            r.unit_label, r.jenis, r.shift, r.status_lokasi,
-            r.jarak_meter === '' ? '-' : (r.jarak_meter + ' m'), r.catatan || '-'
+          startY: 28,
+          margin: { left: 12, right: 12, bottom: 15 },
+          head: [['No', 'Tanggal & Shift', 'Masuk', 'Keluar']],
+          body: groupedDailyPresensi.value.map((g, i) => [
+            i + 1,
+            g.headerTitle,
+            formatBulletList(g.masuk),
+            formatBulletList(g.keluar)
           ]),
           theme: 'grid',
-          styles: { fontSize: 8, cellPadding: 2, textColor: [30, 41, 59] },
-          headStyles: { fillColor: [15, 118, 110], textColor: [255, 255, 255], fontStyle: 'bold' },
+          styles: { fontSize: 8.5, cellPadding: 2.8, textColor: [30, 41, 59], valign: 'top', lineColor: [203, 213, 225], lineWidth: 0.25 },
+          headStyles: { fillColor: [15, 118, 110], textColor: [255, 255, 255], fontStyle: 'bold', valign: 'middle' },
+          columnStyles: {
+            0: { cellWidth: 10, halign: 'center' },
+            1: { cellWidth: 58, fontStyle: 'bold', textColor: [17, 94, 89] },
+            2: { cellWidth: 59 },
+            3: { cellWidth: 59 }
+          },
           alternateRowStyles: { fillColor: [248, 250, 252] }
         });
 
         const totalPages = doc.internal.getNumberOfPages();
+        const footerLeft = gpsConfig.enabled
+          ? ('SIWARGA GKA · Rekap Per Hari & Shift · GPS: ' + gpsConfig.label + ' (Radius ' + gpsConfig.radius_m + ' m)')
+          : ('SIWARGA GKA · Rekap Presensi Per Hari & Shift · Total ' + groupedDailyPresensi.value.length + ' sesi (' + filteredList.value.length + ' log)');
         for (let i = 1; i <= totalPages; i++) {
           doc.setPage(i);
           doc.setFontSize(7.5);
           doc.setTextColor(100, 116, 139);
-          doc.text('SIWARGA GKA · Titik GPS: ' + gpsConfig.label + ' (Radius ' + gpsConfig.radius_m + ' m)', 12, pageH - 6);
+          doc.text(footerLeft, 12, pageH - 6);
           doc.text('Halaman ' + i + ' dari ' + totalPages, pageW - 12, pageH - 6, { align: 'right' });
         }
 
-        const pdfName = 'Rekap_Presensi_Petugas_SIWARGA_' + (filterBulan.value || getLocalTodayStr()) + '.pdf';
+        const pdfName = 'Rekap_Presensi_Harian_SIWARGA_' + (filterBulan.value || getLocalTodayStr()) + '.pdf';
         doc.save(pdfName);
         $q.notify({ type: 'positive', message: 'File PDF "' + pdfName + '" berhasil diunduh!' });
       } catch (err) {
@@ -15612,7 +15922,7 @@ window.CompPresensi = {
       previewDialog, previewItem, previewLoading, previewDataUrl, previewError, openSelfiePreview,
       gpsConfigDialog, savingGpsConfig, detectingPin, gpsForm, openGpsConfigDialog, fillGpsConfigFromCurrentLocation, saveGpsConfig,
       rosterDialog, savingRoster, rosterKioskForm, rosterItemsForm, newPetugasNama, newPetugasUnit, openRosterDialog, addRosterItem, removeRosterItem, saveRosterConfig,
-      filteredList, summary, tableColumns, lokasiColor, lokasiIcon,
+      filteredList, rekapViewMode, groupedDailyPresensi, shortTimeWib, copyRekapWa, summary, tableColumns, lokasiColor, lokasiIcon,
       loadPresensi, deletePresensi, exportPresensiExcel, exportPresensiPdf,
       formatDateID: SiwargaAPI.formatDateID
     };
