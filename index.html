@@ -17177,12 +17177,14 @@ window.CompFinanceIpl = {
           :style="$q.screen.lt.sm ? 'height: 100dvh; max-height: 100dvh;' : 'width: 600px; max-width: 96vw; max-height: 90dvh;'"
           class="column no-wrap"
         >
-          <q-card-section class="bg-deep-purple-8 text-white row items-center justify-between col-auto">
-            <div>
+          <q-card-section class="bg-deep-purple-8 text-white row no-wrap items-center justify-between col-auto">
+            <div class="col q-pr-sm" style="min-width: 0;">
               <div class="text-subtitle1 text-weight-bold">Bayar Rapel / Pelunasan Multi-Bulan IPL</div>
               <div class="text-caption text-purple-1">Lunasi tunggakan bulan sebelumnya s/d bulan berjalan atau akhir tahun dengan 1 bukti transfer</div>
             </div>
-            <q-btn flat round dense icon="close" v-close-popup />
+            <div class="col-auto">
+              <q-btn flat round dense icon="close" v-close-popup />
+            </div>
           </q-card-section>
           <q-card-section class="col scroll">
             <q-form id="rapelIplForm" @submit.prevent="submitRapel" class="q-gutter-sm">
@@ -18022,6 +18024,7 @@ window.CompFinanceIpl = {
     const currentYear = currentYm.split('-')[0];
     const rapelDialog = ref(false);
     const loadingKk = ref(false);
+    const myHouseTarif = ref(0);
     const kkList = ref([]);
     const kkSearchFilter = ref('');
     const allHouseBills = ref([]);
@@ -18226,7 +18229,16 @@ window.CompFinanceIpl = {
     async function loadData() {
       loading.value = true;
       try {
-        rows.value = await SiwargaAPI.call('getTagihanIpl', { periode: filterPeriode.value || 'ALL' }) || [];
+        const reqs = [SiwargaAPI.call('getTagihanIpl', { periode: filterPeriode.value || 'ALL' })];
+        if (!canManage.value && myHouseTarif.value <= 0) {
+          reqs.push(SiwargaAPI.call('getMyProfile').catch(() => null));
+        }
+        const resArr = await Promise.all(reqs);
+        rows.value = resArr[0] || [];
+        if (resArr[1] && resArr[1].keluarga) {
+          const profNom = Number(resArr[1].keluarga.nominal_ipl || 0);
+          if (profNom > 0) myHouseTarif.value = profNom;
+        }
         if (props.autoOpenBillId) {
           const targetBill = rows.value.find(b => String(b.id) === String(props.autoOpenBillId));
           if (targetBill && (targetBill.status === 'Belum Bayar' || targetBill.status === 'Ditolak')) {
@@ -18389,7 +18401,8 @@ window.CompFinanceIpl = {
     function onSelectRapelKk(kkId) {
       const found = kkList.value.find(k => String(k.id) === String(kkId));
       if (found) {
-        rapelForm.nominal_per_bulan = Number(found.nominal_ipl || props.settings.nominal_ipl_default || 150000);
+        const kkNom = Number(found.nominal_ipl || 0);
+        rapelForm.nominal_per_bulan = kkNom > 0 ? kkNom : Number(props.settings.nominal_ipl_default || 150000);
       }
     }
 
@@ -18461,30 +18474,42 @@ window.CompFinanceIpl = {
       rapelForm.langsung_lunas = canManage.value;
       rapelForm.periode_mulai = currentYm;
       rapelForm.periode_selesai = currentYear + '-12';
-      rapelForm.nominal_per_bulan = Number(props.settings.nominal_ipl_default || 150000);
+      rapelForm.nominal_per_bulan = (!canManage.value && myHouseTarif.value > 0)
+        ? myHouseTarif.value
+        : Number(props.settings.nominal_ipl_default || 150000);
       rapelForm.kk_id = canManage.value ? '' : (props.user.kk_id || '');
       rapelDialog.value = true;
 
-      // Muat seluruh tagihan rumah agar preview otomatis mendeteksi bulan yang sudah Lunas
+      // Muat seluruh tagihan rumah + tarif IPL terbaru di profil/KK agar 100% sesuai
       loadingKk.value = true;
       try {
         const reqs = [SiwargaAPI.call('getTagihanIpl', { periode: 'ALL' })];
         if (canManage.value && !kkList.value.length) {
           reqs.push(SiwargaAPI.call('getWargaData'));
+        } else if (!canManage.value) {
+          reqs.push(SiwargaAPI.call('getMyProfile').catch(() => null));
         }
         const results = await Promise.all(reqs);
         allHouseBills.value = results[0] || [];
         if (canManage.value && results[1] && results[1].keluarga) {
           kkList.value = results[1].keluarga;
         }
-        // Untuk warga: jika punya tunggakan bulan terlama, otomatis jadikan "Dari Bulan"
+        // Untuk warga: ikuti tarif IPL dari Profil (data KK) & otomatis pilih tunggakan bulan terlama
         if (!canManage.value) {
+          const prof = results[1];
+          const profTarif = Number((prof && prof.keluarga && prof.keluarga.nominal_ipl) || 0);
+          if (profTarif > 0) {
+            myHouseTarif.value = profTarif;
+            rapelForm.nominal_per_bulan = profTarif;
+          }
           const unpaidMine = allHouseBills.value
             .filter(b => b.status !== 'Lunas' && b.periode)
             .sort((a, b) => String(a.periode).localeCompare(String(b.periode)));
           if (unpaidMine.length) {
             rapelForm.periode_mulai = unpaidMine[0].periode;
-            rapelForm.nominal_per_bulan = Number(unpaidMine[0].nominal || props.settings.nominal_ipl_default || 150000);
+            if (profTarif <= 0 && Number(unpaidMine[0].nominal || 0) > 0) {
+              rapelForm.nominal_per_bulan = Number(unpaidMine[0].nominal);
+            }
           }
         }
       } catch (err) {
@@ -18513,7 +18538,7 @@ window.CompFinanceIpl = {
       }
       const kkObj = kkList.value.find(k => String(k.id) === String(rapelForm.kk_id));
       const rumahLbl = kkObj ? (kkObj.no_rumah + ' (' + kkObj.kepala_keluarga + ')') : ((props.user && props.user.no_rumah) || '-');
-      const totalAmt = rapelPreview.value.payable.length * Number(rapelForm.nominal_per_bulan || 0);
+      const totalAmt = Number(rapelPreview.value.grandTotal || 0);
       Object.assign(confirmSummary, {
         rumah: rumahLbl,
         periode: rapelPreview.value.payable.length + ' Bulan (' + SiwargaAPI.formatPeriodsSummary(rapelPreview.value.payable) + ')',
@@ -19289,6 +19314,7 @@ window.CompFinanceIpl = {
       filterPeriode.value = SiwargaAPI.canManageFinance(props.user, props.settings) ? SiwargaAPI.currentPeriode() : '';
       filterStatus.value = 'Semua';
       selectedDeleteIds.value = [];
+      myHouseTarif.value = 0;
       loadData();
     });
 
