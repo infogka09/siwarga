@@ -5373,8 +5373,17 @@
       }
       const remoteUrl = getRemoteApiUrl();
       if (remoteUrl) {
+        const bulkActions = {
+          generateTagihanBulanan: true,
+          deleteTagihanIpl: true,
+          archiveYearData: true,
+          trimEmptySheetRows: true,
+          importWargaBulk: true,
+          sendWaBulk: true
+        };
+        const timeoutMs = bulkActions[action] ? 150000 : 60000;
         const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
-        const timer = controller ? setTimeout(function () { controller.abort(); }, 60000) : null;
+        const timer = controller ? setTimeout(function () { controller.abort(); }, timeoutMs) : null;
         return fetch(remoteUrl, {
           method: 'POST',
           redirect: 'follow',
